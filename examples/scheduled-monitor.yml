@@ -1,0 +1,44 @@
+# Weekly read-only monitoring for a public site. Every run starts with a fresh
+# checkout, so no state carries over between weeks. Adjust the cron schedule and
+# target to match the site you operate.
+name: CrawlVet Scheduled Monitor
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'URL or domain to check'
+        required: true
+        default: 'https://example.com'
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run CrawlVet check
+        uses: crawlvet/crawlvet@v1
+        with:
+          mode: check
+          target: ${{ inputs.target || 'https://example.com' }}
+          profile: auto
+          fail-on: fail
+          annotations: 'true'
+          summary: 'true'
+          json-file: reports/crawlvet-report.json
+          sarif-file: reports/crawlvet.sarif
+
+      - name: Upload report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawlvet-report-${{ github.run_number }}
+          path: |
+            reports/crawlvet-report.json
+            reports/crawlvet.sarif
+          retention-days: 30
+          if-no-files-found: ignore

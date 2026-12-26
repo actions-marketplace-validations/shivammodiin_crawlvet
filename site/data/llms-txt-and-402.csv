@@ -1,0 +1,6 @@
+segment,n,llms_valid_markdown,llms_valid_pct,http_402,http_402_pct
+Publishers (A),50,7,14.0,0,0.0
+SaaS (B),50,35,70.0,0,0.0
+E-commerce (C),50,14,28.0,0,0.0
+Long-Tail (D),50,8,16.0,0,0.0
+Overall,200,64,32.0,0,0.0

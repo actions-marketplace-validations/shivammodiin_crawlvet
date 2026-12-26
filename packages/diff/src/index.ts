@@ -1,0 +1,16 @@
+export {
+  type CheckDiffEntry,
+  type CheckReportLike,
+  classifyTransition,
+  compareReports,
+  DIFF_SCHEMA_VERSION,
+  type DiffableBot,
+  type DiffableCheckReport,
+  type DiffableCheckResult,
+  type DiffablePage,
+  type DiffableRobots,
+  type DiffClass,
+  isValidCheckReport,
+  type PageDiffEntry,
+  type ReportDiff,
+} from './diff.ts';

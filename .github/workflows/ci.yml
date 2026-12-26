@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, build and smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable Corepack and install dependencies
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: corepack pnpm lint
+
+      - name: Typecheck
+        run: corepack pnpm typecheck
+
+      - name: Test
+        run: corepack pnpm test
+
+      - name: Build packages
+        run: corepack pnpm build
+
+      - name: Build static site
+        run: corepack pnpm site:build
+
+      - name: Validate schema JSON files
+        run: |
+          node -e "
+          const fs = require('node:fs');
+          const files = fs.readdirSync('schemas').filter((name) => name.endsWith('.json')).sort();
+          if (files.length === 0) {
+            throw new Error('No schema JSON files found in schemas/');
+          }
+          for (const file of files) {
+            JSON.parse(fs.readFileSync('schemas/' + file, 'utf8'));
+            console.log('valid schema JSON: schemas/' + file);
+          }
+          "
+
+      - name: CLI smoke test
+        run: |
+          node packages/cli/dist/bin.js --version
+          node packages/cli/dist/bin.js --help > /dev/null

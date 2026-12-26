@@ -1,0 +1,71 @@
+{
+  "name": "crawlvet",
+  "mcpPackage": "crawlvet-mcp",
+  "description": "Polite, SSRF-safe CLI, GitHub Action and read-only MCP server for technical SEO: 20-check audits, robots.txt AI-bot matrix, /llms.txt, ads.txt, and before/after regression diffs with SARIF 2.1.0. Zero telemetry, Node 22+, MIT.",
+  "homepage": "https://crawlvet.dev",
+  "topics": [
+    "technical-seo",
+    "robots-txt",
+    "llms-txt",
+    "ads-txt",
+    "ai-crawlers",
+    "mcp-server",
+    "github-action",
+    "sarif",
+    "ssrf-protection",
+    "cli",
+    "nodejs",
+    "typescript",
+    "seo-audit",
+    "ci-cd",
+    "regression-testing",
+    "wordpress",
+    "nextjs",
+    "adops",
+    "web-crawler",
+    "open-source"
+  ],
+  "npmKeywords": [
+    "crawlvet",
+    "technical-seo",
+    "seo-audit",
+    "robots-txt",
+    "llms-txt",
+    "ads-txt",
+    "ai-crawlers",
+    "mcp-server",
+    "model-context-protocol",
+    "github-action",
+    "sarif",
+    "ssrf-protection",
+    "cli",
+    "nodejs",
+    "typescript",
+    "ci-cd",
+    "regression-testing",
+    "site-audit"
+  ],
+  "publishNotes": "Replace <OWNER> placeholders (owner/repo, package repository URLs, release links) and the homepage value https://crawlvet.dev with the live GitHub Pages URL or custom domain at publish time. Replace [repo-url] and [study-url] in communityDrafts before posting. Confirm npm package names crawlvet and crawlvet-mcp are available to the publishing account, and check homepage/repository/description fields match the GitHub repository settings.",
+  "communityDrafts": {
+    "r_techseo": {
+      "title": "200-site non-JS crawl: /llms.txt hit 70.0% in SaaS vs 14.0% in publishers, and Accept headers did not move Cloudflare",
+      "body": "We ran a small aggregate-only crawl on Dec 26, 2026: 200 public sites from Tranco daily list ZZ79G (ranks #503-#98,883), split into four 50-site cohorts: curated publishers, curated SaaS/dev-docs, curated e-commerce, and a seeded random long-tail draw. Single workstation IP, honest non-JS HTTP client (CrawlVet-check/1.0), HTTP GET without JavaScript, no cookies, max 10 requests/site, zero third-party domains named. Disclosure: I built CrawlVet, the checker used.\n\nKey numbers:\n- Valid Markdown at /llms.txt: SaaS 35/50 (70.0%), e-commerce 14/50 (28.0%), long-tail 8/50 (16.0%), publishers 7/50 (14.0%) - 64/200 (32.0%) overall. Only 6/138 (4.35%) observed v3-200 homepages linked to it.\n- WAF-class responses (403/429/202 in the v3 probe): e-commerce 23/50 (46.0%), publishers 10/50 (20.0%), long-tail 7/50 (14.0%), SaaS 2/50 (4.0%) - 42/200 (21.0%) overall, or 22.95% of the 183 reachable hosts.\n- Publisher robots.txt (46 parsed): CCBot 23 (50.0%), ClaudeBot 20 (43.48%), PerplexityBot 11 (23.91%), OAI-SearchBot and ChatGPT-User 2 each (4.35%), Googlebot/AdsBot-Google/Mediapartners-Google 0 (0.0%).\n- Header A/B (add Accept + Accept-Language): overall 200 survival moved 133/200 (66.5%) to 138/200 (69.0%), but Cloudflare went 57/85 (67.06%) to 56/85 (65.88%) - net -1 site (-1.18 pts) - and only 1/200 flipped directly from WAF to 200 (an Akamai-fronted site).\n- Timing (n=138 v3-200): DNS+TCP+TLS handshake was a median 38.4% of total TTFB (p50 587 ms total vs 393 ms server-after-TLS).\n- Self-audit: 38.94%-45.37% of raw v2 warnings were classified as noise eliminated by Checker v3 patches (up to 49.72% under the broad definition), led by ads.txt warnings on sites with no detected ad scripts (133 warnings, 0 on monetized sites).\n\nCaveats: single IP, single date, non-JS raw HTML, two different stacks across the two passes, 197/200 reports partial coverage, 17 fetch errors (13 in long-tail), no revenue/ranking/traffic claims. Full tables, datasets and methodology: [study-url]. Repo: [repo-url].\n\nFor technical SEO folks: are you running audits from CI/origin now to avoid the 20%-46% WAF wall, or still external cloud crawlers?"
+    },
+    "r_adops": {
+      "title": "0/200 homepages returned HTTP 402: a Dec 26 non-JS snapshot of crawler headers, robots.txt and ads.txt noise",
+      "body": "Ran a polite aggregate-only crawl on Dec 26, 2026 across 200 public sites from Tranco daily list ZZ79G (50 curated publishers, 50 curated SaaS/dev-docs, 50 curated e-commerce, 50 seeded random long-tail). Single IP, honest non-JS HTTP client (CrawlVet-check/1.0), no JavaScript, no cookies, max 10 requests/site, zero third-party domains named. Disclosure: I built CrawlVet, the checker used.\n\nAd-ops-relevant observations:\n- 0/200 homepages returned HTTP 402; 0/200 sent crawler-price, crawler-exact-price or PAYMENT-REQUIRED headers; 0/200 sent Content-Signal headers at the homepage layer.\n- Across 46 parsed publisher robots.txt files: CCBot blocked 23 (50.0%), ClaudeBot 20 (43.48%), GPTBot 14 (30.43%), Google-Extended 12 (26.09%), PerplexityBot 11 (23.91%), OAI-SearchBot and ChatGPT-User 2 each (4.35%), Googlebot/AdsBot-Google/Mediapartners-Google 0 (0.0%).\n- Checker self-audit: raw warnings equal to 38.94%-45.37% of the 529 audited warnings were noise eliminated by Checker v3 patches (up to 49.72% broad). A leading source was 133 ads.txt warnings on sites with no detected ad scripts - zero fired on monetized sites.\n- The v3 probe returned HTTP 200 on 138/200 sites (69.0%), WAF-class responses (403/429/202) on 42/200 (21.0%, 22.95% of 183 reachable), and network/TLS errors on 17/200.\n\nLimits: non-JS raw HTML only, single IP, one date, static HTML cannot see JavaScript-injected ad or consent code. No revenue, fill-rate, ranking or operator-intent claims. Full numbers and CSVs: [study-url].\n\nWhat are ad-ops teams actually seeing with HTTP 402 and Content-Signal in the wild - still closed pilots, or live on any sub-sections?"
+    },
+    "show_hn": {
+      "title": "Show HN: CrawlVet - polite SSRF-safe site checker and a 200-site crawl study",
+      "body": "Hi HN. I built CrawlVet, an open-source (MIT) technical SEO and crawl-hygiene checker: 20 deterministic checks, a 10-bot robots.txt matrix, /llms.txt classification, ads.txt lint, before/after regression diffs, SARIF 2.1.0, a composite GitHub Action, and a read-only MCP server. It makes at most 10 GET requests per run, executes no JavaScript, uses no cookies, pins validated IPs at connect time against SSRF, and has zero telemetry. Repo: [repo-url]\n\nI also ran a bounded, aggregate-only crawl on Dec 26, 2026 across 200 public sites from Tranco daily list ZZ79G (ranks #503-#98,883: 50 publishers, 50 SaaS/dev-docs, 50 e-commerce, 50 seeded random long-tail). Single workstation IP, honest non-JS HTTP client (CrawlVet-check/1.0), max 10 requests/site, no third-party domains named.\n\nThings that surprised me:\n- Valid Markdown at /llms.txt: 70.0% (35/50) SaaS vs 14.0% (7/50) publishers (32.0% overall); only 4.35% (6/138) of observed v3-200 homepages linked to it.\n- WAF-class blocks (403/429/202): 46.0% (23/50) e-commerce vs 4.0% (2/50) SaaS; 21.0% overall (22.95% of 183 reachable).\n- HTTP 402 / crawler-price / Content-Signal: 0/200 on each at the homepage layer.\n- Adding Accept + Accept-Language moved overall 200 survival 66.5% to 69.0%, but Cloudflare slipped 57/85 to 56/85 (net -1 site, -1.18 pts); only 1/200 flipped directly from WAF to 200 (Akamai).\n- Self-audit: DNS+TCP+TLS handshake was a median 38.4% of total TTFB (p50 587 ms total vs 393 ms server-after-TLS), and 38.94%-45.37% of raw warnings were classified as noise eliminated by Checker v3 patches (up to 49.72% broad).\n\nLimits: curated cohorts A/B/C vs seeded random D, single IP, single day, non-JS, two HTTP stacks across passes, 197/200 reports partial, 17 fetch errors. No revenue, ranking, traffic or intent claims.\n\nFull study and CSV data: [study-url]. Feedback on sampling, the checker design, or running checks in CI instead of cloud crawlers is welcome."
+    },
+    "x_thread": [
+      "We ran a bounded non-JS HTTP crawl across 200 Tranco-ranked sites on Dec 26, 2026 (max 10 req/site, honest UA, single IP, zero domains named). Disclosure: CrawlVet is our checker. /llms.txt is mostly a SaaS habit, WAF blocks hit e-commerce, HTTP 402 was 0/200.",
+      "Valid Markdown at /llms.txt: SaaS 35/50 (70.0%), e-commerce 14/50 (28.0%), long-tail 8/50 (16.0%), publishers 7/50 (14.0%) - 64/200 (32.0%) overall. Only 6/138 (4.35%) observed v3-200 homepages linked to it.",
+      "WAF-class responses (403/429/202 in v3): e-commerce 23/50 (46.0%), publishers 10/50 (20.0%), long-tail 7/50 (14.0%), SaaS 2/50 (4.0%) - 42/200 (21.0%) overall (22.95% of 183 reachable). One non-JS client, one day; status is not intent.",
+      "Publisher robots.txt (46 parsed): CCBot 23 (50.0%), ClaudeBot 20 (43.48%), PerplexityBot 11 (23.91%), OAI-SearchBot and ChatGPT-User 2 each (4.35%), Googlebot/AdsBot-Google/Mediapartners-Google 0 (0.0%). A clear training vs search split.",
+      "HTTP 402 Pay-Per-Crawl? 0/200 (0.0%). Zero crawler-price or crawler-exact-price headers. Zero Content-Signal headers at the homepage layer in this Dec 26 snapshot. Absence on homepages does not rule out closed pilots.",
+      "Header A/B: adding Accept + Accept-Language moved Cloudflare 57/85 to 56/85 (net -1 site, -1.18 pts). Only 1/200 flipped directly from WAF to 200 (Akamai). Full tables, timing (38.4% median TTFB handshake) and limits: [study-url] [repo-url]"
+    ]
+  }
+}

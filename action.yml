@@ -1,0 +1,101 @@
+name: 'CrawlVet'
+description: 'Polite, SSRF-safe technical SEO, robots.txt AI-bot, llms.txt, ads.txt, and before/after regression check.'
+author: 'CrawlVet'
+
+branding:
+  icon: 'shield'
+  color: 'green'
+
+inputs:
+  mode:
+    description: "Action mode: 'check' runs a live check, 'diff' compares two saved CheckReport JSON files."
+    required: false
+    default: 'check'
+  target:
+    description: 'URL or domain to check (required when mode is check). Loopback targets need allow-local.'
+    required: false
+    default: ''
+  before:
+    description: 'Path to the baseline CheckReport JSON file (required when mode is diff).'
+    required: false
+    default: ''
+  after:
+    description: 'Path to the new CheckReport JSON file (required when mode is diff).'
+    required: false
+    default: ''
+  profile:
+    description: 'Check profile: auto, saas, publisher, docs or ci.'
+    required: false
+    default: 'auto'
+  fail-on:
+    description: "Threshold: warn, fail, regression, any-change or none. Default 'fail'. In diff mode 'fail' maps to regression and 'warn' maps to any-change."
+    required: false
+    default: 'fail'
+  allow-local:
+    description: "Set to 'true' to permit loopback targets (localhost, 127.0.0.1, [::1]) for local preview servers."
+    required: false
+    default: 'false'
+  contact:
+    description: 'Optional public https contact URL appended to the CrawlVet user agent.'
+    required: false
+    default: ''
+  label:
+    description: 'Optional label recorded on a diff report.'
+    required: false
+    default: ''
+  sarif-file:
+    description: 'Optional path to write SARIF 2.1.0 output (check mode).'
+    required: false
+    default: ''
+  json-file:
+    description: 'Optional path to write the JSON report or diff output.'
+    required: false
+    default: ''
+  annotations:
+    description: "Set to 'true' to emit GitHub workflow command annotations (errors and warnings)."
+    required: false
+    default: 'true'
+  summary:
+    description: "Set to 'true' to append the Markdown report to GITHUB_STEP_SUMMARY."
+    required: false
+    default: 'true'
+  node-version:
+    description: 'Node.js version used to run the CrawlVet CLI.'
+    required: false
+    default: '22'
+
+outputs:
+  exit-code:
+    description: 'CLI exit code: 0 clean, 3 threshold triggered, 1 runtime error, 2 usage error.'
+    value: ${{ steps.crawlvet.outputs.exit-code }}
+  report-path:
+    description: 'Path to the JSON report (or diff) written by this action.'
+    value: ${{ steps.crawlvet.outputs.report-path }}
+  sarif-path:
+    description: 'Path to the SARIF file written by this action when sarif-file is set.'
+    value: ${{ steps.crawlvet.outputs.sarif-path }}
+
+runs:
+  using: 'composite'
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+    - id: crawlvet
+      shell: bash
+      env:
+        CV_ACTION_PATH: ${{ github.action_path }}
+        CV_MODE: ${{ inputs.mode }}
+        CV_TARGET: ${{ inputs.target }}
+        CV_BEFORE: ${{ inputs.before }}
+        CV_AFTER: ${{ inputs.after }}
+        CV_PROFILE: ${{ inputs.profile }}
+        CV_FAIL_ON: ${{ inputs.fail-on }}
+        CV_ALLOW_LOCAL: ${{ inputs.allow-local }}
+        CV_CONTACT: ${{ inputs.contact }}
+        CV_LABEL: ${{ inputs.label }}
+        CV_SARIF_FILE: ${{ inputs.sarif-file }}
+        CV_JSON_FILE: ${{ inputs.json-file }}
+        CV_ANNOTATIONS: ${{ inputs.annotations }}
+        CV_SUMMARY: ${{ inputs.summary }}
+      run: node "${{ github.action_path }}/packages/cli/action/run.mjs"

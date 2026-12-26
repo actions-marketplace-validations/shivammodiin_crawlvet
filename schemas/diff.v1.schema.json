@@ -1,0 +1,238 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://crawlvet.dev/schemas/diff.v1.schema.json",
+  "title": "CrawlVet ReportDiff v1",
+  "description": "Before/after comparison of two CrawlVet v3 check reports. Lost coverage is classified separately and is never treated as a recovery.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "comparable",
+    "reason",
+    "domain",
+    "beforeCheckedAt",
+    "afterCheckedAt",
+    "summary",
+    "changes",
+    "pageChanges",
+    "botChanges"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1"
+    },
+    "label": {
+      "type": "string"
+    },
+    "comparable": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "COMPARABLE",
+        "DOMAIN_MISMATCH",
+        "SCHEMA_MISMATCH",
+        "CHECK_SET_MISMATCH",
+        "INVALID_REPORT"
+      ]
+    },
+    "domain": {
+      "type": "string"
+    },
+    "beforeCheckedAt": {
+      "type": "string"
+    },
+    "afterCheckedAt": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "regressions",
+        "improvements",
+        "coverageLost",
+        "coverageGained",
+        "unchanged",
+        "notComparable"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "regressions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "improvements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "coverageLost": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "coverageGained": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "notComparable": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["checkId", "key", "title", "classification", "from", "to", "reason"],
+        "properties": {
+          "checkId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "REGRESSION",
+              "IMPROVEMENT",
+              "COVERAGE_LOST",
+              "COVERAGE_GAINED",
+              "UNCHANGED",
+              "NOT_COMPARABLE"
+            ]
+          },
+          "from": {
+            "$ref": "#/$defs/checkStatus"
+          },
+          "to": {
+            "$ref": "#/$defs/checkStatus"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "pageChanges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "field", "classification", "from", "to", "reason"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "status",
+              "noindex",
+              "canonical",
+              "ad-script",
+              "analytics-presence",
+              "challenge"
+            ]
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "REGRESSION",
+              "IMPROVEMENT",
+              "COVERAGE_LOST",
+              "COVERAGE_GAINED",
+              "NOT_COMPARABLE"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "botChanges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bot", "from", "to", "classification"],
+        "properties": {
+          "bot": {
+            "type": "string",
+            "minLength": 1
+          },
+          "from": {
+            "type": ["boolean", "null"]
+          },
+          "to": {
+            "type": ["boolean", "null"]
+          },
+          "classification": {
+            "type": "string",
+            "enum": ["REGRESSION", "IMPROVEMENT", "COVERAGE_LOST", "COVERAGE_GAINED"]
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "const": "COMPARABLE"
+          }
+        },
+        "required": ["reason"]
+      },
+      "then": {
+        "properties": {
+          "comparable": {
+            "const": true
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "comparable": {
+            "const": false
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "checkStatus": {
+      "type": "string",
+      "enum": ["PASS", "WARN", "FAIL", "UNKNOWN", "NOT_APPLICABLE"]
+    }
+  }
+}

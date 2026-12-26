@@ -1,0 +1,70 @@
+# Captures a baseline report, runs your build/deploy step, captures a second
+# report and fails the workflow when any check regresses or loses coverage.
+name: CrawlVet Before/After Release Diff
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'URL or domain to check before and after the change'
+        required: true
+        default: 'https://example.com'
+
+permissions:
+  contents: read
+
+jobs:
+  release-diff:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Baseline check (before)
+        uses: crawlvet/crawlvet@v1
+        with:
+          mode: check
+          target: ${{ inputs.target }}
+          profile: auto
+          fail-on: none
+          annotations: 'false'
+          summary: 'false'
+          json-file: baseline/before.json
+
+      - name: Build and deploy
+        # Replace with the real deploy command for your host. Keep the same URL
+        # so the before and after reports describe the same domain.
+        run: |
+          echo "Deploy the new release here, then let the next step re-check the site."
+          echo "For example: npm ci && npm run build && npm run deploy"
+
+      - name: Post-release check (after)
+        uses: crawlvet/crawlvet@v1
+        with:
+          mode: check
+          target: ${{ inputs.target }}
+          profile: auto
+          fail-on: none
+          annotations: 'false'
+          summary: 'false'
+          json-file: baseline/after.json
+
+      - name: Regression gate
+        uses: crawlvet/crawlvet@v1
+        with:
+          mode: diff
+          before: baseline/before.json
+          after: baseline/after.json
+          fail-on: regression
+          label: release-${{ github.run_number }}
+          annotations: 'true'
+          summary: 'true'
+          json-file: baseline/diff.json
+
+      - name: Upload baseline, after and diff reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawlvet-release-diff-${{ github.run_number }}
+          path: baseline/
+          if-no-files-found: ignore

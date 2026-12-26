@@ -1,0 +1,522 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://crawlvet.dev/schemas/report.v3.schema.json",
+  "title": "CrawlVet CheckReport v3",
+  "description": "Machine-readable output of a CrawlVet v3 check run. Evidence is sanitized upstream; no page bodies, query values or full publisher IDs are expected.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "checkSetVersion",
+    "checkerVersion",
+    "rulesVersion",
+    "checkedAt",
+    "target",
+    "domain",
+    "targetPath",
+    "profile",
+    "effectiveProfile",
+    "userAgent",
+    "requestsUsed",
+    "maxRequests",
+    "coverage",
+    "summary",
+    "results",
+    "pages",
+    "robots",
+    "adsTxt",
+    "llmsTxt",
+    "canonicalization"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "3"
+    },
+    "checkSetVersion": {
+      "const": "v3"
+    },
+    "checkerVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rulesVersion": {
+      "const": "3"
+    },
+    "checkedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "target": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1
+    },
+    "targetPath": {
+      "type": "string",
+      "minLength": 1
+    },
+    "profile": {
+      "type": "string",
+      "enum": ["auto", "saas", "publisher", "docs", "ci"]
+    },
+    "effectiveProfile": {
+      "type": "string",
+      "enum": ["saas", "publisher", "docs", "ci"]
+    },
+    "userAgent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requestsUsed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "maxRequests": {
+      "const": 10
+    },
+    "coverage": {
+      "type": "string",
+      "enum": ["complete", "partial", "blocked", "unreachable"]
+    },
+    "timing": {
+      "$ref": "#/$defs/timingBreakdown"
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "observed",
+        "pass",
+        "warn",
+        "fail",
+        "unknown",
+        "notApplicable",
+        "attention"
+      ],
+      "properties": {
+        "total": {
+          "const": 20
+        },
+        "observed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "pass": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "warn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "fail": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "notApplicable": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "attention": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        }
+      }
+    },
+    "results": {
+      "type": "array",
+      "minItems": 20,
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/checkResult"
+      }
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reportPage"
+      }
+    },
+    "robots": {
+      "$ref": "#/$defs/reportRobots"
+    },
+    "adsTxt": {
+      "$ref": "#/$defs/reportAdsTxt"
+    },
+    "llmsTxt": {
+      "$ref": "#/$defs/reportLlmsTxt"
+    },
+    "canonicalization": {
+      "$ref": "#/$defs/reportCanonicalization"
+    }
+  },
+  "$defs": {
+    "checkStatus": {
+      "type": "string",
+      "enum": ["PASS", "WARN", "FAIL", "UNKNOWN", "NOT_APPLICABLE"]
+    },
+    "unknownReason": {
+      "type": "string",
+      "enum": [
+        "waf",
+        "paywall",
+        "robots",
+        "network",
+        "dns",
+        "tls",
+        "timeout",
+        "budget",
+        "js",
+        "ssrf",
+        "parse",
+        "not_observed"
+      ]
+    },
+    "timingBreakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dnsMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tcpMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tlsMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "serverTtfbMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "totalTtfbMs": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "checkResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "key", "title", "status", "evidence"],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/checkStatus"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unknownReason": {
+          "$ref": "#/$defs/unknownReason"
+        },
+        "whitelistCandidate": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reportPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requested", "fetched"],
+      "properties": {
+        "requested": {
+          "type": "string",
+          "minLength": 1
+        },
+        "finalUrl": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "fetched": {
+          "type": "boolean"
+        },
+        "robotsBlocked": {
+          "type": "boolean"
+        },
+        "challenge": {
+          "type": "boolean"
+        },
+        "paywall": {
+          "type": "boolean"
+        },
+        "challengeVendor": {
+          "type": "string"
+        },
+        "hasNoindex": {
+          "type": "boolean"
+        },
+        "canonical": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["href", "sameHost", "selfReferencing"],
+              "properties": {
+                "href": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sameHost": {
+                  "type": "boolean"
+                },
+                "selfReferencing": {
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "adsenseScript": {
+          "type": "boolean"
+        },
+        "publisherIdsLast4": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ga4Ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "gtmIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "adNetworks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "jsonLdTypes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mayNeedJavaScript": {
+          "type": "boolean"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timing": {
+          "$ref": "#/$defs/timingBreakdown"
+        }
+      }
+    },
+    "botMatrixEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "group", "allowedHome"],
+      "properties": {
+        "bot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "group": {
+          "type": "string",
+          "enum": ["search_ad", "ai_search", "ai_training"]
+        },
+        "allowedHome": {
+          "type": ["boolean", "null"]
+        },
+        "allowedPaths": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["boolean", "null"]
+          }
+        }
+      }
+    },
+    "reportRobots": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fetched"],
+      "properties": {
+        "fetched": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "parsed",
+            "empty_200",
+            "allow_all_404",
+            "waf",
+            "paywall",
+            "malformed",
+            "error",
+            "skipped_budget"
+          ]
+        },
+        "ourFetchAllowedHome": {
+          "type": "boolean"
+        },
+        "googlebotAllowedHome": {
+          "type": "boolean"
+        },
+        "sitemaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/botMatrixEntry"
+          }
+        }
+      }
+    },
+    "reportAdsTxt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fetched", "present"],
+      "properties": {
+        "fetched": {
+          "type": "boolean"
+        },
+        "present": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "managedRedirect": {
+          "type": "string"
+        },
+        "recordCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issueCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "reportLlmsTxt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checked", "status"],
+      "properties": {
+        "checked": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "valid_markdown",
+            "404",
+            "soft_404_html",
+            "waf",
+            "paywall",
+            "error",
+            "skipped_budget",
+            "not_checked"
+          ]
+        },
+        "httpStatus": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "title": {
+          "type": "string"
+        },
+        "linkCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "linkedFromHome": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reportCanonicalization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inputHost", "http", "alternate"],
+      "properties": {
+        "inputHost": {
+          "type": "string"
+        },
+        "canonicalHost": {
+          "type": "string",
+          "minLength": 1
+        },
+        "http": {
+          "type": "string"
+        },
+        "alternate": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

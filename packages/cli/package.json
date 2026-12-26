@@ -1,0 +1,38 @@
+{
+  "name": "crawlvet",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Polite, SSRF-safe technical SEO, robots.txt AI-bot, llms.txt, ads.txt, and before/after regression checker for CI, WordPress, publishers, and AI agents.",
+  "license": "MIT",
+  "bin": {
+    "crawlvet": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@crawlvet/core": "workspace:*",
+    "@crawlvet/checker": "workspace:*",
+    "@crawlvet/playbooks": "workspace:*",
+    "@crawlvet/diff": "workspace:*",
+    "undici": "catalog:",
+    "htmlparser2": "catalog:",
+    "fast-xml-parser": "catalog:",
+    "ipaddr.js": "catalog:",
+    "robots-parser": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "esbuild": "^0.25.12",
+    "typescript": "catalog:"
+  }
+}

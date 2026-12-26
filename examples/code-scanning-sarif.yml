@@ -1,0 +1,56 @@
+# Generates SARIF 2.1.0 from a CrawlVet check and uploads it to GitHub Code
+# Scanning. The check step exits 3 when the threshold is met, and the SARIF
+# upload still runs because of `if: always()`.
+name: CrawlVet Code Scanning (SARIF)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'URL or domain to check'
+        required: true
+        default: 'https://example.com'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  crawlvet-sarif:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run CrawlVet check
+        uses: crawlvet/crawlvet@v1
+        with:
+          mode: check
+          target: ${{ inputs.target || 'https://example.com' }}
+          profile: auto
+          fail-on: fail
+          annotations: 'true'
+          summary: 'true'
+          json-file: crawlvet-report.json
+          sarif-file: crawlvet.sarif
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: crawlvet.sarif
+          category: crawlvet
+
+      - name: Upload JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawlvet-report
+          path: |
+            crawlvet-report.json
+            crawlvet.sarif
+          if-no-files-found: ignore

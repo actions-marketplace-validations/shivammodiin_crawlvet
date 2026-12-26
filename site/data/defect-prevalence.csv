@@ -1,0 +1,6 @@
+tier,label,sites,pct_of_observed_133,pct_of_200
+Tier1_Strict,Severe fix-today (no missing opt. sitemap),44,33.08,22.0
+Tier1_Std,Severe fix-today (standard),45,33.83,22.5
+Tier1_AdsMalformed,Tier1 Strict + malformed/FAIL ads.txt,50,37.59,25.0
+Tier2_AISearch,Tier1 Std + AI-search bot blocked,47,35.34,23.5
+Tier3_Broad,Broad plumbing (+ HSTS / hygiene / OG),84,63.16,42.0

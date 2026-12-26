@@ -1,0 +1,98 @@
+# CrawlVet — Full Technical Digest
+
+> SSRF-safe site checker: CLI `crawlvet`, MCP `crawlvet-mcp`, GitHub Action. 20 checks, 10-bot robots.txt matrix, /llms.txt, ads.txt lint, diffs; ≤10 GETs/run, no JS, zero telemetry.
+
+## CLI grammar (crawlvet 1.0.0, Node.js >= 22)
+
+```
+crawlvet check <url-or-domain> [--profile auto|saas|publisher|docs|ci] [--format pretty|json|markdown|sarif|github] [--fail-on warn|fail] [--out <file>] [--contact <url>] [--allow-local] [--explain] [--no-color]
+crawlvet diff <before.json> <after.json> [--format pretty|json|markdown|github] [--fail-on regression|any-change] [--label <text>] [--out <file>] [--no-color]
+crawlvet robots <file-or-url> [--paths /,/blog] [--format pretty|json|markdown] [--allow-local] [--out <file>] [--no-color]
+crawlvet ads <file> [--format pretty|json|markdown] [--out <file>] [--no-color]
+crawlvet playbook [id|key|all] [--format pretty|json|markdown] [--out <file>] [--no-color]
+crawlvet batch --reports <dir> [--format json|csv] [--out <file>]
+crawlvet render <report.json> [--format pretty|json|markdown|sarif|github] [--explain] [--out <file>] [--no-color]
+crawlvet help [command] | --help | -h | --version | -v
+```
+
+Defaults: profile auto, format pretty, paths /, playbook all, batch json. Exit: 0 clean/below threshold (UNKNOWN, NOT_APPLICABLE never fail), 1 runtime error, 2 usage/bad flag/missing arg/unknown command/scheme/playbook, 3 --fail-on. check warn→3 on WARN|FAIL, fail→3 on FAIL; diff regression→3 on REGRESSION|COVERAGE_LOST, any-change→3 on any change/non-comparable. robots: file or http(s) URL (loopback needs --allow-local); playbook 1–20|key|all; batch skips invalid JSON; render offline; --contact <url> adds (+url) to UA (valid public https).
+
+## Checks v3 (checkSetVersion v3, rulesVersion 3, checker 3.0.0)
+
+Domains: A Monetization/Ads; B Crawl/Indexing; C Security/Transport; D Performance/Metadata.
+
+|id|key|domain|title|
+|---|---|---|---|
+|1|homepage-https|C|Homepage over HTTPS (200, ≤2 redirects)|
+|2|host-canonicalization|B|www/non-www and http→https consistent|
+|3|robots-access|B|robots.txt reachable; search & ad bots allowed|
+|4|sitemap-reachable|B|Sitemap found and reachable|
+|5|sample-status|B|Sampled pages return 200|
+|6|sample-indexability|B|No unexpected noindex (meta tag or X-Robots-Tag)|
+|7|canonical-host|B|Canonicals point to the same host / sensible URL|
+|8|ads-txt-reachable|A|ads.txt reachable|
+|9|ads-txt-publisher|A|ads.txt has the Google line for the pub ID on the pages|
+|10|ad-script|A|Ad script seen on sampled pages|
+|11|analytics-tag|A|Analytics tag (GA4/GTM) seen on sampled pages|
+|12|structured-data-types|D|Structured-data types found (info only)|
+|13|https-hsts|C|HTTPS & HSTS|
+|14|redirect-chain|B|Redirect chain|
+|15|canonical-integrity|B|Canonical tag|
+|16|ads-txt-hygiene|A|ads.txt hygiene|
+|17|sitemap-health|B|Sitemap health|
+|18|latency-payload|D|Server TTFB & payload|
+|19|consent-ad-signals|A|Consent & ad tag signals|
+|20|structured-open-graph|D|Structured data & Open Graph|
+
+Statuses: PASS|WARN|FAIL|UNKNOWN|NOT_APPLICABLE.
+
+v3 rules: UNKNOWN never becomes PASS/WARN/FAIL. WAF/challenge (202/403/429/503 + markers), paywall (402 or crawler-price/PAYMENT-REQUIRED headers), budget/deadline, robots block, JS-only → UNKNOWN with unknownReason, never WARN+whitelistCandidate. Check 3: 404/410 or empty 200 PASS, malformed WARN, WAF UNKNOWN; search_ad bots decide (AI-search context; AI-training info). 8/9/16 gated on ad signals or publisher profile, else NOT_APPLICABLE. 10/11 UNKNOWN js without raw-HTML marker. 17 lastmod optional (age never WARNs; malformed/future dates issue). 18 TTFB after DNS+TCP+TLS: WARN >800 ms, FAIL >1800 ms. 19 static markers only.
+
+## Profiles
+
+- auto: effectiveProfile publisher if HTML shows ad signals (AdSense script/ad network), else saas. saas/publisher/docs/ci: effectiveProfile=input; docs/ci evaluate robots.txt + /llms.txt.
+- Check 8: monetizationActive = effectiveProfile==='publisher' || hasAdSignals. Monetized: present non-empty PASS, empty/missing WARN; non-monetized: absent/empty NOT_APPLICABLE, non-empty PASS. Check 18 profile-independent.
+- /llms.txt: optional non-scored, requested at `${origin}/llms.txt` only if budget remains; statuses valid_markdown|404|soft_404_html|waf|paywall|error|skipped_budget|not_checked; valid_markdown = non-HTML with # heading or list line.
+
+## 10-bot matrix
+
+search_ad: Googlebot, AdsBot-Google, Mediapartners-Google. ai_search: OAI-SearchBot, ChatGPT-User, PerplexityBot. ai_training: Google-Extended, GPTBot, ClaudeBot, CCBot. Parsed robots.txt: exact group else `*`, longest match, Allow wins ties.
+
+## Schemas
+
+`schemas/report.v3.schema.json` — CheckReport v3 (additionalProperties:false): schemaVersion "3", checkSetVersion "v3", checkerVersion "3.0.0", checkedAt, target, domain, targetPath, profile, effectiveProfile, requestsUsed 0–10, maxRequests 10, coverage complete|partial|blocked|unreachable, summary{total 20,observed,pass,warn,fail,unknown,notApplicable,attention}, results[20]{id,key,title,status,evidence[],unknownReason?,whitelistCandidate?}, pages[], robots{fetched,bots[]}, adsTxt{fetched,present}, llmsTxt{checked,status}, canonicalization{inputHost,canonicalHost?,http,alternate}.
+
+`schemas/diff.v1.schema.json` — ReportDiff v1: schemaVersion "1", label?, comparable, reason (COMPARABLE|DOMAIN_MISMATCH|SCHEMA_MISMATCH|CHECK_SET_MISMATCH|INVALID_REPORT), domain, summary{total,regressions,improvements,coverageLost,coverageGained,unchanged,notComparable}, changes[]{checkId,key,title,classification,from,to,reason}, pageChanges[]{url,field,classification,from,to,reason}, botChanges[]{bot,from,to,classification}. Transitions: UNCHANGED; REGRESSION observed→observed severity up (FAIL>WARN>PASS); IMPROVEMENT severity down; COVERAGE_LOST observed→UNKNOWN|NOT_APPLICABLE (never recovery; fails --fail-on regression); COVERAGE_GAINED UNKNOWN|NOT_APPLICABLE→observed (not improvement); NOT_COMPARABLE unavailable↔unavailable.
+
+## MCP server (crawlvet-mcp 1.0.0)
+
+Stdio JSON-RPC 2.0 (newline-delimited), zero SDK deps, stdout only.
+
+|tool|parameters|network|
+|---|---|---|
+|`check_url`|`url` req, `profile?` auto\|saas\|publisher\|docs\|ci|public http(s), ≤10 GETs|
+|`diff_reports`|`before`, `after` req objects, `label?` ≤200|none|
+|`check_robots_ai`|`content` req ≤512 KiB, `paths?` ≤50 strings ≤1024 chars|none|
+|`check_ads_txt`|`content` req ≤128 KiB|none|
+|`get_fix_playbook`|`checkId` int 1–20 req|none|
+
+All: additionalProperties false; annotations readOnlyHint:true, destructiveHint:false, idempotentHint:true; openWorldHint only check_url. Responses compact JSON <6,400 chars (≈<2,000 tokens incl. envelope). SSRF locked ON: check_url calls checkTarget(url,{profile,allowLocal:false}); allowLocal/allow_local → -32602 ("allowLocal is permanently forbidden in crawlvet-mcp"); non-http(s), credentials, loopback/private/link-local/metadata/reserved IPs, non-public hosts rejected (SSRF_BLOCKED).
+
+## GitHub Action (action.yml)
+
+Composite (`crawlvet/crawlvet@v1`), default node 22. Inputs: mode(check|diff, default check), target, before, after, profile(auto), fail-on(warn|fail|regression|any-change|none, default fail; diff fail→regression, warn→any-change), allow-local(false, loopback only), contact, label, sarif-file(check mode), json-file, annotations(true), summary(true, GITHUB_STEP_SUMMARY), node-version(22). Outputs: exit-code(0/3/1/2), report-path, sarif-path.
+
+## Honest limitations
+
+No JS execution, rendered DOM or cookies (JS-injected tags stay UNKNOWN js). No WAF bypass, CAPTCHA solving, header spoofing or crawler impersonation; challenges/paywalls → UNKNOWN waf/paywall; checker obeys robots.txt; 10-bot matrix is rule simulation alone. UNKNOWN≠PASS; NOT_APPLICABLE≠PASS; COVERAGE_LOST is never recovery. ≤10 GETs/run, polite pacing, single-IP snapshot. Zero telemetry. No revenue/ranking/traffic/intent claims; ads.txt lint structural; robots analysis RFC 9309 subset.
+
+## 200-site aggregate benchmark — December 26, 2026
+
+200 public sites, Tranco list ZZ79G (2026-12-25; ranks #503–#98,883; filterPLD on): 50 Publishers (A), 50 SaaS/dev-docs (B), 50 E-commerce (C), 50 seeded random Long-Tail (D, #25,000–#100,000). Honest non-JS HTTP client, no JS/cookies, single IP, aggregate-only, zero third-party domains named. v2: Node 24+undici, ≤10 req/domain (1,627 total, 94/200 at cap). v3: Python 3.13 http.client+ssl, added Accept + Accept-Language, ≤3 GETs (/robots.txt, /, /llms.txt), ≥1.05 s/host gap, no robots gate on /. Two-stack caveat: +2.5 pt shift reflects headers, stack/TLS, timing and 2 robots flips, not pure header causality.
+
+- `/llms.txt` valid Markdown 64/200 (32.0%) overall: Publishers 7/50 (14.0%), SaaS 35/50 (70.0%), E-commerce 14/50 (28.0%), Long-Tail 8/50 (16.0%); 6/138 (4.35%) v3-200 homepages linked to it.
+- v3 HTTP 200 138/200 (69.0%; 75.41% of 183 reachable), v2 133/200 (66.5%); v3 WAF-class 403/429/202 42/200 (21.0%; 22.95% reachable; 37×403, 3×429, 2×202): E-commerce 23/50 (46.0%; 47.92% of 48 reachable), Publishers 10/50 (20.0%), Long-Tail 7/50 (14.0%), SaaS 2/50 (4.0%); 1/200 WAF→200 (Akamai 403→200). Cloudflare 57/85 (67.06%)→56/85 (65.88%), −1.18 pts; CloudFront +7.69, Akamai +5.55.
+- HTTP 402 / crawler-price / PAYMENT-REQUIRED / Content-Signal: 0/200 (0.0%).
+- robots.txt 158 parsed states (155 parsed 200, 1 empty 200, 2 404 allow-all), 42 (21.0%) UNKNOWN (21 WAF-blocked, 16 errors, 5 other/HTML). Disallow n=158: Googlebot/AdsBot-Google 0.63%, Mediapartners-Google/OAI-SearchBot 1.90%, ChatGPT-User 3.16%, PerplexityBot 8.86%, Google-Extended 12.03%, GPTBot 14.56%, ClaudeBot 17.09%, CCBot 20.25%. Publishers n=46: CCBot 23 (50.0%), ClaudeBot 20 (43.48%), GPTBot 14 (30.43%), Google-Extended 12 (26.09%), PerplexityBot 11 (23.91%), OAI-SearchBot/ChatGPT-User 2 (4.35%), Google search/ad bots 0 (0.0%).
+- Self-audit: 197/200 partial, 94/200 at cap; 38.94% (206/529) to 49.72% (263/529) raw v2 warnings were noise (133 ads.txt on non-monetized sites, 0 monetized); timing n=138: total TTFB p50 587 ms, server after TLS p50 393 ms, DNS+TCP+TLS p50 177 ms, handshake share p50 38.4%.
+- Defects n=133 (sites, %133, %200): Tier1_Strict 44, 33.08, 22.0; Tier1_Std 45, 33.83, 22.5; Tier1_AdsMalformed 50, 37.59, 25.0; Tier2_AISearch 47, 35.34, 23.5; Tier3_Broad 84, 63.16, 42.0. Data: https://crawlvet.dev/study/200-site-crawler-report/.

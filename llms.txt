@@ -1,0 +1,41 @@
+# CrawlVet
+
+> Polite, SSRF-safe technical site checker: 20 deterministic checks for crawl, indexing, transport, monetization and metadata hygiene, plus a 10-bot robots.txt matrix, non-scored /llms.txt classification, ads.txt lint, before/after report diffs, SARIF output and a read-only MCP server.
+
+CrawlVet makes at most 10 read-only GET requests per run with an honest user agent and no JavaScript execution. Every verdict is PASS, WARN, FAIL, UNKNOWN or NOT_APPLICABLE; UNKNOWN is never promoted to PASS, and WAF blocks, paywalls, budget skips and JavaScript-only signals stay clearly labeled. Ships as a CLI (`crawlvet`), a read-only MCP stdio server (`crawlvet-mcp`), a composite GitHub Action (`action.yml`), and static offline tools and a 200-site aggregate study on the website.
+
+## Documentation
+
+- [README](README.md): Project overview, install, quick start, and feature summary.
+- [Full technical digest](llms-full.txt): Single-file reference for CLI grammar, checks, profiles, schemas, MCP tools, Action inputs, limitations and study numbers.
+- [Agent skill](SKILL.md): Agent Skills file describing when and how AI coding agents should run CrawlVet safely.
+- [Use cases](docs/use-cases.md): Concrete workflows for frontend, WordPress, SEO, docs, publishers, DevOps and AI agents.
+- [Checks reference](docs/checks-reference.md): All 20 check IDs, keys, domains, statuses and evidence rules.
+- [CI and SARIF](docs/ci-and-sarif.md): Exit codes, `--fail-on` gates, SARIF 2.1.0 upload and GitHub annotations.
+- [MCP and agents](docs/mcp-and-agents.md): Install and configure `crawlvet-mcp`, tool parameters and security invariants.
+
+## Machine-readable contracts
+
+- [CheckReport v3 JSON Schema](schemas/report.v3.schema.json): Full v3 report shape (schemaVersion 3, checkSetVersion v3, 20 results, robots, adsTxt, llmsTxt, canonicalization).
+- [ReportDiff v1 JSON Schema](schemas/diff.v1.schema.json): Before/after diff shape with REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED and NOT_COMPARABLE transitions.
+
+## CLI and examples
+
+- [GitHub Action definition](action.yml): Composite action inputs (`mode`, `target`, `before`, `after`, `profile`, `fail-on`, `allow-local`, `contact`, `label`, `sarif-file`, `json-file`, `annotations`, `summary`, `node-version`) and outputs.
+- [Before/after release diff workflow](examples/before-after-release-diff.yml): Capture baseline, deploy, re-check and gate on regressions.
+- [Code scanning SARIF workflow](examples/code-scanning-sarif.yml): Generate SARIF 2.1.0 and upload to GitHub Code Scanning.
+- [PR preview gate workflow](examples/pr-preview-gate.yml): Check a preview URL or loopback preview server.
+- [Scheduled monitor workflow](examples/scheduled-monitor.yml): Weekly read-only check with artifacts and step summary.
+
+## Static tools and study
+
+- [200-site crawler report](https://crawlvet.dev/study/200-site-crawler-report/): Aggregate-only December 26, 2026 study of 200 sites across publishers, SaaS, e-commerce and long-tail cohorts, with downloadable CSV datasets.
+- [robots.txt 10-bot checker](https://crawlvet.dev/robots-txt-checker/): Offline browser tool that simulates search, ad, AI-search and AI-training bots.
+- [ads.txt validator](https://crawlvet.dev/ads-txt-checker/): Offline browser tool for structural ads.txt lint.
+- [Playbook reference](https://crawlvet.dev/playbooks/): All 20 checks with WordPress, Cloudflare and generic steps, expected signals and rollback hints.
+
+## Optional
+
+- [Contributor and agent guide](AGENTS.md): Repository layout, verification commands and non-negotiable invariants.
+- [CLI package README](packages/cli/README.md): Command-by-command CLI reference.
+- [MCP package README](packages/mcp/README.md): Protocol notes and security invariants for `crawlvet-mcp`.
