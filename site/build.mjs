@@ -2503,7 +2503,11 @@ const ROUTES = [
             '@id': `${canonical('/')}#organization`,
             name: 'CrawlVet',
             url: canonical('/'),
-            sameAs: [REPO_URL],
+            sameAs: [
+              REPO_URL,
+              'https://www.npmjs.com/package/crawlvet',
+              'https://www.npmjs.com/package/crawlvet-mcp',
+            ],
           },
           {
             '@type': 'WebSite',

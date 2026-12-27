@@ -1,24 +1,20 @@
 # crawlvet-mcp
 
-`crawlvet-mcp` is a zero-dependency, strictly read-only local stdio Model Context Protocol (MCP) server for Claude Code, Cursor, Claude Desktop, Windsurf, Codex CLI, and OpenCode. It exposes 6 SSRF-locked tools (`check_url`, `diff_reports`, `diff_urls`, `check_robots_ai`, `check_ads_txt`, `get_fix_playbook`) with `allowLocal` permanently rejected (`-32602`) and compact JSON outputs under 6,400 characters.
+`crawlvet-mcp` is a local Model Context Protocol (MCP) server that gives AI coding agents 6 strictly read-only, SSRF-hardened stdio tools for website SEO audits, `robots.txt` AI-crawler matrices, `ads.txt` linting, deployment regression diffs, and fix playbooks. It needs zero accounts, sends zero telemetry, and returns compact JSON outputs under 6,400 characters.
 
-Newline-delimited JSON-RPC 2.0 on `stdin`/`stdout`, diagnostics on `stderr` only. Requires Node.js `>=22.14.0`.
+Speaks newline-delimited JSON-RPC 2.0 on `stdin`/`stdout` with diagnostics on `stderr` only and zero MCP SDK runtime dependency. Requires Node.js `>=22.14.0`.
 
-> **Compatibility note:** `crawlvet-mcp` is a **local stdio** MCP server. Hosted ChatGPT cannot one-click install a local stdio server (it requires a remote HTTPS MCP endpoint). Use `crawlvet-mcp` in local MCP-capable clients below.
+> **Compatibility note:** `crawlvet-mcp` is a **local stdio** MCP server. Hosted ChatGPT requires a remote HTTPS MCP endpoint and cannot one-click install a local stdio server. Use `crawlvet-mcp` in local MCP-capable clients such as Claude Code, Claude Desktop, Cursor, Windsurf, Codex CLI, and OpenCode.
 
-## Run directly
+## Quick start
+
+Run directly without global installation:
 
 ```bash
 npx -y crawlvet-mcp@1.0.0
 ```
 
-Official MCP Registry metadata:
-
-- Registry name: `io.github.shivammodiin/crawlvet`
-- Package: `crawlvet-mcp@1.0.0` (`npm`, `stdio`)
-- Schema: `2025-12-11` ([`server.json`](https://github.com/shivammodiin/crawlvet/blob/main/server.json)) · Glama metadata: [`glama.json`](https://github.com/shivammodiin/crawlvet/blob/main/glama.json)
-
-## Client configurations
+## Client setup
 
 ### Claude Desktop, Claude Code, Cursor, and Windsurf (JSON)
 
@@ -60,42 +56,58 @@ args = ["-y", "crawlvet-mcp@1.0.0"]
 
 ## The 6 read-only tools
 
-Every tool declares `annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }` and `additionalProperties: false`, with action-oriented descriptions and parameter examples. Only `check_url` and `diff_urls` set `openWorldHint: true`. Responses are compact JSON capped below `6,400` characters (`MAX_RESPONSE_CHARS = 6400`; `< 2,000` tokens) so agents can call them repeatedly without exhausting context.
+Every tool declares strict MCP annotations (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`) and strict input validation (`additionalProperties: false`). Only `check_url` and `diff_urls` set `openWorldHint: true`; the other 4 tools run completely offline (`openWorldHint: false`).
+
+**Token discipline:** Tool payloads target `MAX_TOOL_TEXT_CHARS = 5800` and enforce a hard serialized response ceiling of `MAX_RESPONSE_CHARS = 6400` (`< 2,000` tokens), deterministically shrinking long strings and arrays so agents can call tools repeatedly without exhausting context.
 
 | Tool | Required arguments | Optional arguments | Network | Purpose |
 | --- | --- | --- | --- | --- |
-| `check_url` | `url` (max `2048` chars) | `profile` (`auto\|saas\|publisher\|docs\|ci`) | Yes, public hosts only | Polite v3 check (max 10 GET requests). Returns a compact summary plus an ephemeral in-memory **`snapshotId`** that can be passed directly into `diff_reports` within the same stdio session. |
-| `diff_reports` | Either full v3 `CheckReport` objects (`before`, `after`) **or** ephemeral handles (`beforeSnapshotId`, `afterSnapshotId`) | `label` (`<=200` chars), `allowTargetMapping` (`boolean`) | No | Coverage-aware regression diff classifying checks into `REGRESSION`, `IMPROVEMENT`, `COVERAGE_LOST`, `COVERAGE_GAINED`, `UNCHANGED`, or `NOT_COMPARABLE`. |
-| `diff_urls` | `beforeUrl`, `afterUrl` (public `http(s)` URLs) | `profile`, `label`, `allowTargetMapping` | Yes, public hosts only | Single-call SSRF-locked live regression diff across two public URLs (for example staging vs production). Permanently rejects `allowLocal` with `-32602`. |
-| `check_robots_ai` | `content` (up to `512 KiB`) | `paths` (up to `50` strings), `explain` (`boolean`) | No | 10-bot `robots.txt` matrix (`search_ad`, `ai_search`, `ai_training`), per-path decisions, warnings, sitemaps, and optional `explain: true` winning directive / line traces (including `AdsBot-Google` / `Mediapartners-Google` wildcard ignore). |
-| `check_ads_txt` | `content` (up to `128 KiB`) | — | No | `DIRECT`/`RESELLER`/directive counts and up to 30 capped structural issues (syntax lint only). |
-| `get_fix_playbook` | `checkId` (integer `1..20`) | — | No | Why the check matters, WordPress/Cloudflare/generic steps, expected re-check signal, and rollback hint. |
+| `check_url` | `url` (public `http(s)` URL or domain, max `2048` chars) | `profile` (`auto\|saas\|publisher\|docs\|ci`, default `auto`) | Yes, public hosts only (`<=10` GETs) | Polite v3 check across 20 checks. Returns a compact summary plus an ephemeral in-memory `snapshotId` (up to `16` per session) usable directly in `diff_reports`. |
+| `diff_reports` | Either full v3 `CheckReport` JSON objects (`before`, `after`) **or** session handles (`beforeSnapshotId`, `afterSnapshotId`, max `32` chars) | `label` (max `200` chars), `allowTargetMapping` (`boolean`, default `false`) | No | Offline coverage-aware regression diff classifying each check as `REGRESSION`, `IMPROVEMENT`, `COVERAGE_LOST`, `COVERAGE_GAINED`, `UNCHANGED`, or `NOT_COMPARABLE`. |
+| `diff_urls` | `beforeUrl`, `afterUrl` (public `http(s)` URLs or domains, max `2048` chars) | `profile`, `label` (max `200` chars), `allowTargetMapping` (`boolean`, default `false`) | Yes, public hosts only (sequential) | Single-call SSRF-locked live regression diff across two public URLs (such as production vs staging). Caches both snapshots (`beforeSnapshotId`, `afterSnapshotId`) and permanently rejects `allowLocal` (`-32602`). |
+| `check_robots_ai` | `content` (raw UTF-8 `robots.txt` text, max `512 KiB`) | `paths` (up to `50` strings, max `1024` chars each), `explain` (`boolean`, default `false`) | No | Offline 10-bot `robots.txt` matrix (`search_ad`, `ai_search`, `ai_training`), per-path allow/block decisions, warnings, sitemaps, and optional `explain: true` winning-rule and line traces (up to `40` traces, including `AdsBot-Google` and `Mediapartners-Google` wildcard-ignore behavior). |
+| `check_ads_txt` | `content` (raw UTF-8 `ads.txt` text, max `128 KiB`) | — | No | Offline `ads.txt` syntax lint returning `DIRECT`, `RESELLER`, directive, and problem counts plus up to `30` line-numbered structural issues. |
+| `get_fix_playbook` | `checkId` (integer `1..20`) | — | No | Offline remediation guide for check IDs `1..20`: why it matters, WordPress/Cloudflare/generic steps, expected PASS re-check signal, verification window, and rollback hint. |
 
-### `diff_reports` input contract and error semantics
+### `diff_reports` contract and error semantics
 
-- Pass either full `CheckReport` v3 objects (from CLI `crawlvet check --format json`) via `before`/`after`, **or** ephemeral session handles returned by `check_url` via `beforeSnapshotId`/`afterSnapshotId`. (Do not pass the raw compact `check_url` summary object as `before`/`after`.)
-- Malformed report objects or unknown/expired snapshot IDs return `isError: true` with `{ ok: false, comparable: false, reason: 'INVALID_REPORT' }` (or missing snapshot error).
-- Structurally valid but non-comparable diffs (for example target domain mismatch without `allowTargetMapping: true`) return `isError: false` with `comparable: false` (`NOT_COMPARABLE`).
+- Pass either full `CheckReport` v3 JSON objects (from CLI `crawlvet check --format json`) via `before`/`after`, **or** ephemeral session handles returned by `check_url` or `diff_urls` via `beforeSnapshotId`/`afterSnapshotId`. Do not pass a raw compact `check_url` summary object as `before`/`after`.
+- Malformed report objects return `isError: true` with `{ "ok": false, "comparable": false, "reason": "INVALID_REPORT" }`; missing, conflicting, or evicted snapshot IDs also return `isError: true`.
+- Structurally valid but non-comparable diffs (such as a target domain mismatch without `allowTargetMapping: true`) return `isError: false` with `comparable: false` (`NOT_COMPARABLE`).
 
-## SSRF and safety guarantees
+## Security, SSRF, and static-HTTP guarantees
 
-- **`allowLocal` is permanently forbidden** in this package. Passing `allowLocal` or `allow_local` on any tool is rejected with JSON-RPC `-32602`, and both `check_url` and `diff_urls` always run with `allowLocal: false`. Use the [`crawlvet`](https://www.npmjs.com/package/crawlvet) CLI for loopback preview servers or `./dist` builds.
-- Non-`http(s)` schemes, embedded credentials, loopback, private, link-local, metadata, reserved IP ranges, and non-public hostnames are rejected before any network activity (`SSRF_BLOCKED`), with connect-time IP pinning.
-- Strictly static HTTP GET only: no JavaScript rendering, no cookies, no file writes, and no WAF/challenge bypass. Unobservable checks stay `UNKNOWN` (never coerced to `PASS`).
+- **`allowLocal` is permanently forbidden:** Passing `allowLocal` or `allow_local` to any tool is rejected immediately with JSON-RPC error `-32602`. Both `check_url` and `diff_urls` unconditionally call the checker with `allowLocal: false`.
+- **No local filesystem access:** Local file paths (`.`, `..`, `./`, `../`, `/`, `\`, Windows drive paths), scheme-relative URLs (`//`), non-`http(s)` schemes, and URLs with embedded credentials are rejected before any network call (`SSRF_BLOCKED`). No tool reads or writes disk files; session snapshots are kept only in an ephemeral 16-entry in-memory ring buffer.
+- **Two-layer SSRF protection with connect-time IP pinning:** First-layer URL screening rejects loopback, private, link-local, metadata (`localhost`, `metadata.google.internal`, `metadata.goog`, `instance-data`, `kubernetes.default.svc`, `.local`, `.internal`, `.localhost`, `.lan`, `.home.arpa`, `.localdomain`), reserved IP literals, and non-dotted hostnames. Second-layer checker validation re-checks every DNS resolution and redirect hop and pins the resolved public IP at connect time.
+- **Need local previews or `./dist` audits?** Use the [`crawlvet`](https://www.npmjs.com/package/crawlvet) CLI (`--allow-local` for loopback or `crawlvet check ./dist` for offline build directories).
+- **Honest static-HTTP limitations (`UNKNOWN != PASS`):** Live checks make at most `10` polite static HTTP GET requests per target with an honest `CrawlVet-check/1.0` user agent—no JavaScript execution, no cookies, no headless browser, and no WAF or challenge bypass. Unobservable checks (WAF challenges, paywalls, `robots.txt` blocks, request-budget skips, transport failures, or JS-only signals) remain `UNKNOWN` with an explicit `reason` and are never coerced to `PASS`. In diffs, `COVERAGE_LOST` is never treated as a recovery and `COVERAGE_GAINED` is never treated as an improvement. `check_ads_txt` performs syntax linting only.
+
+## Common agent workflows
+
+1. **Single-call staging vs production diff:** Call `diff_urls` with `{ "beforeUrl": "https://example.com", "afterUrl": "https://staging.example.com", "allowTargetMapping": true, "label": "pre-cutover" }`, then call `get_fix_playbook` for any `REGRESSION` or `COVERAGE_LOST` check ID.
+2. **Before/after release diff in one session:** Call `check_url` before deploy to get `snapshotId` (for example `snap_01`), call `check_url` after deploy (`snap_02`), then call `diff_reports` with `{ "beforeSnapshotId": "snap_01", "afterSnapshotId": "snap_02", "label": "release-check" }`.
+3. **Explain AI-crawler `robots.txt` rules offline:** Call `check_robots_ai` with `{ "content": "...", "paths": ["/", "/docs"], "explain": true }` to inspect exact winning directives, line numbers, and matched bot groups.
+
+## Registry and directory readiness
+
+- **Official MCP Registry ID:** `io.github.shivammodiin/crawlvet` — [`server.json`](https://github.com/shivammodiin/crawlvet/blob/main/server.json) (schema `2025-12-11`, npm package `crawlvet-mcp@1.0.0`, `stdio` transport, matching `"mcpName": "io.github.shivammodiin/crawlvet"` in `package.json`).
+- **Glama metadata readiness:** [`glama.json`](https://github.com/shivammodiin/crawlvet/blob/main/glama.json) (maintainer `shivammodiin`, zero personal emails; ready for Glama indexing at [glama.ai/mcp/servers](https://glama.ai/mcp/servers)).
 
 ## Protocol
 
-- `initialize` returns `{ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'crawlvet-mcp', version: '1.0.0' } }`.
+- `initialize` returns `{ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "crawlvet-mcp", version: "1.0.0" } }` (echoing the requested `protocolVersion`, default `2025-03-26`).
 - Supports `initialize`, `notifications/initialized`, `ping`, `tools/list`, and `tools/call`.
-- Unknown methods return `-32601`, invalid params return `-32602`, malformed JSON returns `-32700`.
-- Notifications receive no response. `stdout` never carries non-JSON output.
+- Returns `-32600` on invalid/batch requests or lines over `4 MiB`, `-32601` on unknown methods, `-32602` on invalid parameters (including `allowLocal` / `allow_local` and unknown arguments), and `-32700` on malformed JSON.
+- Notifications (messages without `id`) receive no response. `stdout` never emits non-JSON output.
 
 ## Links
 
-- Repository: [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet) · [Architecture](https://github.com/shivammodiin/crawlvet/blob/main/ARCHITECTURE.md)
+- GitHub Repository: [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet) · [MCP Guide](https://github.com/shivammodiin/crawlvet/blob/main/docs/mcp.md) · [Architecture](https://github.com/shivammodiin/crawlvet/blob/main/ARCHITECTURE.md)
+- CrawlVet Homepage: [shivammodiin.github.io/crawlvet/](https://shivammodiin.github.io/crawlvet/)
 - Offline Compare Workbench: [shivammodiin.github.io/crawlvet/compare/](https://shivammodiin.github.io/crawlvet/compare/)
 - Config & CI Builder: [shivammodiin.github.io/crawlvet/config-builder/](https://shivammodiin.github.io/crawlvet/config-builder/)
-- CLI & SDK: [`crawlvet`](https://www.npmjs.com/package/crawlvet)
+- CLI & SDK Package: [`crawlvet`](https://www.npmjs.com/package/crawlvet)
 
 ## License
 

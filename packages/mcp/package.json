@@ -3,8 +3,9 @@
   "version": "1.0.0",
   "type": "module",
   "mcpName": "io.github.shivammodiin/crawlvet",
-  "description": "Read-only MCP stdio server for CrawlVet: polite, SSRF-safe URL checks, report diffs, robots.txt AI-bot matrix, ads.txt lint and fix playbooks.",
+  "description": "Read-only MCP server for website SEO, AI-bot robots.txt, ads.txt & deployment regression checks. SSRF-hardened stdio tools for AI coding agents.",
   "license": "MIT",
+  "author": "CrawlVet Contributors",
   "homepage": "https://shivammodiin.github.io/crawlvet/",
   "repository": {
     "type": "git",
@@ -15,19 +16,24 @@
     "url": "https://github.com/shivammodiin/crawlvet/issues"
   },
   "keywords": [
-    "crawlvet",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "claude-code",
+    "cursor",
+    "codex",
+    "opencode",
     "technical-seo",
     "seo-audit",
     "robots-txt",
     "llms-txt",
-    "ads-txt",
     "ai-crawlers",
-    "mcp-server",
-    "model-context-protocol",
-    "ssrf-protection",
-    "nodejs",
-    "typescript",
-    "regression-testing"
+    "ads-txt",
+    "regression-testing",
+    "ssrf",
+    "stdio",
+    "ai-agents",
+    "website-monitoring"
   ],
   "engines": {
     "node": ">=22.14.0"

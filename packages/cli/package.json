@@ -2,8 +2,9 @@
   "name": "crawlvet",
   "version": "1.0.0",
   "type": "module",
-  "description": "Polite, SSRF-safe technical SEO, robots.txt AI-bot, llms.txt, ads.txt, and before/after regression checker for CI, WordPress, publishers, and AI agents.",
+  "description": "Website regression checker CLI & SDK: diff noindex, canonicals, robots.txt AI crawlers, /llms.txt, ads.txt & export zero-JS HTML reports.",
   "license": "MIT",
+  "author": "CrawlVet Contributors",
   "homepage": "https://shivammodiin.github.io/crawlvet/",
   "repository": {
     "type": "git",
@@ -14,23 +15,26 @@
     "url": "https://github.com/shivammodiin/crawlvet/issues"
   },
   "keywords": [
-    "crawlvet",
     "technical-seo",
     "seo-audit",
+    "regression-testing",
+    "noindex",
+    "canonical",
     "robots-txt",
     "llms-txt",
-    "ads-txt",
     "ai-crawlers",
+    "ads-txt",
+    "website-monitoring",
+    "html-report",
     "github-action",
     "sarif",
-    "ssrf-protection",
-    "cli",
-    "nodejs",
-    "typescript",
     "ci-cd",
-    "regression-testing",
-    "site-audit",
-    "web-quality"
+    "wordpress",
+    "ssrf",
+    "web-crawler",
+    "cli",
+    "diff",
+    "typescript"
   ],
   "engines": {
     "node": ">=22.14.0"
