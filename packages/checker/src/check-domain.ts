@@ -67,6 +67,8 @@ export type CheckTargetOptions = {
   allowLocal?: boolean;
   /** Optional public https contact URL appended to the user agent as ` (+url)`. */
   contactUrl?: string;
+  /** Optional 1–3 declared same-origin paths (starting with `/`) prioritized ahead of sitemap samples. */
+  criticalPaths?: readonly string[];
   maxPages?: number;
   userAgent?: string;
   now?: () => number;
@@ -770,16 +772,16 @@ export async function checkTarget(
   const maxRequests = Number.isSafeInteger(limit)
     ? Math.max(0, Math.min(limit, MAX_REQUESTS_PER_RUN))
     : 0;
+  const localMode = allowLocal && isLoopbackHostname(parsed.host);
   const fetcher =
     options.fetcher ??
     createFetcher({
       ...options.fetcherDeps,
       userAgent,
       maxRequests,
-      allowLocal,
+      allowLocal: localMode,
     });
 
-  const localMode = allowLocal && isLoopbackHostname(parsed.host);
   const domain = parsed.domain;
   const origin = parsed.origin;
   const uaToken = 'CrawlVet-check';
@@ -873,8 +875,29 @@ export async function checkTarget(
   // 4. Sitemap: robots Sitemap: first, else /sitemap.xml on the origin.
   const sitemapProbe = await resolveSitemap(fetcher, parsed, robotsParsed, allowLocal);
 
-  // 5. Content candidates and budget reservation BEFORE extra canonicalization probes.
+  // 5. Content candidates (criticalPaths first, then sitemap) and budget reservation BEFORE extra canonicalization probes.
   const candidateUrls: string[] = [];
+  const criticalCandidateUrls: string[] = [];
+  for (const rawPath of options.criticalPaths ?? []) {
+    if (typeof rawPath !== 'string') continue;
+    const trimmed = rawPath.trim();
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) continue;
+    let resolved: URL;
+    try {
+      resolved = new URL(trimmed, origin);
+    } catch {
+      continue;
+    }
+    if (resolved.origin !== origin) continue;
+    const path = resolved.pathname || '/';
+    if (path === '/' && parsed.isRoot) continue;
+    if (!parsed.isRoot && path === parsed.targetPath) continue;
+    const normalizedHref = resolved.href;
+    if (!candidateUrls.includes(normalizedHref) && criticalCandidateUrls.length < 3) {
+      criticalCandidateUrls.push(normalizedHref);
+      candidateUrls.push(normalizedHref);
+    }
+  }
   for (const url of sitemapProbe.sampleUrls ?? []) {
     try {
       const u = new URL(url);
@@ -887,7 +910,10 @@ export async function checkTarget(
       /* ignore invalid sitemap entry */
     }
   }
-  const reserve = parsed.isRoot ? Math.min(maxPages, candidateUrls.length) : 0;
+  const effectiveMaxPages = Math.max(maxPages, criticalCandidateUrls.length);
+  const reserve = parsed.isRoot
+    ? Math.min(effectiveMaxPages, candidateUrls.length)
+    : criticalCandidateUrls.length;
 
   // 6. Canonicalization probes only when budget remains above the content reservation.
   const canonicalization = await probeCanonicalization(
@@ -907,10 +933,10 @@ export async function checkTarget(
     canonicalization.skipped = 'budget';
   }
 
-  // 7. Sampled content pages from the sitemap, obeying robots for our UA.
+  // 7. Sampled content pages (criticalPaths first, then sitemap), obeying robots for our UA.
   const sampled: PageProbe[] = [];
   for (const url of candidateUrls) {
-    if (sampled.length >= maxPages) break;
+    if (sampled.length >= effectiveMaxPages) break;
     if (fetcher.remaining() <= 0) break;
     let path = '/';
     try {

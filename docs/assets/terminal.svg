@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 982" width="960" height="982" role="img" aria-label="Captured crawlvet diff terminal output exiting with code 3">
+  <title>crawlvet diff terminal output (exit 3)</title>
+  <desc>Verbatim captured output of crawlvet diff before.json after.json --label release-2026-12-27 --fail-on regression --no-color showing 6 regressions, 2 improvements, 3 coverage lost, 1 coverage gained, 5 page changes, 1 bot change, and exit code 3.</desc>
+  <rect x="1" y="1" width="958" height="980" rx="10" fill="#10151D" stroke="#2B3746" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="36" rx="9" fill="#171F2A"/>
+  <rect x="2" y="28" width="956" height="10" fill="#171F2A"/>
+  <line x1="2" y1="38" x2="958" y2="38" stroke="#2B3746" stroke-width="1"/>
+  <circle cx="22" cy="20" r="4.5" fill="#4A5A6B"/>
+  <circle cx="38" cy="20" r="4.5" fill="#4A5A6B"/>
+  <circle cx="54" cy="20" r="4.5" fill="#4A5A6B"/>
+  <text x="480" y="24" text-anchor="middle" font-family="ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace" font-size="12" fill="#9FB0C4">crawlvet diff — captured output (exit 3)</text>
+  <g font-family="ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve">
+    <text x="24" y="68" fill="#7CC4FA">$ crawlvet diff before.json after.json --label release-2026-12-27 --fail-on regression --no-color</text>
+    <text x="24" y="92" fill="#E7EDF5" font-weight="700">CrawlVet diff · release-2026-12-27 · example.test</text>
+    <text x="24" y="112" fill="#9FB0C4">Before: 2026-12-20T09:00:00.000Z · After: 2026-12-27T09:00:00.000Z</text>
+    <text x="24" y="132" fill="#E7EDF5">Summary: 6 regression · 2 improvement · 3 coverage lost · 1 coverage gained · 0 not comparable · 8 unchanged</text>
+
+    <text x="24" y="168" fill="#FCA5A5">[REGRESSION] #3 robots-access: PASS → WARN</text>
+    <text x="24" y="187" fill="#9FB0C4">    Observed status moved from PASS to WARN.</text>
+    <text x="24" y="207" fill="#FCA5A5">[REGRESSION] #6 sample-indexability: PASS → WARN</text>
+    <text x="24" y="226" fill="#9FB0C4">    Observed status moved from PASS to WARN.</text>
+    <text x="24" y="246" fill="#FCA5A5">[REGRESSION] #7 canonical-host: PASS → WARN</text>
+    <text x="24" y="265" fill="#9FB0C4">    Observed status moved from PASS to WARN.</text>
+    <text x="24" y="285" fill="#FCA5A5">[REGRESSION] #8 ads-txt-reachable: PASS → FAIL</text>
+    <text x="24" y="304" fill="#9FB0C4">    Observed status moved from PASS to FAIL.</text>
+    <text x="24" y="324" fill="#FCA5A5">[REGRESSION] #15 canonical-integrity: PASS → WARN</text>
+    <text x="24" y="343" fill="#9FB0C4">    Observed status moved from PASS to WARN.</text>
+    <text x="24" y="363" fill="#FCA5A5">[REGRESSION] #16 ads-txt-hygiene: PASS → FAIL</text>
+    <text x="24" y="382" fill="#9FB0C4">    Observed status moved from PASS to FAIL.</text>
+
+    <text x="24" y="402" fill="#C4B5FD">[COVERAGE_LOST] #5 sample-status: PASS → UNKNOWN</text>
+    <text x="24" y="421" fill="#9FB0C4">    Prior observed status PASS is now UNKNOWN; coverage was lost and this change is not a recovery.</text>
+    <text x="24" y="441" fill="#C4B5FD">[COVERAGE_LOST] #9 ads-txt-publisher: PASS → UNKNOWN</text>
+    <text x="24" y="460" fill="#9FB0C4">    Prior observed status PASS is now UNKNOWN; coverage was lost and this change is not a recovery.</text>
+    <text x="24" y="480" fill="#C4B5FD">[COVERAGE_LOST] #17 sitemap-health: FAIL → UNKNOWN</text>
+    <text x="24" y="499" fill="#9FB0C4">    Prior observed status FAIL is now UNKNOWN; coverage was lost, this change is not a recovery, and the</text>
+    <text x="24" y="518" fill="#9FB0C4">    prior failure remains unresolved.</text>
+
+    <text x="24" y="538" fill="#86EFAC">[IMPROVEMENT] #4 sitemap-reachable: WARN → PASS</text>
+    <text x="24" y="557" fill="#9FB0C4">    Observed status moved from WARN to PASS.</text>
+    <text x="24" y="577" fill="#86EFAC">[IMPROVEMENT] #13 https-hsts: WARN → PASS</text>
+    <text x="24" y="596" fill="#9FB0C4">    Observed status moved from WARN to PASS.</text>
+
+    <text x="24" y="616" fill="#7CC4FA">[COVERAGE_GAINED] #11 analytics-tag: UNKNOWN → PASS</text>
+    <text x="24" y="635" fill="#9FB0C4">    Check moved from UNKNOWN to PASS: evidence restored (prior state unverified).</text>
+
+    <text x="24" y="671" fill="#E7EDF5" font-weight="700">Page changes (5)</text>
+    <text x="24" y="691" fill="#7CC4FA">  [COVERAGE_GAINED] / (analytics-presence): unavailable → present</text>
+    <text x="24" y="710" fill="#9FB0C4">      analytics-presence was unavailable in the baseline report and is now observed.</text>
+    <text x="24" y="730" fill="#FCA5A5">  [REGRESSION] /blog/launch-guide (canonical): self → off-origin</text>
+    <text x="24" y="749" fill="#9FB0C4">      Canonical state moved from self to off-origin.</text>
+    <text x="24" y="769" fill="#FCA5A5">  [REGRESSION] /docs/getting-started (status): 200 → 403</text>
+    <text x="24" y="788" fill="#9FB0C4">      HTTP status moved from 200 to 403.</text>
+    <text x="24" y="808" fill="#FCA5A5">  [REGRESSION] /docs/getting-started (challenge): false → true</text>
+    <text x="24" y="827" fill="#9FB0C4">      challenge moved from false to true on the sampled page.</text>
+    <text x="24" y="847" fill="#FCA5A5">  [REGRESSION] /pricing (noindex): false → true</text>
+    <text x="24" y="866" fill="#9FB0C4">      noindex moved from false to true on the sampled page.</text>
+
+    <text x="24" y="902" fill="#E7EDF5" font-weight="700">Bot changes (1)</text>
+    <text x="24" y="922" fill="#FCA5A5">  [REGRESSION] Googlebot: allow → block</text>
+
+    <text x="24" y="954" fill="#FDBA74" font-weight="700"># exit 3</text>
+  </g>
+</svg>

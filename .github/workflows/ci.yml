@@ -16,11 +16,13 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Set up Node.js 22
+      - name: Set up Node.js 22.14.0
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '22.14.0'
 
       - name: Enable Corepack and install dependencies
         run: |
@@ -42,21 +44,52 @@ jobs:
       - name: Build static site
         run: corepack pnpm site:build
 
-      - name: Validate schema JSON files
+      - name: Validate schema JSON files, server.json and package manifests
         run: |
           node -e "
           const fs = require('node:fs');
-          const files = fs.readdirSync('schemas').filter((name) => name.endsWith('.json')).sort();
-          if (files.length === 0) {
-            throw new Error('No schema JSON files found in schemas/');
+          const requiredSchemas = [
+            'config.v1.schema.json',
+            'diff.v1.schema.json',
+            'report.v3.schema.json',
+          ];
+          for (const file of requiredSchemas) {
+            const p = 'schemas/' + file;
+            if (!fs.existsSync(p)) {
+              throw new Error('Missing required schema file: ' + p);
+            }
+            JSON.parse(fs.readFileSync(p, 'utf8'));
+            console.log('valid schema JSON: ' + p);
           }
-          for (const file of files) {
-            JSON.parse(fs.readFileSync('schemas/' + file, 'utf8'));
-            console.log('valid schema JSON: schemas/' + file);
+          const server = JSON.parse(fs.readFileSync('server.json', 'utf8'));
+          if (typeof server.description !== 'string' || server.description.length === 0 || server.description.length > 100) {
+            throw new Error('server.json description must be 1..100 characters, got ' + String(server.description?.length));
           }
+          const cliPkg = JSON.parse(fs.readFileSync('packages/cli/package.json', 'utf8'));
+          const mcpPkg = JSON.parse(fs.readFileSync('packages/mcp/package.json', 'utf8'));
+          if (server.name !== mcpPkg.mcpName) {
+            throw new Error('server.json name must match packages/mcp/package.json mcpName');
+          }
+          if (server.version !== mcpPkg.version || cliPkg.version !== mcpPkg.version) {
+            throw new Error('server.json, crawlvet and crawlvet-mcp versions must match');
+          }
+          for (const [label, pkg] of [['packages/cli', cliPkg], ['packages/mcp', mcpPkg]]) {
+            for (const [dep, spec] of Object.entries(pkg.dependencies ?? {})) {
+              if (String(spec).startsWith('workspace:') || String(spec).startsWith('catalog:')) {
+                throw new Error(label + ' has non-publishable dependency ' + dep + ': ' + spec);
+              }
+            }
+            for (const hook of ['preinstall', 'install', 'postinstall']) {
+              if (pkg.scripts && Object.hasOwn(pkg.scripts, hook)) {
+                throw new Error(label + ' must not define lifecycle script ' + hook);
+              }
+            }
+          }
+          console.log('valid server.json (description length=' + server.description.length + ') and package manifests');
           "
 
-      - name: CLI smoke test
+      - name: Check Action runner syntax and CLI smoke test
         run: |
+          node --check packages/cli/action/run.mjs
           node packages/cli/dist/bin.js --version
           node packages/cli/dist/bin.js --help > /dev/null

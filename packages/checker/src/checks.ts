@@ -190,10 +190,46 @@ function hasCookie(cookieHeader: string, needle: string): boolean {
   return cookieHeader.toLowerCase().includes(needle.toLowerCase());
 }
 
+function detectHttp200Challenge(body: string): ChallengeDetection | null {
+  const hasCfTitle =
+    /<title[^>]*>\s*(?:just a moment(?:\.{3}|…)?|attention required!\s*\|\s*cloudflare)\s*<\/title>/iu.test(
+      body,
+    ) || body.includes('checking your browser before accessing');
+  const hasCfToken =
+    body.includes('/cdn-cgi/challenge-platform') ||
+    body.includes('__cf_chl') ||
+    body.includes('cf-browser-verification');
+  if (hasCfTitle && hasCfToken) {
+    return { challenged: true, vendor: 'cloudflare' };
+  }
+
+  if (body.includes('captcha-delivery.com') && body.includes('datadome')) {
+    return { challenged: true, vendor: 'datadome' };
+  }
+
+  if (body.includes('px-captcha') && (body.includes('_pxhd') || body.includes('px-cdn.net'))) {
+    return { challenged: true, vendor: 'perimeterx' };
+  }
+
+  if (body.includes('_incapsula_resource')) {
+    return { challenged: true, vendor: 'imperva' };
+  }
+
+  if (
+    body.includes('vercel security checkpoint') ||
+    (body.includes('vercel-challenge') && body.includes('checkpoint'))
+  ) {
+    return { challenged: true, vendor: 'vercel' };
+  }
+
+  return null;
+}
+
 /**
  * Detect a bot challenge / WAF block from status + headers + body. Covers Cloudflare,
  * Akamai, DataDome, PerimeterX/HUMAN, Imperva, Sucuri, AWS WAF, Vercel Checkpoint,
- * CloudFront HTTP 202 edge challenges, and generic CAPTCHA interstitials.
+ * CloudFront HTTP 202 edge challenges (header-backed only), strict multi-marker HTTP 200
+ * browser challenges, and generic CAPTCHA interstitials.
  */
 export function detectChallenge(
   status: number | undefined,
@@ -222,6 +258,11 @@ export function detectChallenge(
     return { challenged: true, vendor: 'vercel' };
   }
 
+  if (status === 200) {
+    const http200Challenge = detectHttp200Challenge(body);
+    if (http200Challenge !== null) return http200Challenge;
+  }
+
   const cfBody =
     body.includes('just a moment') ||
     body.includes('cf-challenge') ||
@@ -236,16 +277,15 @@ export function detectChallenge(
   }
 
   if (challengeStatus) {
-    // CloudFront HTTP 202 edge challenge: a 202 with CloudFront headers or markers.
-    if (
-      is202 &&
-      (server.includes('cloudfront') ||
-        headers['x-amz-cf-id'] !== undefined ||
-        headers['x-amz-cf-pop'] !== undefined ||
-        body.includes('cloudfront'))
-    ) {
+    // CloudFront / AWS WAF HTTP 202 edge challenge: require explicit edge/WAF headers.
+    const hasCloudFrontHeader =
+      server.includes('cloudfront') ||
+      headers['x-amz-cf-id'] !== undefined ||
+      headers['x-amz-cf-pop'] !== undefined;
+    const hasAwsWafHeader = awsAction !== '';
+    if (is202 && (hasCloudFrontHeader || hasAwsWafHeader)) {
       if (
-        awsAction !== '' ||
+        hasAwsWafHeader ||
         body.includes('aws-waf-token') ||
         body.includes('awswaf') ||
         body.includes('challenge.js')
@@ -322,15 +362,13 @@ export function detectChallenge(
     }
 
     if (
-      body.includes('aws-waf-token') ||
-      body.includes('awswaf') ||
-      body.includes('challenge.js')
+      !is202 &&
+      (body.includes('aws-waf-token') || body.includes('awswaf') || body.includes('challenge.js'))
     ) {
       return { challenged: true, vendor: 'aws-waf' };
     }
 
     if (
-      server.includes('vercel') ||
       body.includes('vercel security checkpoint') ||
       body.includes('vercel-challenge') ||
       (body.includes('checkpoint') && body.includes('vercel'))
@@ -349,16 +387,6 @@ export function detectChallenge(
     ) {
       return { challenged: true, vendor: 'captcha' };
     }
-  }
-
-  // CloudFront 202 without a status-gated marker set still counts when CF headers are present.
-  if (
-    is202 &&
-    (server.includes('cloudfront') ||
-      headers['x-amz-cf-id'] !== undefined ||
-      body.includes('challenge'))
-  ) {
-    return { challenged: true, vendor: 'cloudfront' };
   }
 
   return { challenged: false };

@@ -248,7 +248,7 @@ describe('check command', () => {
     expect(output).toContain('valid_markdown');
     expect(output).toContain('Example Docs');
     expect(output).toContain('12 links');
-    expect(output).toContain('server TTFB 100 ms / total TTFB 400 ms (handshake share 75%)');
+    expect(output).toContain('post-TLS TTFB 100 ms / total TTFB 400 ms (handshake share 75%)');
     expect(output).toContain('Could Not Check (0)');
     expect(output).toContain('UNKNOWN is never PASS');
     expect(checkTarget).toHaveBeenCalledWith('example.com', { profile: 'auto' });

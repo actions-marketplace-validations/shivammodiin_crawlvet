@@ -1,5 +1,6 @@
 import { CHECK_COUNT, CHECK_IDS, CHECK_REGISTRY } from '@crawlvet/core';
 import { describe, expect, it } from 'vitest';
+import { BOT_MATRIX } from './bots.ts';
 import {
   type ChecksInput,
   detectChallenge,
@@ -154,16 +155,101 @@ describe('challenge / paywall classification', () => {
     expect(detectChallenge(403, {}, '<div class="g-recaptcha"></div>').vendor).toBe('captcha');
   });
 
-  it('classifies CloudFront HTTP 202 edge challenges', () => {
+  it('classifies CloudFront and AWS WAF HTTP 202 edge challenges only with headers', () => {
     const det = detectChallenge(202, { server: 'CloudFront', 'x-amz-cf-id': 'abc' }, 'Please wait');
     expect(det).toEqual({ challenged: true, vendor: 'cloudfront' });
     expect(looksLikeChallenge(202, { server: 'CloudFront', 'x-amz-cf-id': 'abc' }, '')).toBe(true);
+    expect(detectChallenge(202, { 'x-amz-cf-pop': 'IAD89-C1' }, '')).toEqual({
+      challenged: true,
+      vendor: 'cloudfront',
+    });
+    expect(detectChallenge(202, { 'x-amzn-waf-action': 'challenge' }, '')).toEqual({
+      challenged: true,
+      vendor: 'aws-waf',
+    });
+    expect(detectChallenge(202, { server: 'CloudFront' }, 'aws-waf-token')).toEqual({
+      challenged: true,
+      vendor: 'aws-waf',
+    });
   });
 
-  it('does not flag ordinary 200 pages or plain 404 pages', () => {
+  it('never guesses a vendor on bare 403 or bare 202 without edge/WAF headers', () => {
+    expect(detectChallenge(403, {}, 'Forbidden')).toEqual({ challenged: false });
+    expect(detectChallenge(403, { server: 'Vercel' }, 'Forbidden')).toEqual({ challenged: false });
+    expect(detectChallenge(202, {}, 'Accepted')).toEqual({ challenged: false });
+    expect(detectChallenge(202, {}, 'This request is a challenge')).toEqual({
+      challenged: false,
+    });
+    expect(detectChallenge(202, {}, 'cloudfront awswaf challenge.js')).toEqual({
+      challenged: false,
+    });
+  });
+
+  it('detects strict multi-marker browser challenges returning HTTP 200', () => {
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><head><title>Just a moment...</title></head><body><script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script></body></html>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'cloudflare' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><head><title>Just a moment</title></head><body>__cf_chl_opt</body></html>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'cloudflare' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><head><title>Attention Required! | Cloudflare</title></head><body>cf-browser-verification</body></html>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'cloudflare' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><body><script src="https://geo.captcha-delivery.com/captcha/"></script>datadome</body></html>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'datadome' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<div id="px-captcha"></div><script src="https://captcha.px-cdn.net/"></script>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'perimeterx' });
+    expect(
+      detectChallenge(200, {}, '<div id="px-captcha"></div><script>var x="_pxhd";</script>'),
+    ).toEqual({ challenged: true, vendor: 'perimeterx' });
+    expect(
+      detectChallenge(200, {}, '<script src="/_Incapsula_Resource?SWJIYLWA=1"></script>'),
+    ).toEqual({ challenged: true, vendor: 'imperva' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><head><title>Vercel Security Checkpoint</title></head><body>Security checkpoint</body></html>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'vercel' });
+  });
+
+  it('does not flag ordinary 200 articles mentioning security vendors or captcha', () => {
     expect(
       detectChallenge(200, { server: 'nginx' }, 'captcha policy explained in a blog post')
         .challenged,
+    ).toBe(false);
+    expect(
+      detectChallenge(
+        200,
+        { server: 'cloudflare', 'x-datadome': 'protected' },
+        '<article><h1>How Cloudflare and DataDome handle captcha challenges</h1><p>Just a moment to read our checkpoint guide on Vercel.</p></article>',
+      ).challenged,
+    ).toBe(false);
+    expect(
+      detectChallenge(200, {}, '<title>How __cf_chl works</title><p>Technical note</p>').challenged,
     ).toBe(false);
     expect(detectChallenge(404, {}, 'Not found').challenged).toBe(false);
     expect(
@@ -171,7 +257,31 @@ describe('challenge / paywall classification', () => {
     ).toBe(false);
   });
 
-  it('classifies HTTP 402 and crawler-price/payment headers as paywalled', () => {
+  it('turns an HTTP 200 browser challenge into UNKNOWN waf instead of valid article HTML', () => {
+    const cf200 =
+      '<html><head><title>Just a moment...</title></head><body><script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script></body></html>';
+    const det = detectChallenge(200, {}, cf200);
+    expect(det).toEqual({ challenged: true, vendor: 'cloudflare' });
+    const challengedPage = page(POST, cf200, {
+      ok: false,
+      status: 200,
+      challenge: det.challenged,
+      challengeVendor: det.vendor,
+    });
+    const results = runChecks(
+      baseInput({ effectiveProfile: 'publisher', pages: [challengedPage] }),
+    );
+    expect(byId(results, 5).status).toBe('UNKNOWN');
+    expect(byId(results, 5).unknownReason).toBe('waf');
+    expect(byId(results, 6).status).toBe('UNKNOWN');
+    expect(byId(results, 6).unknownReason).toBe('not_observed');
+    expect(byId(results, 10).status).toBe('UNKNOWN');
+    expect(byId(results, 10).unknownReason).toBe('not_observed');
+    expect(byId(results, 11).status).toBe('UNKNOWN');
+    expect(byId(results, 11).unknownReason).toBe('not_observed');
+  });
+
+  it('classifies bare HTTP 402 and payment headers as generic paywalls without naming a vendor', () => {
     expect(isPaywalled(402, {})).toBe(true);
     for (const header of [
       'crawler-price',
@@ -182,6 +292,23 @@ describe('challenge / paywall classification', () => {
       expect(isPaywalled(200, { [header]: '0.01' }), header).toBe(true);
     }
     expect(isPaywalled(200, {})).toBe(false);
+
+    const results = runChecks(
+      baseInput({
+        home: { ok: false, https: true, status: 402, paywall: true, unknownReason: 'paywall' },
+        robots: { fetched: false, status: 402, state: 'paywall', paywall: true },
+        sitemap: { found: true, reachable: false, paywall: true },
+        pages: [{ url: POST, requested: POST, ok: false, status: 402, paywall: true }],
+        adsTxt: { fetched: false, present: false, status: 402, paywall: true },
+      }),
+    );
+    for (const id of [1, 3, 4, 5, 8, 9]) {
+      const check = byId(results, id);
+      expect(check.status).toBe('UNKNOWN');
+      expect(check.unknownReason).toBe('paywall');
+      expect(check.evidence.join(' ')).toContain('paywall / payment-required response');
+      expect(check.evidence.join(' ').toLowerCase()).not.toMatch(/stripe|tollbit|pay-per-crawl/);
+    }
   });
 });
 
@@ -474,6 +601,55 @@ describe('check 3 — robots.txt states and 10-bot matrix', () => {
     expect(r.evidence.join(' ')).toMatch(/AI search \(context\)/);
     expect(r.evidence.join(' ')).toMatch(/AI training \(info\)/);
     expect(r.evidence.join(' ')).toContain('GPTBot');
+  });
+
+  it('assigns explicit semanticRole and description metadata to all 10 BOT_MATRIX entries', () => {
+    expect(BOT_MATRIX).toHaveLength(10);
+    const byBot = new Map(BOT_MATRIX.map((entry) => [entry.bot, entry]));
+    expect(byBot.get('Googlebot')).toMatchObject({
+      group: 'search_ad',
+      semanticRole: 'search_crawler',
+    });
+    expect(byBot.get('AdsBot-Google')).toMatchObject({
+      group: 'search_ad',
+      semanticRole: 'ad_crawler_special',
+    });
+    expect(byBot.get('AdsBot-Google')?.description).toContain('ignores the wildcard (*)');
+    expect(byBot.get('Mediapartners-Google')).toMatchObject({
+      group: 'search_ad',
+      semanticRole: 'ad_crawler_special',
+    });
+    expect(byBot.get('OAI-SearchBot')).toMatchObject({
+      group: 'ai_search',
+      semanticRole: 'ai_search_crawler',
+    });
+    expect(byBot.get('ChatGPT-User')).toMatchObject({
+      group: 'ai_search',
+      semanticRole: 'user_initiated_access',
+    });
+    expect(byBot.get('PerplexityBot')).toMatchObject({
+      group: 'ai_search',
+      semanticRole: 'ai_search_crawler',
+    });
+    expect(byBot.get('Google-Extended')).toMatchObject({
+      group: 'ai_training',
+      semanticRole: 'product_use_control_token',
+    });
+    expect(byBot.get('GPTBot')).toMatchObject({
+      group: 'ai_training',
+      semanticRole: 'ai_training_crawler',
+    });
+    expect(byBot.get('ClaudeBot')).toMatchObject({
+      group: 'ai_training',
+      semanticRole: 'ai_training_crawler',
+    });
+    expect(byBot.get('CCBot')).toMatchObject({
+      group: 'ai_training',
+      semanticRole: 'ai_training_crawler',
+    });
+    for (const entry of BOT_MATRIX) {
+      expect(entry.description.trim().length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -1136,12 +1312,15 @@ describe('check 18 — server TTFB thresholds and advisory payload (patches 5-6)
     expect(withTiming({ serverTtfbMs: 1801, totalTtfbMs: 2000 }).status).toBe('FAIL');
   });
 
-  it('reports total TTFB and handshake breakdown as context without changing thresholds', () => {
+  it('reports total TTFB and handshake breakdown as post-TLS wait without overclaiming server CPU', () => {
     const r = withTiming({ dnsMs: 5, tcpMs: 10, tlsMs: 15, serverTtfbMs: 850, totalTtfbMs: 880 });
     expect(r.status).toBe('WARN');
-    expect(r.evidence.join(' ')).toContain('850 ms');
-    expect(r.evidence.join(' ')).toContain('880 ms');
-    expect(r.evidence.join(' ')).toMatch(/DNS 5 ms, TCP 10 ms, TLS 15 ms/);
+    const joined = r.evidence.join(' ');
+    expect(joined).toContain('Post-TLS TTFB / response wait (after handshake) max: 850 ms');
+    expect(joined).toContain('WARN above 800 ms post-TLS TTFB, FAIL above 1,800 ms');
+    expect(joined).toContain('not isolated server CPU time');
+    expect(joined).toContain('880 ms');
+    expect(joined).toMatch(/DNS 5 ms, TCP 10 ms, TLS 15 ms/);
   });
 
   it('demotes decoded HTML bytes to advisory (large fast page PASSes; small slow page still WARNs)', () => {

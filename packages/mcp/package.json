@@ -2,8 +2,36 @@
   "name": "crawlvet-mcp",
   "version": "1.0.0",
   "type": "module",
+  "mcpName": "io.github.shivammodiin/crawlvet",
   "description": "Read-only MCP stdio server for CrawlVet: polite, SSRF-safe URL checks, report diffs, robots.txt AI-bot matrix, ads.txt lint and fix playbooks.",
   "license": "MIT",
+  "homepage": "https://shivammodiin.github.io/crawlvet/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivammodiin/crawlvet.git",
+    "directory": "packages/mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/shivammodiin/crawlvet/issues"
+  },
+  "keywords": [
+    "crawlvet",
+    "technical-seo",
+    "seo-audit",
+    "robots-txt",
+    "llms-txt",
+    "ads-txt",
+    "ai-crawlers",
+    "mcp-server",
+    "model-context-protocol",
+    "ssrf-protection",
+    "nodejs",
+    "typescript",
+    "regression-testing"
+  ],
+  "engines": {
+    "node": ">=22.14.0"
+  },
   "bin": {
     "crawlvet-mcp": "./dist/bin.js"
   },
@@ -13,24 +41,25 @@
     "LICENSE"
   ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./dist/index.js",
+    "./package.json": "./package.json"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@crawlvet/core": "workspace:*",
-    "@crawlvet/checker": "workspace:*",
-    "@crawlvet/playbooks": "workspace:*",
-    "@crawlvet/diff": "workspace:*",
-    "undici": "catalog:",
-    "htmlparser2": "catalog:",
-    "fast-xml-parser": "catalog:",
-    "ipaddr.js": "catalog:",
-    "robots-parser": "catalog:"
+    "fast-xml-parser": "5.12.1",
+    "htmlparser2": "12.0.0",
+    "ipaddr.js": "^2.5.0",
+    "robots-parser": "^3.1.2",
+    "undici": "8.12.2"
   },
   "devDependencies": {
+    "@crawlvet/checker": "workspace:*",
+    "@crawlvet/core": "workspace:*",
+    "@crawlvet/diff": "workspace:*",
+    "@crawlvet/playbooks": "workspace:*",
     "@types/node": "catalog:",
     "esbuild": "^0.25.12",
     "typescript": "catalog:"

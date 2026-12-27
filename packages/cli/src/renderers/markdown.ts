@@ -82,6 +82,13 @@ export function renderMarkdownReport(
   lines.push(`| Requests | ${report.requestsUsed}/${report.maxRequests} |`);
   lines.push('');
 
+  if (counts.unknown > 0) {
+    lines.push(
+      `Status: Completed with incomplete evidence (${counts.unknown} check(s) could not be verified; \`UNKNOWN\` is never \`PASS\`).`,
+    );
+    lines.push('');
+  }
+
   const attention = report.results
     .filter((result) => result.status === 'FAIL' || result.status === 'WARN')
     .slice()
@@ -95,7 +102,9 @@ export function renderMarkdownReport(
   lines.push('## Needs attention');
   lines.push('');
   if (attention.length === 0) {
-    lines.push('All applicable checks passed.');
+    lines.push(
+      counts.unknown > 0 ? 'Completed with incomplete evidence.' : 'All applicable checks passed.',
+    );
   } else {
     lines.push('| # | Check | Status | Evidence |');
     lines.push('| --- | --- | --- | --- |');
@@ -149,7 +158,7 @@ export function renderMarkdownReport(
     const totalTtfb = report.timing.totalTtfbMs;
     const parts: string[] = [];
     if (server !== undefined) {
-      parts.push(`Server TTFB: ${Math.round(server)} ms`);
+      parts.push(`Post-TLS TTFB: ${Math.round(server)} ms`);
     }
     if (totalTtfb !== undefined) {
       parts.push(`Total TTFB: ${Math.round(totalTtfb)} ms`);

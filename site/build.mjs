@@ -1,9 +1,10 @@
 /**
- * CrawlVet static site generator — zero dependencies, pure Node ESM.
+ * CrawlVet static site generator.
  *
  * Reads the real playbooks from packages/playbooks and the exact CSV study datasets from
- * site/data, renders five routes with inline SVG charts, copies public assets and mirrors
- * the repo-root discovery files. No network access, no third-party scripts, no telemetry.
+ * site/data, bundles the browser-only /compare/ controller with esbuild, renders six routes
+ * with inline SVG charts, copies public assets and mirrors repo-root discovery files.
+ * No network access, no third-party scripts, no telemetry.
  */
 import {
   copyFileSync,
@@ -12,10 +13,12 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build as esbuild } from 'esbuild';
 import { getAllPlaybooks } from '../packages/playbooks/src/index.ts';
 
 const SITE_DIR = dirname(fileURLToPath(import.meta.url));
@@ -575,6 +578,18 @@ const DOMAIN_FILTERS = [
   { label: 'Performance & Metadata', value: 'Performance & Metadata' },
 ];
 
+function breadcrumbList(items) {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map(([name, path], index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name,
+      item: canonical(path),
+    })),
+  };
+}
+
 function homeBody() {
   const personaTabs = PERSONAS.map(
     (persona, index) =>
@@ -601,9 +616,9 @@ function homeBody() {
 
   return `<section class="hero">
     <div class="hero-copy">
-      <span class="eyebrow">Technical site checks · CLI · MCP · CI</span>
+      <span class="eyebrow">Technical site checks · Portable HTML · Offline compare · CI</span>
       <h1>See what crawlers, ad buyers and AI agents actually get.</h1>
-      <p class="lede">CrawlVet runs 20 polite, SSRF-safe checks against a public URL or local preview — at most 10 GET requests, no JavaScript, no telemetry.</p>
+      <p class="lede">CrawlVet runs 20 polite, SSRF-safe checks against a public URL or local preview — at most 10 GET requests, portable zero-JS HTML reports, offline before/after diffing, and PR preview checks. Free forever (₹0/month), zero accounts, zero telemetry.</p>
       <p class="lede">Verdicts stay honest: UNKNOWN is never promoted to PASS, WAF blocks are labeled, and every diff tells coverage loss from improvement.</p>
       <div data-copy-wrap>
         <div class="copy-box">
@@ -613,11 +628,13 @@ function homeBody() {
         <p class="copy-status" role="status" aria-live="polite"></p>
       </div>
       <div class="cta-row">
+        <a class="btn btn-primary" href="${link('/compare/')}">Compare two JSON snapshots</a>
+        <a class="btn" href="${link('/examples/report.html')}">View sample HTML report</a>
         <a class="btn" href="${link('/robots-txt-checker/')}">Try the robots.txt checker</a>
         <a class="btn" href="${link('/study/200-site-crawler-report/')}">Read the 200-site study</a>
         <a class="btn" href="${link('/playbooks/')}">Browse fix playbooks</a>
       </div>
-      <p class="small muted">Node.js 22+ · MIT · Read-only GETs · Loopback checks need <code>--allow-local</code> on the CLI only.</p>
+      <p class="small muted">Node.js 22+ · MIT · ₹0/month · Zero accounts · Read-only GETs · Loopback checks need <code>--allow-local</code> on the CLI only.</p>
     </div>
     <aside class="hero-aside" aria-label="At a glance">
       <h2>At a glance</h2>
@@ -625,10 +642,10 @@ function homeBody() {
         <div class="stat"><span class="stat-value">20</span><span class="stat-label">deterministic checks in v3</span></div>
         <div class="stat"><span class="stat-value">10</span><span class="stat-label">robots.txt bots in the matrix</span></div>
         <div class="stat"><span class="stat-value">≤10</span><span class="stat-label">GET requests per run</span></div>
-        <div class="stat"><span class="stat-value">0</span><span class="stat-label">telemetry or trackers</span></div>
+        <div class="stat"><span class="stat-value">0</span><span class="stat-label">telemetry or accounts</span></div>
       </div>
       <p class="small muted" style="margin-top: 0.9rem">Five verification statuses: PASS, WARN, FAIL, UNKNOWN and NOT_APPLICABLE.</p>
-      <p class="small muted">Read-only MCP server · composite GitHub Action · SARIF 2.1.0 · before/after diffs.</p>
+      <p class="small muted">Portable HTML reports · offline /compare/ · composite GitHub Action · SARIF 2.1.0 · read-only MCP server.</p>
     </aside>
   </section>
 
@@ -658,8 +675,14 @@ function homeBody() {
 
   <section aria-labelledby="tools-title">
     <span class="eyebrow">Free offline tools</span>
-    <h2 id="tools-title">Three tools that run 100% in your browser</h2>
-    <div class="grid grid-3">
+    <h2 id="tools-title">Four tools that run 100% in your browser</h2>
+    <div class="grid grid-2">
+      <a class="card card-link" href="${link('/compare/')}">
+        <span class="pill pill-ok">Offline · Zero uploads</span>
+        <h3>Compare two JSON snapshots</h3>
+        <p class="muted">Drop before.json and after.json to separate regressions from coverage loss, preview a sandboxed zero-JS HTML report and download it locally. Includes a 6-scenario synthetic demo.</p>
+        <span class="more">Compare reports →</span>
+      </a>
       <a class="card card-link" href="${link('/robots-txt-checker/')}">
         <span class="pill">Offline</span>
         <h3>robots.txt 10-bot checker</h3>
@@ -679,6 +702,7 @@ function homeBody() {
         <span class="more">Browse playbooks →</span>
       </a>
     </div>
+    <p class="small muted" style="margin-top: 0.9rem">Want to inspect a standalone export first? <a href="${link('/examples/report.html')}">View sample HTML report</a> — zero JavaScript, zero external requests.</p>
   </section>
 
   <section aria-labelledby="study-highlights-title">
@@ -766,7 +790,77 @@ function homeBody() {
   </section>`;
 }
 
+function compareBody() {
+  const cliCommand = 'npx crawlvet diff before.json after.json --format html --out report.html';
+  return `<section>
+    <span class="eyebrow">Offline browser tool</span>
+    <h1>Compare two CrawlVet JSON reports</h1>
+    <p class="lede">Load a baseline and current CheckReport v3 JSON file to separate real regressions from lost coverage, inspect the 10-bot diff matrix and export a portable, zero-JS HTML report.</p>
+    <p class="privacy-badge">Your files stay in this browser. Zero uploads.</p>
+    <noscript><div class="callout">This tool needs JavaScript to compare JSON snapshots locally. Your files never leave your device.</div></noscript>
+
+    <div class="compare-drop-grid">
+      <div class="compare-drop" id="compare-before-drop">
+        <label class="compare-drop-title" for="compare-before-input">Baseline report (before.json)</label>
+        <p class="small muted" style="margin: 0">Drop a JSON snapshot here or choose a file.</p>
+        <input class="compare-file-input" id="compare-before-input" type="file" accept=".json,application/json">
+        <p class="compare-file-meta" id="compare-before-meta">No file selected (max 2.00 MiB JSON).</p>
+      </div>
+      <div class="compare-drop" id="compare-after-drop">
+        <label class="compare-drop-title" for="compare-after-input">Current report (after.json)</label>
+        <p class="small muted" style="margin: 0">Drop a JSON snapshot here or choose a file.</p>
+        <input class="compare-file-input" id="compare-after-input" type="file" accept=".json,application/json">
+        <p class="compare-file-meta" id="compare-after-meta">No file selected (max 2.00 MiB JSON).</p>
+      </div>
+    </div>
+
+    <div class="compare-controls">
+      <label class="compare-check-label" for="compare-allow-domain-mapping">
+        <input id="compare-allow-domain-mapping" type="checkbox">
+        <span>Allow comparing two different domains (staging vs production)</span>
+      </label>
+      <div class="tool-actions" style="margin: 0">
+        <button class="btn btn-primary" type="button" id="compare-load-demo">Try synthetic example</button>
+        <button class="btn" type="button" id="compare-download" disabled>Download portable HTML report</button>
+        <button class="btn" type="button" id="compare-reset">Reset</button>
+        <a class="btn btn-small" href="${link('/examples/report.html')}">View sample HTML report</a>
+      </div>
+      <p class="small muted" style="margin: 0">Embedded demo covers all 6 canonical diff cases on synthetic domain <code>example.test</code>. Hard limit: 2.00 MiB per file, enforced before parsing. Zero browser storage, zero cookies, zero network requests.</p>
+    </div>
+
+    <div class="compare-alert" id="compare-error" role="alert" hidden></div>
+
+    <div class="compare-output" id="compare-output" hidden>
+      <div class="compare-summary" id="compare-summary" role="status" aria-live="polite"></div>
+      <div class="compare-frame-wrap">
+        <p class="small muted" style="margin: 0">Sandboxed preview of the exact zero-JS portable HTML report (<code>sandbox=""</code> — scripts, cookies and same-origin access are disabled). Disclosures expand natively without JavaScript.</p>
+        <iframe id="compare-frame" class="compare-frame" sandbox="" title="CrawlVet portable diff report preview"></iframe>
+      </div>
+    </div>
+
+    <script defer src="${link('/assets/compare-tool.js')}"></script>
+  </section>
+
+  <section class="prose" aria-labelledby="compare-cli-title">
+    <h2 id="compare-cli-title">CLI equivalent</h2>
+    <p>Generate the exact same portable HTML diff report from a terminal or CI workflow:</p>
+    <div data-copy-wrap>
+      <div class="copy-box">
+        <code>${esc(cliCommand)}</code>
+        <button class="btn btn-small" type="button" data-copy-value="${esc(cliCommand)}">Copy</button>
+      </div>
+      <p class="copy-status" role="status" aria-live="polite"></p>
+    </div>
+    <p class="small muted">Add <code>--fail-on regression</code> to exit with code 3 on regressions or coverage loss. See the <a href="${link('/playbooks/')}">fix playbooks</a> for remediation and rollback steps.</p>
+  </section>
+
+  <section class="prose">
+    <div class="callout"><strong>Static-HTTP limitations.</strong> CrawlVet compares raw static-HTTP snapshots only: it executes no JavaScript, uses no cookies or authenticated sessions, and caps each CLI run at 10 GET requests. A status moving from PASS or FAIL to UNKNOWN means coverage was lost (for example via a WAF challenge or timeout), never that the issue was resolved. Prior FAIL items that lose coverage remain unresolved.</div>
+  </section>`;
+}
+
 function robotsBody() {
+  const cliCommand = 'npx crawlvet robots robots.txt --paths /,/blog --format markdown';
   return `<section>
     <span class="eyebrow">Offline browser tool</span>
     <h1>robots.txt 10-bot checker</h1>
@@ -806,15 +900,24 @@ function robotsBody() {
       <li><strong>AI Training</strong>: Google-Extended, GPTBot, ClaudeBot, CCBot.</li>
     </ul>
     <p>Rule selection follows the common robots.txt contract: an exact product-token group takes precedence over the <code>*</code> group; matching rules choose the longest pattern; if an Allow and a Disallow rule have equal length, Allow wins; a pattern ending in <code>$</code> anchors the end; <code>*</code> matches any run of characters; an empty <code>Disallow:</code> allows everything; an unparseable or empty file allows every path.</p>
-    <p class="small muted">The same analysis is available on the command line with <code>npx crawlvet robots &lt;file-or-url&gt; --paths /,/blog</code>, which can also fetch a public robots.txt through the strict SSRF guard. See the <a href="${link('/playbooks/')}">fix playbooks</a> for check 3 remediation steps.</p>
+    <h3>CLI equivalent</h3>
+    <div data-copy-wrap>
+      <div class="copy-box">
+        <code>${esc(cliCommand)}</code>
+        <button class="btn btn-small" type="button" data-copy-value="${esc(cliCommand)}">Copy</button>
+      </div>
+      <p class="copy-status" role="status" aria-live="polite"></p>
+    </div>
+    <p class="small muted">The CLI can also fetch a public robots.txt through the strict SSRF guard (static HTTP, no JavaScript). See the <a href="${link('/playbooks/')}">fix playbooks</a> for check 3 remediation steps.</p>
   </section>
 
   <section class="prose">
-    <div class="callout"><strong>Honest scope.</strong> This tool simulates parsed rules. It cannot tell you how a specific crawler implementation resolves extension syntax, and it does not check whether a WAF blocks the bot before robots.txt is read.</div>
+    <div class="callout"><strong>Static-HTTP limitations.</strong> This tool simulates pasted rules offline. It does not execute JavaScript, cannot tell how a specific crawler handles non-standard extensions, and cannot observe whether a WAF or bot challenge blocks a crawler before <code>robots.txt</code> is served.</div>
   </section>`;
 }
 
 function adsBody() {
+  const cliCommand = 'npx crawlvet ads ads.txt --format json';
   return `<section>
     <span class="eyebrow">Offline browser tool</span>
     <h1>ads.txt validator</h1>
@@ -832,6 +935,7 @@ function adsBody() {
           <button class="btn btn-primary" type="button" id="ads-run">Validate ads.txt</button>
           <button class="btn btn-small" type="button" id="ads-load-clean">Load clean sample</button>
           <button class="btn btn-small" type="button" id="ads-load-issues">Load sample with issues</button>
+          <button class="btn btn-small" type="button" id="ads-reset">Reset</button>
         </div>
       </div>
       <div class="panel" aria-live="polite">
@@ -839,7 +943,8 @@ function adsBody() {
         <textarea id="ads-report-out" hidden aria-hidden="true" tabindex="-1"></textarea>
       </div>
     </div>
-    <div class="callout"><strong>Syntax and structure only.</strong> This validator checks syntax and structural consistency only — not seller authorization, inventory ownership or revenue. Confirm flagged records with your advertising partners before editing.</div>
+    <script defer src="${link('/assets/ads-tool.js')}"></script>
+    <div class="callout"><strong>Static-HTTP limitations.</strong> This validator lints pasted syntax and structural consistency only — it does not fetch live bytes, execute JavaScript, or verify seller authorization, inventory ownership or revenue. Confirm flagged records with your advertising partners before editing.</div>
   </section>
 
   <section class="prose" aria-labelledby="ads-rules-title">
@@ -852,7 +957,15 @@ function adsBody() {
       <li>Repeated domain and account pairs are flagged as duplicate seller records, conflicting relationships or different certificates, with the earlier line number.</li>
       <li>Limits: 128 KiB of plain text and at most 2,500 lines; the first 100 issues are shown with line numbers.</li>
     </ul>
-    <p class="small muted">The CLI equivalent is <code>npx crawlvet ads &lt;file&gt; --format json</code>. For remediation guidance see the <a href="${link('/playbooks/')}#check-16">ads.txt hygiene playbook</a>.</p>
+    <h3>CLI equivalent</h3>
+    <div data-copy-wrap>
+      <div class="copy-box">
+        <code>${esc(cliCommand)}</code>
+        <button class="btn btn-small" type="button" data-copy-value="${esc(cliCommand)}">Copy</button>
+      </div>
+      <p class="copy-status" role="status" aria-live="polite"></p>
+    </div>
+    <p class="small muted">For remediation guidance see the <a href="${link('/playbooks/')}#check-16">ads.txt hygiene playbook</a>.</p>
   </section>`;
 }
 
@@ -936,6 +1049,10 @@ function playbooksBody() {
         url: canonical('/playbooks/'),
       },
       { '@type': 'ItemList', numberOfItems: playbooks.length, itemListElement: itemList },
+      breadcrumbList([
+        ['Home', '/'],
+        ['Playbooks', '/playbooks/'],
+      ]),
     ],
   };
 
@@ -973,21 +1090,22 @@ function playbooksBody() {
 
 function studyBody() {
   const defectTable = buildDefectTable();
-  const downloads = [
+  const downloadEntries = [
     ['bucket-survival.csv', 'Chart 1 — bucket survival and WAF-class rate'],
     ['cdn-survival-ab.csv', 'Chart 2 — CDN-by-CDN survival A/B (v2 vs v3)'],
     ['robots-10-bot-disallow.csv', 'Chart 3 — 10-bot robots.txt disallow rate'],
     ['llms-txt-and-402.csv', 'Chart 4 — /llms.txt and HTTP 402 adoption'],
     ['timing-breakdown.csv', 'Chart 5a — TTFB timing quantiles and handshake share'],
     ['defect-prevalence.csv', 'Chart 5b — defect prevalence tiers'],
-  ]
+  ];
+  const downloads = downloadEntries
     .map(
       ([file, description]) =>
         `<li><a href="${link(`/study/data/${file}`)}" download>${esc(file)}<span>${esc(description)}</span></a></li>`,
     )
     .join('\n        ');
 
-  const csvDownloads = downloads.length;
+  const csvDownloads = downloadEntries.length;
 
   const jsonLd = {
     '@context': 'https://schema.org',
@@ -1027,6 +1145,10 @@ function studyBody() {
           contentUrl: `${BASE_URL}/study/data/${file}`,
         })),
       },
+      breadcrumbList([
+        ['Home', '/'],
+        ['200-site crawler report', '/study/200-site-crawler-report/'],
+      ]),
     ],
   };
 
@@ -1149,7 +1271,7 @@ const ROUTES = [
             applicationCategory: 'DeveloperApplication',
             operatingSystem: 'Node.js 22 or newer on any OS; MCP over stdio',
             description:
-              'Polite, SSRF-safe technical site checker with 20 deterministic checks, a 10-bot robots.txt matrix, non-scored /llms.txt classification, ads.txt lint, before/after diffs, SARIF output and a read-only MCP server.',
+              'Polite, SSRF-safe technical site checker with 20 deterministic checks, a 10-bot robots.txt matrix, non-scored /llms.txt classification, ads.txt lint, portable zero-JS HTML reports, offline before/after diffs, SARIF output and a read-only MCP server.',
             url: canonical('/'),
             offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
             featureList: [
@@ -1157,10 +1279,21 @@ const ROUTES = [
               '10-bot robots.txt matrix',
               '/llms.txt classification (non-scored)',
               'ads.txt structural lint',
-              'Before/after report diffs with coverage classes',
+              'Portable zero-JS HTML reports',
+              'Offline before/after report diffs with coverage classes',
               'SARIF 2.1.0 and GitHub annotations',
               'Read-only MCP server with five tools',
             ],
+          },
+          {
+            '@type': 'SoftwareSourceCode',
+            name: 'CrawlVet',
+            description:
+              'Open-source, MIT-licensed technical site checker monorepo (CLI, pure diff engine, portable HTML renderer, playbooks, GitHub Action and read-only MCP server).',
+            programmingLanguage: 'TypeScript',
+            runtimePlatform: 'Node.js 22+',
+            license: 'https://opensource.org/licenses/MIT',
+            url: canonical('/'),
           },
           {
             '@type': 'FAQPage',
@@ -1170,6 +1303,37 @@ const ROUTES = [
               acceptedAnswer: { '@type': 'Answer', text: item.a },
             })),
           },
+        ],
+      },
+    }),
+  },
+  {
+    path: '/compare/',
+    file: 'compare/index.html',
+    active: 'compare',
+    title: 'Compare Two CrawlVet JSON Reports — Offline HTML Diff',
+    description:
+      'Compare two CrawlVet CheckReport v3 JSON files in your browser. Separate regressions from lost coverage, export a portable HTML report, zero uploads.',
+    build: () => ({
+      body: compareBody(),
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'WebApplication',
+            name: 'CrawlVet Report Comparator',
+            applicationCategory: 'DeveloperApplication',
+            operatingSystem: 'Any modern browser',
+            url: canonical('/compare/'),
+            description:
+              'Browser-only comparator for two CrawlVet CheckReport v3 JSON files. Separates regressions from coverage loss, previews a sandboxed zero-JS HTML report and exports it locally with zero uploads.',
+            offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+            isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
+          },
+          breadcrumbList([
+            ['Home', '/'],
+            ['Compare reports', '/compare/'],
+          ]),
         ],
       },
     }),
@@ -1185,15 +1349,23 @@ const ROUTES = [
       body: robotsBody(),
       jsonLd: {
         '@context': 'https://schema.org',
-        '@type': 'WebApplication',
-        name: 'robots.txt 10-bot checker',
-        applicationCategory: 'DeveloperApplication',
-        operatingSystem: 'Any modern browser',
-        url: canonical('/robots-txt-checker/'),
-        description:
-          'Free browser-side robots.txt simulator for ten search, ad, AI-search and AI-training crawlers with longest-match evaluation, Allow tie-break and sitemap extraction.',
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-        isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
+        '@graph': [
+          {
+            '@type': 'WebApplication',
+            name: 'robots.txt 10-bot checker',
+            applicationCategory: 'DeveloperApplication',
+            operatingSystem: 'Any modern browser',
+            url: canonical('/robots-txt-checker/'),
+            description:
+              'Free browser-side robots.txt simulator for ten search, ad, AI-search and AI-training crawlers with longest-match evaluation, Allow tie-break and sitemap extraction.',
+            offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+            isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
+          },
+          breadcrumbList([
+            ['Home', '/'],
+            ['robots.txt 10-bot checker', '/robots-txt-checker/'],
+          ]),
+        ],
       },
     }),
   },
@@ -1208,15 +1380,23 @@ const ROUTES = [
       body: adsBody(),
       jsonLd: {
         '@context': 'https://schema.org',
-        '@type': 'WebApplication',
-        name: 'ads.txt validator',
-        applicationCategory: 'DeveloperApplication',
-        operatingSystem: 'Any modern browser',
-        url: canonical('/ads-txt-checker/'),
-        description:
-          'Browser-side ads.txt structural validator mirroring IAB ads.txt 1.1 field and directive rules, Google publisher ID checks, placeholder detection and duplicate checks.',
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-        isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
+        '@graph': [
+          {
+            '@type': 'WebApplication',
+            name: 'ads.txt validator',
+            applicationCategory: 'DeveloperApplication',
+            operatingSystem: 'Any modern browser',
+            url: canonical('/ads-txt-checker/'),
+            description:
+              'Browser-side ads.txt structural validator mirroring IAB ads.txt 1.1 field and directive rules, Google publisher ID checks, placeholder detection and duplicate checks.',
+            offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+            isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
+          },
+          breadcrumbList([
+            ['Home', '/'],
+            ['ads.txt validator', '/ads-txt-checker/'],
+          ]),
+        ],
       },
     }),
   },
@@ -1256,6 +1436,7 @@ for (const route of ROUTES) {
 
 const NAV_ITEMS = [
   { path: '/', label: 'Home', key: 'home' },
+  { path: '/compare/', label: 'Compare', key: 'compare' },
   { path: '/robots-txt-checker/', label: 'robots.txt', key: 'robots' },
   { path: '/ads-txt-checker/', label: 'ads.txt', key: 'ads' },
   { path: '/playbooks/', label: 'Playbooks', key: 'playbooks' },
@@ -1377,6 +1558,41 @@ function writePublicFiles() {
   }
 }
 
+function copyExamples() {
+  const examplesSource = join(PUBLIC_DIR, 'examples');
+  if (!existsSync(examplesSource)) return 0;
+  const target = join(DIST_DIR, 'examples');
+  mkdirSync(target, { recursive: true });
+  let count = 0;
+  for (const name of readdirSync(examplesSource)) {
+    const source = join(examplesSource, name);
+    if (!statSync(source).isFile()) continue;
+    copyFileSync(source, join(target, name));
+    count += 1;
+  }
+  return count;
+}
+
+async function buildCompareBundle() {
+  const outFile = join(DIST_DIR, 'assets', 'compare-tool.js');
+  await esbuild({
+    entryPoints: [join(SITE_DIR, 'src', 'compare-entry.ts')],
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: ['es2022'],
+    outfile: outFile,
+    minify: false,
+    legalComments: 'none',
+    alias: {
+      '@crawlvet/core': join(ROOT_DIR, 'packages', 'core', 'src', 'index.ts'),
+      '@crawlvet/diff': join(ROOT_DIR, 'packages', 'diff', 'src', 'index.ts'),
+      '@crawlvet/playbooks': join(ROOT_DIR, 'packages', 'playbooks', 'src', 'index.ts'),
+    },
+  });
+  return statSync(outFile).size;
+}
+
 function mirrorDiscoveryFiles() {
   for (const name of ['llms.txt', 'llms-full.txt', 'SKILL.md']) {
     copyFileSync(join(ROOT_DIR, name), join(DIST_DIR, name));
@@ -1392,11 +1608,13 @@ function copyStudyData() {
   }
 }
 
-function main() {
+async function main() {
   ensureCleanDist();
   const results = ROUTES.map((route) => writeRoute(route));
   copyAssets();
+  const compareBundleBytes = await buildCompareBundle();
   writePublicFiles();
+  const examplesCopied = copyExamples();
   mirrorDiscoveryFiles();
   copyStudyData();
   const playbookCount = getAllPlaybooks().length;
@@ -1404,8 +1622,13 @@ function main() {
   for (const result of results) {
     console.log(`  /${result.file}  ${result.bytes} bytes`);
   }
+  console.log(`  /assets/compare-tool.js  ${compareBundleBytes} bytes`);
   console.log(`  playbooks rendered: ${playbookCount}`);
+  console.log(`  examples copied: ${examplesCopied}`);
   console.log(`  study CSVs copied: ${readdirSync(join(DIST_DIR, 'study', 'data')).length}`);
 }
 
-main();
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

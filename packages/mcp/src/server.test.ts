@@ -626,6 +626,16 @@ describe('MCP diff_reports', () => {
     expect(payload['reason']).toBe('INVALID_REPORT');
   });
 
+  it('rejects IPv4-compatible IPv6 loopback at Layer 1 screenTargetUrl', async () => {
+    const response = await rpc('tools/call', {
+      name: 'check_url',
+      arguments: { url: 'http://[::127.0.0.1]/' },
+    });
+    const result = toolResultOf(response);
+    expect(result.isError).toBe(true);
+    expect(toolPayload(response)['code']).toBe('SSRF_BLOCKED');
+  });
+
   it('validates arguments', async () => {
     const missing = await rpc('tools/call', { name: 'diff_reports', arguments: { before: {} } });
     expect(missing.error?.code).toBe(-32602);

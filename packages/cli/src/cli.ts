@@ -22,7 +22,22 @@ import {
   checkTarget,
   summarizeBatch,
 } from '@crawlvet/checker';
-import { CHECK_COUNT } from '@crawlvet/core';
+import {
+  CHECK_COUNT,
+  type CheckReportInput,
+  type CrawlVetConfig,
+  type EffectivePolicy,
+  evaluatePolicy,
+  type PolicyCheckReportInput,
+  type PolicyDiffInput,
+  type PolicyEvaluation,
+  type ReportDiffInput,
+  renderCheckHtmlReport,
+  renderDiffHtmlReport,
+  resolveEffectivePolicy,
+  type ViewModelOptions,
+  validateConfig,
+} from '@crawlvet/core';
 import { compareReports, isValidCheckReport } from '@crawlvet/diff';
 import {
   type FixPlaybook,
@@ -44,13 +59,10 @@ import {
 import { colorEnabled, createColors } from './color.ts';
 import { fetchGuardedText } from './net-guard.ts';
 import {
-  diffHasAnyChange,
-  diffHasRegression,
   normalizeAdsAnalysis,
   normalizeDiff,
   normalizeReport,
   normalizeRobotsAnalysis,
-  normalizeStatus,
 } from './normalize.ts';
 import { renderGithubDiff, renderGithubReport } from './renderers/github.ts';
 import {
@@ -81,10 +93,13 @@ export interface CliIo {
   stderr(text: string): void;
   env: Record<string, string | undefined>;
   isTty: boolean;
+  cwd?: string;
   readFile(filePath: string): Promise<string>;
   writeFile(filePath: string, text: string): Promise<void>;
   readDir(dirPath: string): Promise<CliDirEntry[]>;
   fetchText(url: string, allowLocal: boolean): Promise<string>;
+  readStdin(): Promise<string>;
+  fileExists?(filePath: string): Promise<boolean>;
 }
 
 export interface CliDeps {
@@ -99,6 +114,14 @@ export interface CliDeps {
   getAllPlaybooks: typeof getAllPlaybooks;
   formatPlaybookMarkdown: typeof formatPlaybookMarkdown;
   fetchRobotsText: typeof fetchGuardedText;
+}
+
+async function readProcessStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 const defaultIo: CliIo = {
@@ -117,6 +140,7 @@ const defaultIo: CliIo = {
     return entries.map((entry) => ({ name: entry.name, isFile: entry.isFile() }));
   },
   fetchText: fetchGuardedText,
+  readStdin: readProcessStdin,
 };
 
 const defaultDeps: CliDeps = {
@@ -144,8 +168,8 @@ const GLOBAL_HELP = `crawlvet ${CLI_VERSION} - technical SEO, robots.txt AI-bot,
 Usage:
   crawlvet check <url-or-domain> [options]
   crawlvet diff <before.json> <after.json> [options]
-  crawlvet robots <file-or-url> [options]
-  crawlvet ads <file> [options]
+  crawlvet robots <file-or-url|-> [...] [options]
+  crawlvet ads <file|-> [...] [options]
   crawlvet playbook [id|all] [options]
   crawlvet batch --reports <dir> [options]
   crawlvet render <report.json> [options]
@@ -156,8 +180,8 @@ Usage:
 Exit codes:
   0  clean, or below the --fail-on threshold (UNKNOWN and NOT_APPLICABLE never fail)
   1  runtime or unexpected error
-  2  invalid CLI usage, bad flags, missing argument or unknown subcommand
-  3  policy threshold triggered by --fail-on
+  2  invalid CLI usage, bad config, bad flags, missing argument or unknown subcommand
+  3  policy threshold or expectation triggered by --fail-on / --config
 
 Run 'crawlvet help <command>' for command options.
 `;
@@ -166,63 +190,77 @@ const COMMAND_HELP: Record<string, string> = {
   check: `Usage: crawlvet check <url-or-domain> [options]
 
 Options:
-  --profile auto|saas|publisher|docs|ci   Check profile (default: auto)
-  --format pretty|json|markdown|sarif|github   Output format (default: pretty)
-  --fail-on warn|fail                     Exit 3 when WARN/FAIL (warn) or FAIL (fail) is present
-  --out <file>                            Write output to a file instead of stdout
-  --contact <url>                         Public https contact URL appended to the user agent
-  --allow-local                           Permit loopback targets (localhost, 127.0.0.1, [::1])
-  --explain                               Inline why, expected signal and rollback hints
-  --no-color                              Disable ANSI colors
+  --profile auto|saas|publisher|docs|ci        Check profile (default: auto)
+  --format pretty|json|markdown|sarif|github|html  Output format (default: pretty)
+  --fail-on warn|fail|never                    Exit 3 on WARN/FAIL, FAIL, or never fail
+  --config <file>                              Path to crawlvet.config.json (auto-detected in cwd)
+  --out <file>                                 Write output to a file instead of stdout
+  --contact <url>                              Public https contact URL appended to the user agent
+  --allow-local                                Permit loopback targets (localhost, 127.0.0.1, [::1])
+  --explain                                    Inline why, expected signal and rollback hints
+  --quiet | -q                                 Suppress passing/chatter output in pretty mode
+  --no-color                                   Disable ANSI colors
 `,
   diff: `Usage: crawlvet diff <before.json> <after.json> [options]
 
 Options:
-  --format pretty|json|markdown|github    Output format (default: pretty)
-  --fail-on regression|any-change         Exit 3 on REGRESSION/COVERAGE_LOST or on any change
-  --label <text>                          Label recorded in the diff
-  --out <file>                            Write output to a file instead of stdout
-  --no-color                              Disable ANSI colors
+  --format pretty|json|markdown|github|html    Output format (default: pretty)
+  --fail-on regression|any-change|never        Exit 3 on REGRESSION/COVERAGE_LOST, any change, or never
+  --config <file>                              Path to crawlvet.config.json (auto-detected in cwd)
+  --label <text>                               Label recorded in the diff
+  --allow-target-mapping                       Allow comparing reports from different targets/domains
+  --out <file>                                 Write output to a file instead of stdout
+  --quiet | -q                                 Suppress header/summary chatter in pretty mode
+  --no-color                                   Disable ANSI colors
 `,
-  robots: `Usage: crawlvet robots <file-or-url> [options]
+  robots: `Usage: crawlvet robots <file-or-url|-> [...] [options]
+
+Use '-' to read robots.txt from stdin (cannot be combined with other arguments).
 
 Options:
-  --paths /,/blog,/docs                   Comma-separated paths to simulate (default: /)
-  --format pretty|json|markdown           Output format (default: pretty)
-  --allow-local                           Permit loopback http(s) URLs
-  --out <file>                            Write output to a file instead of stdout
-  --no-color                              Disable ANSI colors
+  --paths /,/blog,/docs                        Comma-separated paths to simulate (default: /)
+  --format pretty|json|markdown                Output format (default: pretty)
+  --allow-local                                Permit loopback http(s) URLs
+  --out <file>                                 Write output to a file instead of stdout
+  --quiet | -q                                 Show only warnings in pretty mode
+  --no-color                                   Disable ANSI colors
 `,
-  ads: `Usage: crawlvet ads <file> [options]
+  ads: `Usage: crawlvet ads <file|-> [...] [options]
+
+Use '-' to read ads.txt from stdin (cannot be combined with other arguments).
 
 Options:
-  --format pretty|json|markdown           Output format (default: pretty)
-  --out <file>                            Write output to a file instead of stdout
-  --no-color                              Disable ANSI colors
+  --format pretty|json|markdown                Output format (default: pretty)
+  --out <file>                                 Write output to a file instead of stdout
+  --quiet | -q                                 Show only issues in pretty mode
+  --no-color                                   Disable ANSI colors
 `,
   playbook: `Usage: crawlvet playbook [id|all] [options]
 
 Options:
-  --format pretty|json|markdown           Output format (default: pretty)
-  --out <file>                            Write output to a file instead of stdout
-  --no-color                              Disable ANSI colors
+  --format pretty|json|markdown                Output format (default: pretty)
+  --out <file>                                 Write output to a file instead of stdout
+  --quiet | -q                                 Accepted for consistency across commands
+  --no-color                                   Disable ANSI colors
 `,
   batch: `Usage: crawlvet batch --reports <dir> [options]
 
 Options:
-  --reports <dir>                         Directory containing v3 CheckReport JSON files (required)
-  --format json|csv                       Output format (default: json)
-  --out <file>                            Write output to a file instead of stdout
+  --reports <dir>                              Directory containing v3 CheckReport JSON files (required)
+  --format json|csv                            Output format (default: json)
+  --out <file>                                 Write output to a file instead of stdout
+  --quiet | -q                                 Accepted for consistency (never alters JSON/CSV stdout)
 `,
   render: `Usage: crawlvet render <report.json> [options]
 
 Re-renders a saved CheckReport or ReportDiff JSON file without network access.
 
 Options:
-  --format pretty|json|markdown|sarif|github   Output format (default: pretty)
-  --explain                               Inline why, expected signal and rollback hints
-  --out <file>                            Write output to a file instead of stdout
-  --no-color                              Disable ANSI colors
+  --format pretty|json|markdown|sarif|github|html  Output format (default: pretty)
+  --explain                                    Inline why, expected signal and rollback hints
+  --out <file>                                 Write output to a file instead of stdout
+  --quiet | -q                                 Suppress passing/chatter output in pretty mode
+  --no-color                                   Disable ANSI colors
 `,
 };
 
@@ -268,17 +306,129 @@ function formatJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
+function isEnoentError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'ENOENT'
+  );
+}
+
+function parseAndValidateConfig(text: string, configPath: string): CrawlVetConfig {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new UsageError(`Invalid JSON in config file '${configPath}': ${errorMessage(error)}`);
+  }
+  const validation = validateConfig(parsed);
+  if (!validation.ok) {
+    const details = validation.issues
+      .map((issue) => `  - [${issue.code}] ${issue.path}: ${issue.message}`)
+      .join('\n');
+    throw new UsageError(`Invalid config file '${configPath}':\n${details}`);
+  }
+  return validation.config;
+}
+
+async function loadConfig(
+  explicitPath: string | undefined,
+  io: CliIo,
+): Promise<{ config?: CrawlVetConfig; path?: string }> {
+  if (explicitPath !== undefined) {
+    let rawText: string;
+    try {
+      rawText = await io.readFile(explicitPath);
+    } catch (error) {
+      throw new UsageError(`Cannot read config file '${explicitPath}': ${errorMessage(error)}`);
+    }
+    return { config: parseAndValidateConfig(rawText, explicitPath), path: explicitPath };
+  }
+
+  const defaultPath = path.join(io.cwd ?? process.cwd(), 'crawlvet.config.json');
+  if (io.fileExists !== undefined) {
+    const exists = await io.fileExists(defaultPath);
+    if (!exists) {
+      return {};
+    }
+    let rawText: string;
+    try {
+      rawText = await io.readFile(defaultPath);
+    } catch (error) {
+      throw new UsageError(`Cannot read config file '${defaultPath}': ${errorMessage(error)}`);
+    }
+    return { config: parseAndValidateConfig(rawText, defaultPath), path: defaultPath };
+  }
+
+  let rawText: string;
+  try {
+    rawText = await io.readFile(defaultPath);
+  } catch (error) {
+    if (isEnoentError(error)) {
+      return {};
+    }
+    throw new UsageError(`Cannot read config file '${defaultPath}': ${errorMessage(error)}`);
+  }
+  return { config: parseAndValidateConfig(rawText, defaultPath), path: defaultPath };
+}
+
+function emitPolicyDiagnostics(
+  io: CliIo,
+  evaluation: PolicyEvaluation,
+  policy: EffectivePolicy,
+  hasConfig: boolean,
+): void {
+  for (const ignored of evaluation.ignoredFindings) {
+    io.stderr(
+      `crawlvet: ignored check #${ignored.checkId} (${ignored.originalStatus}): ${ignored.reason}\n`,
+    );
+  }
+  for (const note of evaluation.unverifiedExpectations) {
+    io.stderr(`crawlvet: unverified expectation: ${note}\n`);
+  }
+  const failSuppressed = policy.sources.failOn === 'cli' && policy.failOn === 'never';
+  for (const violation of evaluation.expectationViolations) {
+    if (failSuppressed) {
+      io.stderr(
+        `crawlvet: expectation violation suppressed by --fail-on never: ${violation.message}\n`,
+      );
+    } else {
+      io.stderr(`crawlvet: expectation violation: ${violation.message}\n`);
+    }
+  }
+  if (hasConfig) {
+    for (const warning of evaluation.coverageLossWarnings) {
+      io.stderr(`crawlvet: warning: ${warning}\n`);
+    }
+  }
+}
+
 async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<number> {
-  const options: CheckTargetOptions = { profile: cmd.profile };
+  const loaded = await loadConfig(cmd.config, io);
+  const cliProfile = cmd.profileExplicit ? cmd.profile : undefined;
+  const policy = resolveEffectivePolicy(
+    {
+      ...(cliProfile !== undefined ? { profile: cliProfile } : {}),
+      ...(cmd.failOn !== undefined ? { failOn: cmd.failOn } : {}),
+    },
+    loaded.config,
+    cmd.profile,
+  );
+
+  const options: CheckTargetOptions = { profile: policy.profile };
   if (cmd.contact !== undefined) {
     options.contactUrl = cmd.contact;
   }
   if (cmd.allowLocal) {
     options.allowLocal = true;
   }
+  if (policy.criticalPaths.length > 0) {
+    options.criticalPaths = policy.criticalPaths;
+  }
+
   const rawReport: CheckReport = await deps.checkTarget(cmd.target, options);
   const report = normalizeReport(rawReport);
-  const colors = createColors(resolveColor(cmd, io));
 
   let output: string;
   switch (cmd.format) {
@@ -294,35 +444,48 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
     case 'github':
       output = renderGithubReport(report);
       break;
-    case 'pretty':
-    default:
-      output = renderPrettyReport(report, { colors, explain: cmd.explain });
+    case 'html':
+      output = renderCheckHtmlReport(rawReport as CheckReportInput, {
+        playbooks: deps.getAllPlaybooks(),
+      });
       break;
+    case 'pretty':
+    default: {
+      const colors = createColors(resolveColor(cmd, io));
+      output = renderPrettyReport(report, {
+        colors,
+        explain: cmd.explain,
+        quiet: cmd.quiet,
+      });
+      break;
+    }
   }
   await emitOutput(io, output, cmd.out);
 
-  if (cmd.failOn === undefined) {
-    return 0;
-  }
-  const statuses = report.results.map((result) => normalizeStatus(result.status));
-  if (cmd.failOn === 'warn') {
-    return statuses.some((status) => status === 'WARN' || status === 'FAIL') ? 3 : 0;
-  }
-  return statuses.some((status) => status === 'FAIL') ? 3 : 0;
+  const evaluation = evaluatePolicy(rawReport as unknown as PolicyCheckReportInput, policy);
+  emitPolicyDiagnostics(io, evaluation, policy, loaded.config !== undefined);
+  return evaluation.exitCode;
 }
 
 async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<number> {
+  const loaded = await loadConfig(cmd.config, io);
   const beforeText = await io.readFile(cmd.before);
   const afterText = await io.readFile(cmd.after);
   const before = parseJsonText(beforeText, cmd.before);
   const after = parseJsonText(afterText, cmd.after);
+  const compareOptions: { label?: string; allowTargetMapping?: boolean } = {};
+  if (cmd.label !== undefined) {
+    compareOptions.label = cmd.label;
+  }
+  if (cmd.allowTargetMapping) {
+    compareOptions.allowTargetMapping = true;
+  }
   const rawDiff = deps.compareReports(
     before,
     after,
-    cmd.label !== undefined ? { label: cmd.label } : undefined,
+    Object.keys(compareOptions).length > 0 ? compareOptions : undefined,
   );
   const diff = normalizeDiff(rawDiff);
-  const colors = createColors(resolveColor(cmd, io));
 
   let output: string;
   switch (cmd.format) {
@@ -335,84 +498,215 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
     case 'github':
       output = renderGithubDiff(diff);
       break;
-    case 'pretty':
-    default:
-      output = renderPrettyDiff(diff, { colors });
+    case 'html': {
+      const htmlOptions: ViewModelOptions = {
+        playbooks: deps.getAllPlaybooks(),
+        ...(deps.isValidCheckReport(before) ? { beforeReport: before as CheckReportInput } : {}),
+        ...(deps.isValidCheckReport(after) ? { afterReport: after as CheckReportInput } : {}),
+      };
+      output = renderDiffHtmlReport(rawDiff as ReportDiffInput, htmlOptions);
       break;
+    }
+    case 'pretty':
+    default: {
+      const colors = createColors(resolveColor(cmd, io));
+      output = renderPrettyDiff(diff, { colors, quiet: cmd.quiet });
+      break;
+    }
   }
   await emitOutput(io, output, cmd.out);
 
-  if (cmd.failOn === 'regression') {
-    return diffHasRegression(diff) ? 3 : 0;
-  }
-  if (cmd.failOn === 'any-change') {
-    return diffHasAnyChange(diff) ? 3 : 0;
-  }
-  return 0;
+  const policy = resolveEffectivePolicy(
+    {
+      ...(cmd.failOn !== undefined ? { failOn: cmd.failOn } : {}),
+    },
+    loaded.config,
+    'auto',
+  );
+  const evaluation = evaluatePolicy(rawDiff as unknown as PolicyDiffInput, policy);
+  emitPolicyDiagnostics(io, evaluation, policy, loaded.config !== undefined);
+  return evaluation.exitCode;
 }
 
 function hasUrlScheme(value: string): boolean {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value);
 }
 
-async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<number> {
-  let text: string;
-  if (hasUrlScheme(cmd.source)) {
-    const lowered = cmd.source.toLowerCase();
-    if (!lowered.startsWith('http://') && !lowered.startsWith('https://')) {
+function formatSourceHeadingMarkdown(source: string): string {
+  const cleaned = source.replace(/\r?\n/g, ' ').replace(/`/g, "'");
+  return `## Source: \`${cleaned}\``;
+}
+
+async function readRobotsSource(source: string, allowLocal: boolean, io: CliIo): Promise<string> {
+  if (source === '-') {
+    const text = await io.readStdin();
+    if (text.trim() === '') {
       throw new UsageError(
-        `Unsupported URL scheme in '${cmd.source}' (expected http:// or https://)`,
+        'Stdin is empty. Pipe robots.txt content, e.g.: cat robots.txt | crawlvet robots -',
       );
     }
-    text = await io.fetchText(cmd.source, cmd.allowLocal);
-  } else {
-    text = await io.readFile(cmd.source);
+    return text;
   }
-  const rawAnalysis = deps.analyzeRobotsTxt(text, cmd.paths);
-  const analysis = normalizeRobotsAnalysis(rawAnalysis, cmd.paths);
-  if (!analysis.ok) {
-    throw new Error(analysis.reason ?? 'robots.txt could not be analyzed');
+  if (hasUrlScheme(source)) {
+    const lowered = source.toLowerCase();
+    if (!lowered.startsWith('http://') && !lowered.startsWith('https://')) {
+      throw new UsageError(`Unsupported URL scheme in '${source}' (expected http:// or https://)`);
+    }
+    return io.fetchText(source, allowLocal);
   }
-  const colors = createColors(resolveColor(cmd, io));
+  return io.readFile(source);
+}
+
+async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<number> {
+  const sources = cmd.sources.length > 0 ? cmd.sources : [cmd.source];
+  const entries: {
+    source: string;
+    raw: ReturnType<CliDeps['analyzeRobotsTxt']>;
+    analysis: ReturnType<typeof normalizeRobotsAnalysis>;
+  }[] = [];
+
+  for (const source of sources) {
+    const text = await readRobotsSource(source, cmd.allowLocal, io);
+    const rawAnalysis = deps.analyzeRobotsTxt(text, cmd.paths);
+    const analysis = normalizeRobotsAnalysis(rawAnalysis, cmd.paths);
+    if (!analysis.ok) {
+      const prefix = sources.length > 1 ? `${source}: ` : '';
+      throw new Error(`${prefix}${analysis.reason ?? 'robots.txt could not be analyzed'}`);
+    }
+    entries.push({ source, raw: rawAnalysis, analysis });
+  }
 
   let output: string;
-  switch (cmd.format) {
-    case 'json':
-      output = formatJson(rawAnalysis);
-      break;
-    case 'markdown':
-      output = `${renderMarkdownRobots(analysis)}\n`;
-      break;
-    case 'pretty':
-    default:
-      output = renderPrettyRobots(analysis, { colors });
-      break;
+  if (entries.length === 1 && entries[0] !== undefined) {
+    const single = entries[0];
+    switch (cmd.format) {
+      case 'json':
+        output = formatJson(single.raw);
+        break;
+      case 'markdown':
+        output = `${renderMarkdownRobots(single.analysis)}\n`;
+        break;
+      case 'pretty':
+      default: {
+        const colors = createColors(resolveColor(cmd, io));
+        output = renderPrettyRobots(single.analysis, { colors, quiet: cmd.quiet });
+        break;
+      }
+    }
+  } else {
+    switch (cmd.format) {
+      case 'json':
+        output = formatJson(
+          entries.map((entry) => ({ source: entry.source, analysis: entry.raw })),
+        );
+        break;
+      case 'markdown':
+        output = `${entries
+          .map(
+            (entry) =>
+              `${formatSourceHeadingMarkdown(entry.source)}\n\n${renderMarkdownRobots(entry.analysis)}`,
+          )
+          .join('\n\n---\n\n')}\n`;
+        break;
+      case 'pretty':
+      default: {
+        const colors = createColors(resolveColor(cmd, io));
+        const sections: string[] = [];
+        for (const entry of entries) {
+          const body = renderPrettyRobots(entry.analysis, { colors, quiet: cmd.quiet });
+          if (cmd.quiet && body === '') {
+            continue;
+          }
+          sections.push(`${colors.bold(`=== ${entry.source} ===`)}\n${body.trimEnd()}`);
+        }
+        output = sections.length === 0 ? '' : `${sections.join('\n\n')}\n`;
+        break;
+      }
+    }
   }
   await emitOutput(io, output, cmd.out);
   return 0;
 }
 
-async function runAds(cmd: AdsCommand, io: CliIo, deps: CliDeps): Promise<number> {
-  const text = await io.readFile(cmd.file);
-  const rawAnalysis = deps.analyzeAdsTxt(text);
-  const analysis = normalizeAdsAnalysis(rawAnalysis);
-  if (!analysis.ok) {
-    throw new Error(analysis.reason ?? 'ads.txt could not be analyzed');
+async function readAdsSource(file: string, io: CliIo): Promise<string> {
+  if (file === '-') {
+    const text = await io.readStdin();
+    if (text.trim() === '') {
+      throw new UsageError(
+        'Stdin is empty. Pipe ads.txt content, e.g.: cat ads.txt | crawlvet ads -',
+      );
+    }
+    return text;
   }
-  const colors = createColors(resolveColor(cmd, io));
+  return io.readFile(file);
+}
+
+async function runAds(cmd: AdsCommand, io: CliIo, deps: CliDeps): Promise<number> {
+  const files = cmd.files.length > 0 ? cmd.files : [cmd.file];
+  const entries: {
+    source: string;
+    raw: ReturnType<CliDeps['analyzeAdsTxt']>;
+    analysis: ReturnType<typeof normalizeAdsAnalysis>;
+  }[] = [];
+
+  for (const file of files) {
+    const text = await readAdsSource(file, io);
+    const rawAnalysis = deps.analyzeAdsTxt(text);
+    const analysis = normalizeAdsAnalysis(rawAnalysis);
+    if (!analysis.ok) {
+      const prefix = files.length > 1 ? `${file}: ` : '';
+      throw new Error(`${prefix}${analysis.reason ?? 'ads.txt could not be analyzed'}`);
+    }
+    entries.push({ source: file, raw: rawAnalysis, analysis });
+  }
 
   let output: string;
-  switch (cmd.format) {
-    case 'json':
-      output = formatJson(rawAnalysis);
-      break;
-    case 'markdown':
-      output = `${renderMarkdownAds(analysis)}\n`;
-      break;
-    case 'pretty':
-    default:
-      output = renderPrettyAds(analysis, { colors });
-      break;
+  if (entries.length === 1 && entries[0] !== undefined) {
+    const single = entries[0];
+    switch (cmd.format) {
+      case 'json':
+        output = formatJson(single.raw);
+        break;
+      case 'markdown':
+        output = `${renderMarkdownAds(single.analysis)}\n`;
+        break;
+      case 'pretty':
+      default: {
+        const colors = createColors(resolveColor(cmd, io));
+        output = renderPrettyAds(single.analysis, { colors, quiet: cmd.quiet });
+        break;
+      }
+    }
+  } else {
+    switch (cmd.format) {
+      case 'json':
+        output = formatJson(
+          entries.map((entry) => ({ source: entry.source, analysis: entry.raw })),
+        );
+        break;
+      case 'markdown':
+        output = `${entries
+          .map(
+            (entry) =>
+              `${formatSourceHeadingMarkdown(entry.source)}\n\n${renderMarkdownAds(entry.analysis)}`,
+          )
+          .join('\n\n---\n\n')}\n`;
+        break;
+      case 'pretty':
+      default: {
+        const colors = createColors(resolveColor(cmd, io));
+        const sections: string[] = [];
+        for (const entry of entries) {
+          const body = renderPrettyAds(entry.analysis, { colors, quiet: cmd.quiet });
+          if (cmd.quiet && body === '') {
+            continue;
+          }
+          sections.push(`${colors.bold(`=== ${entry.source} ===`)}\n${body.trimEnd()}`);
+        }
+        output = sections.length === 0 ? '' : `${sections.join('\n\n')}\n`;
+        break;
+      }
+    }
   }
   await emitOutput(io, output, cmd.out);
   return 0;
@@ -545,7 +839,6 @@ function looksLikeDiff(value: unknown): boolean {
 async function runRender(cmd: RenderCommand, io: CliIo, deps: CliDeps): Promise<number> {
   const text = await io.readFile(cmd.file);
   const raw = parseJsonText(text, cmd.file);
-  const colors = createColors(resolveColor(cmd, io));
 
   if (looksLikeDiff(raw)) {
     if (cmd.format === 'sarif') {
@@ -563,10 +856,17 @@ async function runRender(cmd: RenderCommand, io: CliIo, deps: CliDeps): Promise<
       case 'github':
         output = renderGithubDiff(diff);
         break;
-      case 'pretty':
-      default:
-        output = renderPrettyDiff(diff, { colors });
+      case 'html':
+        output = renderDiffHtmlReport(raw as ReportDiffInput, {
+          playbooks: deps.getAllPlaybooks(),
+        });
         break;
+      case 'pretty':
+      default: {
+        const colors = createColors(resolveColor(cmd, io));
+        output = renderPrettyDiff(diff, { colors, quiet: cmd.quiet });
+        break;
+      }
     }
     await emitOutput(io, output, cmd.out);
     return 0;
@@ -590,10 +890,21 @@ async function runRender(cmd: RenderCommand, io: CliIo, deps: CliDeps): Promise<
     case 'github':
       output = renderGithubReport(report);
       break;
-    case 'pretty':
-    default:
-      output = renderPrettyReport(report, { colors, explain: cmd.explain });
+    case 'html':
+      output = renderCheckHtmlReport(raw as CheckReportInput, {
+        playbooks: deps.getAllPlaybooks(),
+      });
       break;
+    case 'pretty':
+    default: {
+      const colors = createColors(resolveColor(cmd, io));
+      output = renderPrettyReport(report, {
+        colors,
+        explain: cmd.explain,
+        quiet: cmd.quiet,
+      });
+      break;
+    }
   }
   await emitOutput(io, output, cmd.out);
   return 0;

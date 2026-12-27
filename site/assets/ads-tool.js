@@ -248,6 +248,7 @@ function initAdsTool() {
   const runButton = document.getElementById('ads-run');
   const cleanButton = document.getElementById('ads-load-clean');
   const issuesButton = document.getElementById('ads-load-issues');
+  const resetButton = document.getElementById('ads-reset');
   if (!input || !runButton) return;
 
   const run = () => {
@@ -271,6 +272,12 @@ function initAdsTool() {
   if (issuesButton) {
     issuesButton.addEventListener('click', () => {
       input.value = SAMPLE_BROKEN;
+      run();
+    });
+  }
+  if (resetButton) {
+    resetButton.addEventListener('click', () => {
+      input.value = SAMPLE_CLEAN;
       run();
     });
   }

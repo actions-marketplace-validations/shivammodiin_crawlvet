@@ -397,10 +397,10 @@ function performanceSample(pages: Sample): CheckResult {
   const tcpMax = maxOf(pages.rows.map((p) => nonNeg(p.timing?.tcpMs)));
   const tlsMax = maxOf(pages.rows.map((p) => nonNeg(p.timing?.tlsMs)));
 
-  const evidence = `Server TTFB (after handshake) max: ${serverMax ?? 'unmeasured'} ms (${serverTimes.length} response(s)); total TTFB (DNS+TCP+TLS+server) max: ${totalMax ?? 'unmeasured'} ms; handshake max: DNS ${dnsMax ?? 'n/a'} ms, TCP ${tcpMax ?? 'n/a'} ms, TLS ${tlsMax ?? 'n/a'} ms.`;
+  const evidence = `Post-TLS TTFB / response wait (after handshake) max: ${serverMax ?? 'unmeasured'} ms (${serverTimes.length} response(s)); total TTFB (DNS+TCP+TLS+post-TLS wait) max: ${totalMax ?? 'unmeasured'} ms; handshake max: DNS ${dnsMax ?? 'n/a'} ms, TCP ${tcpMax ?? 'n/a'} ms, TLS ${tlsMax ?? 'n/a'} ms.`;
   const payload = `Decoded HTML max: ${bytes ?? 'unmeasured'} bytes (${sizes.length} response(s)) — advisory only; payload size does not change this check.`;
   const note =
-    'Local review thresholds: WARN above 800 ms server TTFB, FAIL above 1,800 ms. Not field performance or ad viewability.';
+    'Local review thresholds: WARN above 800 ms post-TLS TTFB, FAIL above 1,800 ms. Measures post-TLS response wait (not isolated server CPU time), field performance, or ad viewability.';
 
   const fail = serverMax !== null && serverMax > 1800;
   const warn = serverMax !== null && serverMax > 800;

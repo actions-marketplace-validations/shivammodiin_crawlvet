@@ -1,72 +1,62 @@
 ---
 name: crawlvet
-description: Use CrawlVet to audit public or loopback websites for technical SEO, robots.txt AI-bot rules, /llms.txt, ads.txt, metadata, HTTPS/HSTS and performance hygiene, and to compare before/after reports around deploys. Trigger when a task asks whether a site is crawlable, indexable, ad-stack ready, AI-crawler friendly, or regressed after a change.
+description: Use CrawlVet to audit public or loopback websites for technical SEO, robots.txt AI-bot rules, /llms.txt, ads.txt, metadata, HTTPS/HSTS and server TTFB hygiene, and to compare before/after deployment reports. Trigger when a task asks whether a site is crawlable, indexable, ad-stack ready, AI-crawler compliant, or regressed after a change.
 ---
 
 # CrawlVet — agent workflow skill
 
-CrawlVet is a polite, read-only, SSRF-safe site checker. It runs 20 deterministic checks (v3), evaluates a 10-bot robots.txt matrix, classifies `/llms.txt`, lints `ads.txt`, compares saved reports, and returns fix playbooks with rollback hints. Every run makes at most 10 GET requests, executes no JavaScript, and never impersonates a crawler.
+CrawlVet (`crawlvet@1.0.0`, `crawlvet-mcp@1.0.0`) is a polite, read-only, SSRF-safe checker: 20 deterministic checks (`v3`), 10-bot `robots.txt` matrix, non-scored `/llms.txt` classification, structural `ads.txt` lint, coverage-aware diffs, portable HTML reports, and fix playbooks with rollback hints. At most `10` GET requests per run, no JavaScript, no cookies, zero telemetry, Node.js `>=22.14.0`.
 
 ## Choose the right interface
 
-- Use the **CLI (`crawlvet`)** when you have shell access, need files or CI artifacts, or want SARIF, Markdown, GitHub annotations, batch summaries, or before/after diffs.
-- Use the **MCP server (`crawlvet-mcp`)** for public URL checks, report diffs, offline robots.txt or ads.txt text analysis, and playbook lookup from an agent runtime that speaks MCP. MCP responses are compact JSON capped below 2,000 tokens.
-- Use the **offline browser tools** (`/robots-txt-checker/`, `/ads-txt-checker/`, `/playbooks/`) when you only have pasted text or want a human-readable reference with no network activity.
+- **CLI (`crawlvet`)**: shell access, CI artifacts, `--config`, `--format html|json|markdown|sarif|github|pretty`, stdin `-`, multi-file `robots`/`ads`, `batch`, `render`, or loopback previews (`--allow-local`).
+- **MCP (`crawlvet-mcp`)**: local stdio MCP server (`io.github.shivammodiin/crawlvet`) for public URL checks, report diffs, offline `robots.txt`/`ads.txt` checks, and playbook lookup. Compact JSON `<6,400` chars. Not one-click installable in hosted ChatGPT.
+- **Offline browser tools** (`https://shivammodiin.github.io/crawlvet/`): `/compare/` for local report diffs, `/robots-txt-checker/`, `/ads-txt-checker/`, `/playbooks/`.
 
 ## Common commands
 
 ```bash
-npx crawlvet check https://example.com --fail-on fail --format json --out report.json
-npx crawlvet check https://example.com --profile publisher --explain --format markdown
-npx crawlvet check http://127.0.0.1:4321 --allow-local --profile auto
-npx crawlvet robots ./public/robots.txt --paths /,/blog,/docs --format markdown
-npx crawlvet ads ./public/ads.txt --format json
-npx crawlvet playbook 3 --format markdown
-npx crawlvet diff before.json after.json --fail-on regression --label release-42
-npx crawlvet render report.json --format sarif --out crawlvet.sarif
-npx crawlvet batch --reports ./reports --format csv --out summary.csv
+npx crawlvet@1.0.0 check https://example.com --fail-on fail --format json --out report.json
+npx crawlvet@1.0.0 check https://example.com --config crawlvet.config.json --format html --out report.html
+npx crawlvet@1.0.0 check http://127.0.0.1:3000 --allow-local --fail-on fail
+npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --label release-42 --format html --out diff.html
+npx crawlvet@1.0.0 diff prod.json staging.json --allow-target-mapping --label pr-142
+cat robots.txt | npx crawlvet@1.0.0 robots - --paths /,/blog,/docs --format markdown
+npx crawlvet@1.0.0 ads ./public/ads.txt --format json
+npx crawlvet@1.0.0 playbook 18 --format markdown
+npx crawlvet@1.0.0 render report.json --format sarif --out crawlvet.sarif
+npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
 ```
 
 ## Safe target rules
 
-1. Public http(s) URLs and domains work with the default strict SSRF guard. Private, link-local, metadata and reserved addresses stay blocked.
-2. Loopback targets (`localhost`, `127.0.0.1`, `[::1]`) require the explicit CLI flag `--allow-local`. The flag permits loopback only; every other non-public range stays blocked.
-3. `--allow-local` never exists in `crawlvet-mcp`: `allowLocal` and `allow_local` arguments are rejected and `check_url` always runs with `allowLocal: false`. Do not ask the MCP server to check localhost.
-4. Never try to bypass a WAF, CAPTCHA or bot challenge, spoof a bot user agent, or increase request volume. If a check returns UNKNOWN because of a WAF or paywall, report the limitation.
+1. Public `http(s)` URLs and domains run with strict SSRF checks and connect-time IP pinning.
+2. Loopback targets (`localhost`, `127.0.0.1`, `[::1]`) require explicit `--allow-local` on the CLI only; private, link-local, metadata, and reserved ranges stay blocked.
+3. `allowLocal` / `allow_local` is permanently forbidden in `crawlvet-mcp` (rejected with JSON-RPC `-32602`). Never ask MCP to check localhost.
+4. `crawlvet.config.json` (`schemas/config.v1.schema.json`) cannot enable `allowLocal`, weaken SSRF, bypass `robots.txt`, or raise the 10-request cap (forbidden keys exit `2`).
+5. Never bypass WAFs/CAPTCHA, spoof crawlers, or increase request volume.
 
-## Interpret statuses honestly
+## Exit codes and honest status interpretation
 
-- `PASS`, `WARN`, `FAIL` are observed verdicts. Thresholds: `check --fail-on fail` exits 3 on FAIL; `--fail-on warn` exits 3 on WARN or FAIL. Exit 0 means clean or below threshold, 1 is a runtime error, 2 is a usage error, 3 is a triggered threshold.
-- `UNKNOWN` means the evidence could not be observed (WAF, paywall, robots block, network/DNS/TLS error, timeout, request budget, JavaScript-only signal, parse issue or not observed). Read `unknownReason` and report it as unobserved — **never describe UNKNOWN as a pass or as a failure**.
-- `NOT_APPLICABLE` means a check does not apply to this site under the effective profile (for example ads.txt checks on a site with no ad signals). It is neither pass nor fail.
-- Check 10 (ad script) and Check 11 (analytics tag) return `UNKNOWN` with `unknownReason: js` when raw HTML has no marker, because scripts can be injected at runtime. Static HTML cannot prove absence.
-- Check 12 (structured-data types) is informational only. Check 17 treats optional `lastmod` as informational; missing lastmod is not a defect. Check 18 uses server TTFB measured after DNS, TCP and TLS (WARN above 800 ms, FAIL above 1800 ms); HTML bytes are advisory.
-- Check 3 is driven by search and ad bots (Googlebot, AdsBot-Google, Mediapartners-Google). AI-search bot status is a context note and AI-training bot status is informational — blocking training bots is a policy choice, not a technical failure.
-- `coverage` (`complete`, `partial`, `blocked`, `unreachable`) and `requestsUsed` / `maxRequests` tell you how much was actually observed. A `partial` report with UNKNOWN checks must be presented as partial evidence.
+- Exit codes: `0` clean or below threshold (`UNKNOWN`/`NOT_APPLICABLE` never fail) · `1` runtime error · `2` invalid CLI usage or config · `3` policy threshold or expectation triggered.
+- `PASS`, `WARN`, `FAIL` are observed verdicts. `UNKNOWN` carries `unknownReason` (`waf`, `paywall`, `robots`, `network`, `dns`, `tls`, `timeout`, `budget`, `js`, `ssrf`, `parse`, `not_observed`) — never report `UNKNOWN` as `PASS` or `FAIL`.
+- `NOT_APPLICABLE` is neither pass nor fail.
+- `COVERAGE_LOST` in diffs (observed → `UNKNOWN`/`NOT_APPLICABLE`) is never a recovery; `COVERAGE_GAINED` is never an improvement.
+- Check `#3` (`robots-access`): only `Googlebot`, `AdsBot-Google`, and `Mediapartners-Google` drive the verdict. `Google-Extended` is a product-use control token (not Search indexing); `ChatGPT-User` is a user-initiated fetch token.
+- `/llms.txt` is non-scored; Google Search ignores `llms.txt` for ranking.
+- Check `#18` measures server TTFB after DNS+TCP+TLS (`WARN >800 ms`, `FAIL >1800 ms`); HTML bytes are advisory.
 
-## Run before/after diffs around deploys or config changes
+## Before/after diff loop and playbooks
 
-1. Capture a baseline: `crawlvet check https://example.com --format json --out before.json`.
-2. Apply the deploy, robots.txt, ads.txt, header or template change.
-3. Re-check with the same profile and target: `crawlvet check https://example.com --profile auto --format json --out after.json`.
-4. Compare: `crawlvet diff before.json after.json --fail-on regression --label <change>`.
-5. Report every transition using its exact class: `REGRESSION` (severity rose), `IMPROVEMENT` (severity dropped), `COVERAGE_LOST` (previously observed is now unknown or not applicable — **not a recovery**), `COVERAGE_GAINED` (coverage increased — **not an improvement**), `UNCHANGED`, or `NOT_COMPARABLE`. `--fail-on regression` exits 3 for `REGRESSION` and `COVERAGE_LOST` across checks, pages and bot changes; `--fail-on any-change` exits 3 on any change or non-comparable reports.
-
-## Look up rollback playbooks
-
-For every WARN or FAIL, look up the matching fix playbook before editing:
-
-```bash
-crawlvet playbook <check-id-or-key> --format markdown
-```
-
-In MCP call `get_fix_playbook` with `checkId` 1–20. Each playbook gives the reason the check matters, WordPress / Cloudflare / generic steps, the expected re-check signal, a T+3, T+7 or T+14 verification window, and a rollback step. State the expected signal and re-check window when recommending a fix, and keep the rollback step available.
+1. Save `before.json` (`check --format json --out before.json`).
+2. Apply one change and re-check to `after.json` with the same profile.
+3. Run `diff before.json after.json --fail-on regression --label <change>` (or MCP `diff_reports`).
+4. For every `WARN`/`FAIL`, fetch `crawlvet playbook <id>` (or MCP `get_fix_playbook`) and quote its expected signal, verification window, and rollback step.
 
 ## Never claim
 
-- Never claim a WAF, CAPTCHA or bot challenge was bypassed, or that a blocked site "passes" when the check returned UNKNOWN.
-- Never treat `UNKNOWN`, `NOT_APPLICABLE`, `COVERAGE_LOST` or `COVERAGE_GAINED` as a pass, failure or improvement.
-- Never claim revenue impact, ad fill, ranking, traffic or operator intent. CrawlVet reports observable HTTP and HTML evidence only.
-- Never say a blocked `ads.txt` or `robots.txt` response is invalid content; an UNKNOWN fetch is an unobserved check.
-- Never present a report from a different domain, schema version or check set as comparable; `diff` marks those `NOT_COMPARABLE` for a reason.
-- Never claim live verification you did not run. Quote the exact command, exit code and observed status counts.
+- Never claim a WAF or challenge was bypassed, or that an `UNKNOWN` check passed.
+- Never claim `COVERAGE_LOST` is a recovery or `COVERAGE_GAINED` is an improvement.
+- Never claim ranking, traffic, revenue, ad fill, or operator intent.
+- Never invent SEO scores or claim `/llms.txt` guarantees model retrieval or search ranking.
+- Never report verification commands you did not actually run.

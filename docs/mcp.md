@@ -1,0 +1,75 @@
+# MCP Server (`crawlvet-mcp@1.0.0`)
+
+`crawlvet-mcp` is a zero-dependency, strictly read-only Model Context Protocol (MCP) stdio server (`server.json` registry name: `io.github.shivammodiin/crawlvet`). It speaks newline-delimited JSON-RPC 2.0 on stdin/stdout and logs diagnostics to stderr only.
+
+Requires Node.js `>=22.14.0`.
+
+> **Compatibility note:** `crawlvet-mcp` is a **local stdio** MCP server. It does **not** provide one-click installation in hosted ChatGPT (which requires a remote HTTPS MCP endpoint). Use it in local MCP-capable clients listed below.
+
+## Client configurations
+
+### Claude Desktop, Cursor, and Windsurf
+
+Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.json`), Windsurf (`mcp_config.json`), and Claude Code (`.mcp.json`) use `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "crawlvet": {
+      "command": "npx",
+      "args": ["-y", "crawlvet-mcp@1.0.0"]
+    }
+  }
+}
+```
+
+### Codex CLI (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.crawlvet]
+command = "npx"
+args = ["-y", "crawlvet-mcp@1.0.0"]
+```
+
+### OpenCode (`opencode.json`)
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "crawlvet": {
+      "type": "local",
+      "command": ["npx", "-y", "crawlvet-mcp@1.0.0"],
+      "enabled": true
+    }
+  }
+}
+```
+
+## The 5 read-only tools
+
+Every tool sets `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, and `additionalProperties: false`. Only `check_url` sets `openWorldHint: true`. Responses are compact JSON capped below `6,400` characters (`MAX_RESPONSE_CHARS = 6400`; target `5,800` chars).
+
+| Tool | Required args | Optional args | Network |
+| --- | --- | --- | --- |
+| `check_url` | `url` (public `http(s)` URL or domain) | `profile` (`auto\|saas\|publisher\|docs\|ci`) | Public `http(s)` only, max `10` GETs |
+| `diff_reports` | `before`, `after` (v3 report objects) | `label` (`<=200` chars) | None |
+| `check_robots_ai` | `content` (raw text, up to `512 KiB`) | `paths` (up to `50` strings) | None |
+| `check_ads_txt` | `content` (raw text, up to `128 KiB`) | — | None |
+| `get_fix_playbook` | `checkId` (integer `1..20`) | — | None |
+
+## Security invariants
+
+- **SSRF protection is locked ON.** Targets are screened before any network call (non-`http(s)` schemes, credentials, loopback/local/metadata hostnames, and non-unicast IP literals are rejected with `SSRF_BLOCKED`), and the checker pins resolved public IPs at connect time.
+- **`allowLocal` is permanently forbidden.** Passing `allowLocal` or `allow_local` returns JSON-RPC error `-32602`. There is no flag or environment variable to enable loopback targets in MCP; use the CLI for local previews.
+- **Strict read-only.** No tool writes files, alters sites, bypasses WAFs, executes JavaScript, or sends cookies.
+
+## Recommended agent loop
+
+1. Call `check_url` with `{"url": "https://example.com", "profile": "auto"}`.
+2. Call `get_fix_playbook` for each `FAIL` or `WARN` check ID.
+3. After one site change, call `check_url` again.
+4. Call `diff_reports` with `{ before, after, label }` and verify `coverageLost` is `0`.
+5. Report exact statuses and `UNKNOWN` reasons without treating `UNKNOWN` as `PASS`.
+
+See also [SKILL.md](../SKILL.md), [llms.txt](../llms.txt), [llms-full.txt](../llms-full.txt), and [server.json](../server.json).

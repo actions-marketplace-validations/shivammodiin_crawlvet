@@ -6,10 +6,10 @@
 export const CHECK_PROFILES = ['auto', 'saas', 'publisher', 'docs', 'ci'] as const;
 export type ProfileArg = (typeof CHECK_PROFILES)[number];
 
-export const CHECK_FORMATS = ['pretty', 'json', 'markdown', 'sarif', 'github'] as const;
+export const CHECK_FORMATS = ['pretty', 'json', 'markdown', 'sarif', 'github', 'html'] as const;
 export type CheckFormat = (typeof CHECK_FORMATS)[number];
 
-export const DIFF_FORMATS = ['pretty', 'json', 'markdown', 'github'] as const;
+export const DIFF_FORMATS = ['pretty', 'json', 'markdown', 'github', 'html'] as const;
 export type DiffFormat = (typeof DIFF_FORMATS)[number];
 
 export const SIMPLE_FORMATS = ['pretty', 'json', 'markdown'] as const;
@@ -18,23 +18,26 @@ export type SimpleFormat = (typeof SIMPLE_FORMATS)[number];
 export const BATCH_FORMATS = ['json', 'csv'] as const;
 export type BatchFormat = (typeof BATCH_FORMATS)[number];
 
-export const CHECK_FAIL_ON = ['warn', 'fail'] as const;
+export const CHECK_FAIL_ON = ['warn', 'fail', 'never'] as const;
 export type CheckFailOn = (typeof CHECK_FAIL_ON)[number];
 
-export const DIFF_FAIL_ON = ['regression', 'any-change'] as const;
+export const DIFF_FAIL_ON = ['regression', 'any-change', 'never'] as const;
 export type DiffFailOn = (typeof DIFF_FAIL_ON)[number];
 
 export interface CheckCommand {
   kind: 'check';
   target: string;
   profile: ProfileArg;
+  profileExplicit: boolean;
   format: CheckFormat;
   failOn?: CheckFailOn;
+  config?: string;
   out?: string;
   contact?: string;
   allowLocal: boolean;
   explain: boolean;
   noColor: boolean;
+  quiet: boolean;
 }
 
 export interface DiffCommand {
@@ -43,27 +46,34 @@ export interface DiffCommand {
   after: string;
   format: DiffFormat;
   failOn?: DiffFailOn;
+  config?: string;
   label?: string;
+  allowTargetMapping: boolean;
   out?: string;
   noColor: boolean;
+  quiet: boolean;
 }
 
 export interface RobotsCommand {
   kind: 'robots';
   source: string;
+  sources: string[];
   paths: string[];
   format: SimpleFormat;
   allowLocal: boolean;
   out?: string;
   noColor: boolean;
+  quiet: boolean;
 }
 
 export interface AdsCommand {
   kind: 'ads';
   file: string;
+  files: string[];
   format: SimpleFormat;
   out?: string;
   noColor: boolean;
+  quiet: boolean;
 }
 
 export interface PlaybookCommand {
@@ -72,6 +82,7 @@ export interface PlaybookCommand {
   format: SimpleFormat;
   out?: string;
   noColor: boolean;
+  quiet: boolean;
 }
 
 export interface BatchCommand {
@@ -79,6 +90,7 @@ export interface BatchCommand {
   reportsDir: string;
   format: BatchFormat;
   out?: string;
+  quiet: boolean;
 }
 
 export interface RenderCommand {
@@ -88,6 +100,7 @@ export interface RenderCommand {
   explain: boolean;
   out?: string;
   noColor: boolean;
+  quiet: boolean;
 }
 
 export interface HelpCommand {
@@ -130,6 +143,7 @@ function isOneOf<T extends string>(value: string, allowed: readonly T[]): value 
 interface FlagSpec {
   values: readonly string[];
   booleans: readonly string[];
+  shortBooleans?: Readonly<Record<string, string>>;
 }
 
 interface ParsedRaw {
@@ -172,6 +186,11 @@ function parseRaw(tokens: string[], spec: FlagSpec, commandName: string): ParseR
       continue;
     }
     if (!token.startsWith('--')) {
+      const shortName = spec.shortBooleans?.[token.slice(1)];
+      if (shortName !== undefined && spec.booleans.includes(shortName)) {
+        booleans.add(shortName);
+        continue;
+      }
       return { ok: false, error: `Unknown option for '${commandName}': ${token}` };
     }
 
@@ -243,8 +262,9 @@ function normalizePathList(raw: string): string[] {
 
 function parseCheck(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['profile', 'format', 'fail-on', 'out', 'contact'],
-    booleans: ['allow-local', 'explain', 'no-color'],
+    values: ['profile', 'format', 'fail-on', 'config', 'out', 'contact'],
+    booleans: ['allow-local', 'explain', 'no-color', 'quiet'],
+    shortBooleans: { q: 'quiet' },
   };
   const raw = parseRaw(tokens, spec, 'check');
   if ('ok' in raw) {
@@ -263,6 +283,7 @@ function parseCheck(tokens: string[]): ParseResult {
   if (target === undefined || target.trim() === '') {
     return { ok: false, error: "Missing required argument: 'crawlvet check <url-or-domain>'" };
   }
+  const profileExplicit = raw.values.has('profile');
   const profile = requireOneOf('profile', raw.values.get('profile'), CHECK_PROFILES, 'auto');
   if (!profile.ok) {
     return profile;
@@ -280,27 +301,32 @@ function parseCheck(tokens: string[]): ParseResult {
     }
     failOn = parsed.value;
   }
+  const config = raw.values.get('config');
   return {
     ok: true,
     command: {
       kind: 'check',
       target,
       profile: profile.value,
+      profileExplicit,
       format: format.value,
       ...(failOn !== undefined ? { failOn } : {}),
+      ...(config !== undefined ? { config } : {}),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       ...(raw.values.has('contact') ? { contact: raw.values.get('contact') } : {}),
       allowLocal: raw.booleans.has('allow-local'),
       explain: raw.booleans.has('explain'),
       noColor: raw.booleans.has('no-color'),
+      quiet: raw.booleans.has('quiet'),
     },
   };
 }
 
 function parseDiff(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['format', 'fail-on', 'label', 'out'],
-    booleans: ['no-color'],
+    values: ['format', 'fail-on', 'config', 'label', 'out'],
+    booleans: ['no-color', 'quiet', 'allow-target-mapping'],
+    shortBooleans: { q: 'quiet' },
   };
   const raw = parseRaw(tokens, spec, 'diff');
   if ('ok' in raw) {
@@ -339,6 +365,7 @@ function parseDiff(tokens: string[]): ParseResult {
     }
     failOn = parsed.value;
   }
+  const config = raw.values.get('config');
   return {
     ok: true,
     command: {
@@ -347,9 +374,12 @@ function parseDiff(tokens: string[]): ParseResult {
       after,
       format: format.value,
       ...(failOn !== undefined ? { failOn } : {}),
+      ...(config !== undefined ? { config } : {}),
       ...(raw.values.has('label') ? { label: raw.values.get('label') } : {}),
+      allowTargetMapping: raw.booleans.has('allow-target-mapping'),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
+      quiet: raw.booleans.has('quiet'),
     },
   };
 }
@@ -357,7 +387,8 @@ function parseDiff(tokens: string[]): ParseResult {
 function parseRobots(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
     values: ['paths', 'format', 'out'],
-    booleans: ['allow-local', 'no-color'],
+    booleans: ['allow-local', 'no-color', 'quiet'],
+    shortBooleans: { q: 'quiet' },
   };
   const raw = parseRaw(tokens, spec, 'robots');
   if ('ok' in raw) {
@@ -367,14 +398,26 @@ function parseRobots(tokens: string[]): ParseResult {
     return { ok: true, command: { kind: 'help', command: 'robots' } };
   }
   if (raw.positionals.length === 0) {
-    return { ok: false, error: "Missing required argument: 'crawlvet robots <file-or-url>'" };
+    return {
+      ok: false,
+      error: "Missing required argument: 'crawlvet robots <file-or-url|-> [...]'",
+    };
   }
-  if (raw.positionals.length > 1) {
-    return { ok: false, error: `Unexpected argument for 'robots': ${raw.positionals[1] ?? ''}` };
+  if (raw.positionals.some((item) => item.trim() === '')) {
+    return { ok: false, error: "Argument for 'robots' cannot be empty" };
+  }
+  if (raw.positionals.includes('-') && raw.positionals.length > 1) {
+    return {
+      ok: false,
+      error: "Cannot combine stdin ('-') with other file or URL arguments for 'robots'",
+    };
   }
   const source = raw.positionals[0];
   if (source === undefined) {
-    return { ok: false, error: "Missing required argument: 'crawlvet robots <file-or-url>'" };
+    return {
+      ok: false,
+      error: "Missing required argument: 'crawlvet robots <file-or-url|-> [...]'",
+    };
   }
   const format = requireOneOf('format', raw.values.get('format'), SIMPLE_FORMATS, 'pretty');
   if (!format.ok) {
@@ -390,17 +433,23 @@ function parseRobots(tokens: string[]): ParseResult {
     command: {
       kind: 'robots',
       source,
+      sources: raw.positionals,
       paths,
       format: format.value,
       allowLocal: raw.booleans.has('allow-local'),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
+      quiet: raw.booleans.has('quiet'),
     },
   };
 }
 
 function parseAds(tokens: string[]): ParseResult {
-  const spec: FlagSpec = { values: ['format', 'out'], booleans: ['no-color'] };
+  const spec: FlagSpec = {
+    values: ['format', 'out'],
+    booleans: ['no-color', 'quiet'],
+    shortBooleans: { q: 'quiet' },
+  };
   const raw = parseRaw(tokens, spec, 'ads');
   if ('ok' in raw) {
     return raw;
@@ -409,14 +458,20 @@ function parseAds(tokens: string[]): ParseResult {
     return { ok: true, command: { kind: 'help', command: 'ads' } };
   }
   if (raw.positionals.length === 0) {
-    return { ok: false, error: "Missing required argument: 'crawlvet ads <file>'" };
+    return { ok: false, error: "Missing required argument: 'crawlvet ads <file|-> [...]'" };
   }
-  if (raw.positionals.length > 1) {
-    return { ok: false, error: `Unexpected argument for 'ads': ${raw.positionals[1] ?? ''}` };
+  if (raw.positionals.some((item) => item.trim() === '')) {
+    return { ok: false, error: "Argument for 'ads' cannot be empty" };
+  }
+  if (raw.positionals.includes('-') && raw.positionals.length > 1) {
+    return {
+      ok: false,
+      error: "Cannot combine stdin ('-') with other file arguments for 'ads'",
+    };
   }
   const file = raw.positionals[0];
   if (file === undefined) {
-    return { ok: false, error: "Missing required argument: 'crawlvet ads <file>'" };
+    return { ok: false, error: "Missing required argument: 'crawlvet ads <file|-> [...]'" };
   }
   const format = requireOneOf('format', raw.values.get('format'), SIMPLE_FORMATS, 'pretty');
   if (!format.ok) {
@@ -427,15 +482,21 @@ function parseAds(tokens: string[]): ParseResult {
     command: {
       kind: 'ads',
       file,
+      files: raw.positionals,
       format: format.value,
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
+      quiet: raw.booleans.has('quiet'),
     },
   };
 }
 
 function parsePlaybook(tokens: string[]): ParseResult {
-  const spec: FlagSpec = { values: ['format', 'out'], booleans: ['no-color'] };
+  const spec: FlagSpec = {
+    values: ['format', 'out'],
+    booleans: ['no-color', 'quiet'],
+    shortBooleans: { q: 'quiet' },
+  };
   const raw = parseRaw(tokens, spec, 'playbook');
   if ('ok' in raw) {
     return raw;
@@ -458,12 +519,17 @@ function parsePlaybook(tokens: string[]): ParseResult {
       format: format.value,
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
+      quiet: raw.booleans.has('quiet'),
     },
   };
 }
 
 function parseBatch(tokens: string[]): ParseResult {
-  const spec: FlagSpec = { values: ['reports', 'format', 'out'], booleans: [] };
+  const spec: FlagSpec = {
+    values: ['reports', 'format', 'out'],
+    booleans: ['quiet'],
+    shortBooleans: { q: 'quiet' },
+  };
   const raw = parseRaw(tokens, spec, 'batch');
   if ('ok' in raw) {
     return raw;
@@ -489,6 +555,7 @@ function parseBatch(tokens: string[]): ParseResult {
       reportsDir,
       format: format.value,
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
+      quiet: raw.booleans.has('quiet'),
     },
   };
 }
@@ -496,7 +563,8 @@ function parseBatch(tokens: string[]): ParseResult {
 function parseRender(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
     values: ['format', 'out'],
-    booleans: ['no-color', 'explain'],
+    booleans: ['no-color', 'explain', 'quiet'],
+    shortBooleans: { q: 'quiet' },
   };
   const raw = parseRaw(tokens, spec, 'render');
   if ('ok' in raw) {
@@ -528,6 +596,7 @@ function parseRender(tokens: string[]): ParseResult {
       explain: raw.booleans.has('explain'),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
+      quiet: raw.booleans.has('quiet'),
     },
   };
 }

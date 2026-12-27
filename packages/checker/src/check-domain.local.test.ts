@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { checkTarget } from './check-domain.ts';
+import { createFetcher } from './fetcher.ts';
 import type { CheckReport } from './report.ts';
 
 const LONG_TEXT =
@@ -63,6 +64,11 @@ beforeAll(async () => {
     }
     if (path === '/redirect-meta') {
       res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' });
+      res.end();
+      return;
+    }
+    if (path === '/redirect-public') {
+      res.writeHead(302, { location: 'https://example.com/leaked' });
       res.end();
       return;
     }
@@ -163,5 +169,43 @@ describe('allowLocal: true — loopback local preview end-to-end', () => {
     // robots.txt, the rejected primary request, ads.txt, sitemap.xml and llms.txt only.
     expect(report.requestsUsed).toBe(5);
     expect(report.llmsTxt.status).toBe('valid_markdown');
+  });
+
+  it('blocks a loopback redirect out to a public cross-origin host when allowLocal is true', async () => {
+    const target = `http://127.0.0.1:${port}/redirect-public`;
+    const report = await checkTarget(target, {
+      allowLocal: true,
+      maxPages: 0,
+      now: NOW,
+      fetcherDeps: { sleep: async () => {} },
+    });
+    expect(byId(report, 1).status).toBe('UNKNOWN');
+    expect(byId(report, 1).unknownReason).toBe('ssrf');
+    expect(byId(report, 1).evidence.join(' ')).toMatch(/local scope/i);
+    expect(report.coverage).toBe('unreachable');
+  });
+
+  it('blocks a public-to-loopback redirect even when createFetcher has allowLocal true', async () => {
+    const calls: string[] = [];
+    const fetcher = createFetcher({
+      allowLocal: true,
+      sleep: async () => {},
+      resolver: async () => [{ address: '93.184.216.34', family: 4 }],
+      transport: async (url) => {
+        calls.push(url.toString());
+        return {
+          status: 302,
+          headers: { location: `http://127.0.0.1:${port}/blog/post` },
+          body: Buffer.alloc(0),
+          truncated: false,
+        };
+      },
+    });
+    const res = await fetcher.fetch('https://example.com/', { kind: 'html' });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.code).toBe('ssrf');
+    }
+    expect(calls).toEqual(['https://example.com/']);
   });
 });

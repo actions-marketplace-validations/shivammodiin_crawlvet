@@ -4,33 +4,67 @@
   "type": "module",
   "description": "Polite, SSRF-safe technical SEO, robots.txt AI-bot, llms.txt, ads.txt, and before/after regression checker for CI, WordPress, publishers, and AI agents.",
   "license": "MIT",
+  "homepage": "https://shivammodiin.github.io/crawlvet/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivammodiin/crawlvet.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/shivammodiin/crawlvet/issues"
+  },
+  "keywords": [
+    "crawlvet",
+    "technical-seo",
+    "seo-audit",
+    "robots-txt",
+    "llms-txt",
+    "ads-txt",
+    "ai-crawlers",
+    "mcp-server",
+    "model-context-protocol",
+    "github-action",
+    "sarif",
+    "ssrf-protection",
+    "cli",
+    "nodejs",
+    "typescript",
+    "ci-cd",
+    "regression-testing",
+    "site-audit"
+  ],
+  "engines": {
+    "node": ">=22.14.0"
+  },
   "bin": {
     "crawlvet": "./dist/bin.js"
   },
   "files": [
     "dist",
+    "schemas",
     "README.md",
     "LICENSE"
   ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./dist/sdk.js",
+    "./package.json": "./package.json"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@crawlvet/core": "workspace:*",
-    "@crawlvet/checker": "workspace:*",
-    "@crawlvet/playbooks": "workspace:*",
-    "@crawlvet/diff": "workspace:*",
-    "undici": "catalog:",
-    "htmlparser2": "catalog:",
-    "fast-xml-parser": "catalog:",
-    "ipaddr.js": "catalog:",
-    "robots-parser": "catalog:"
+    "fast-xml-parser": "5.12.1",
+    "htmlparser2": "12.0.0",
+    "ipaddr.js": "^2.5.0",
+    "robots-parser": "^3.1.2",
+    "undici": "8.12.2"
   },
   "devDependencies": {
+    "@crawlvet/checker": "workspace:*",
+    "@crawlvet/core": "workspace:*",
+    "@crawlvet/diff": "workspace:*",
+    "@crawlvet/playbooks": "workspace:*",
     "@types/node": "catalog:",
     "esbuild": "^0.25.12",
     "typescript": "catalog:"

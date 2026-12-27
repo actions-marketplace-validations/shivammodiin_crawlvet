@@ -1,0 +1,80 @@
+# Builds an Astro static site, serves it locally on loopback (127.0.0.1:4321),
+# runs CrawlVet against the preview, stops the server, and always uploads the
+# JSON and portable HTML reports (including when --fail-on exits 3).
+#
+# Set `profile` to 'docs', 'publisher' or 'saas' to override auto-detection.
+name: CrawlVet Astro Static Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crawlvet:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+
+      - name: Install dependencies and build Astro site
+        run: |
+          npm ci
+          npm run build
+
+      - name: Start local Astro preview server
+        run: |
+          npx --no-install astro preview --host 127.0.0.1 --port 4321 > "$RUNNER_TEMP/astro-preview.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/astro-preview.pid"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4321/ > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Astro preview server did not become ready in time." >&2
+          cat "$RUNNER_TEMP/astro-preview.log" >&2
+          exit 1
+
+      - name: Run CrawlVet check
+        uses: shivammodiin/crawlvet@v1
+        with:
+          mode: check
+          target: http://127.0.0.1:4321
+          profile: auto
+          fail-on: fail
+          allow-local: 'true'
+          json-file: reports/crawlvet-report.json
+          html-file: reports/crawlvet-report.html
+          annotations: 'true'
+          summary: 'true'
+
+      - name: Stop local preview server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/astro-preview.pid" ]; then
+            PID=$(cat "$RUNNER_TEMP/astro-preview.pid")
+            kill "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+          fi
+
+      - name: Upload CrawlVet reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawlvet-astro-preview-${{ github.run_number }}
+          path: |
+            reports/crawlvet-report.json
+            reports/crawlvet-report.html
+          retention-days: 14
+          if-no-files-found: ignore

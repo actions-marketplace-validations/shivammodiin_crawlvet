@@ -106,6 +106,9 @@ interface ReportOptions {
   readonly pages?: readonly DiffablePage[];
   readonly bots?: readonly DiffableBot[];
   readonly domain?: string;
+  readonly target?: string;
+  readonly localMode?: boolean;
+  readonly observationMode?: 'local' | 'public';
   readonly schemaVersion?: string;
   readonly checkSetVersion?: string;
   readonly checkedAt?: string;
@@ -118,11 +121,13 @@ function makeReport(options: ReportOptions = {}): CheckReportLike {
     checkerVersion: '1.0.0',
     rulesVersion: '3',
     checkedAt: options.checkedAt ?? '2026-12-01T00:00:00.000Z',
-    target: 'https://example.com/',
+    target: options.target ?? 'https://example.com/',
     domain: options.domain ?? 'example.com',
     targetPath: '/',
     profile: 'publisher',
     effectiveProfile: 'publisher',
+    ...(options.localMode === undefined ? {} : { localMode: options.localMode }),
+    ...(options.observationMode === undefined ? {} : { observationMode: options.observationMode }),
     userAgent: 'CrawlVetBot/1.0',
     requestsUsed: 8,
     maxRequests: 10,
@@ -179,11 +184,46 @@ describe('classifyTransition', () => {
     expect(verdict.reason).toContain('not a recovery');
   });
 
-  it('treats FAIL to UNKNOWN as lost coverage, not a resolution', () => {
+  it('treats FAIL to UNKNOWN as lost coverage with priorFailureUnresolved', () => {
     const verdict = classifyTransition('FAIL', 'UNKNOWN');
     expect(verdict.classification).toBe('COVERAGE_LOST');
     expect(verdict.classification).not.toBe('IMPROVEMENT');
+    expect(verdict.priorFailureUnresolved).toBe(true);
     expect(verdict.reason).toContain('not a recovery');
+    expect(verdict.reason).toContain('prior failure remains unresolved');
+  });
+
+  it('never claims a verified fix on UNKNOWN to PASS and marks newly observed issues honestly', () => {
+    const toPass = classifyTransition('UNKNOWN', 'PASS');
+    expect(toPass.classification).toBe('COVERAGE_GAINED');
+    expect(toPass.reason).toContain('evidence restored (prior state unverified)');
+    expect(toPass.reason.toLowerCase()).not.toContain('fixed');
+    expect(toPass.reason.toLowerCase()).not.toContain('resolved');
+    expect(toPass.priorFailureUnresolved).toBeUndefined();
+
+    for (const target of ['WARN', 'FAIL'] as const) {
+      const verdict = classifyTransition('UNKNOWN', target);
+      expect(verdict.classification).toBe('COVERAGE_GAINED');
+      expect(verdict.reason).toContain('newly observed issue (prior state unverified)');
+    }
+  });
+
+  it('marks every NOT_APPLICABLE transition with applicability changed', () => {
+    const pairs: readonly (readonly [CheckStatus, CheckStatus, DiffClass])[] = [
+      ['PASS', 'NOT_APPLICABLE', 'COVERAGE_LOST'],
+      ['WARN', 'NOT_APPLICABLE', 'COVERAGE_LOST'],
+      ['FAIL', 'NOT_APPLICABLE', 'COVERAGE_LOST'],
+      ['UNKNOWN', 'NOT_APPLICABLE', 'NOT_COMPARABLE'],
+      ['NOT_APPLICABLE', 'PASS', 'COVERAGE_GAINED'],
+      ['NOT_APPLICABLE', 'WARN', 'COVERAGE_GAINED'],
+      ['NOT_APPLICABLE', 'FAIL', 'COVERAGE_GAINED'],
+      ['NOT_APPLICABLE', 'UNKNOWN', 'NOT_COMPARABLE'],
+    ];
+    for (const [from, to, expected] of pairs) {
+      const verdict = classifyTransition(from, to);
+      expect(verdict.classification).toBe(expected);
+      expect(verdict.reason).toContain('applicability changed');
+    }
   });
 
   it('treats WARN to NOT_APPLICABLE as lost coverage', () => {
@@ -193,6 +233,36 @@ describe('classifyTransition', () => {
   it('treats UNKNOWN and NOT_APPLICABLE swaps as not comparable', () => {
     expect(classifyTransition('UNKNOWN', 'NOT_APPLICABLE').classification).toBe('NOT_COMPARABLE');
     expect(classifyTransition('NOT_APPLICABLE', 'UNKNOWN').classification).toBe('NOT_COMPARABLE');
+  });
+
+  it('enforces exact classification and reason contracts across all 25 ordered pairs', () => {
+    const seen = new Set<string>();
+    for (const from of ALL_STATUSES) {
+      for (const to of ALL_STATUSES) {
+        seen.add(`${from}->${to}`);
+        const verdict = classifyTransition(from, to);
+        expect(verdict.classification).toBe(EXPECTED_TRANSITIONS[from][to]);
+        if (from === 'FAIL' && to === 'UNKNOWN') {
+          expect(verdict.priorFailureUnresolved).toBe(true);
+          expect(verdict.reason).toContain('prior failure remains unresolved');
+        } else {
+          expect(verdict.priorFailureUnresolved).toBeUndefined();
+        }
+        if (from === 'UNKNOWN' && to === 'PASS') {
+          expect(verdict.reason).toContain('evidence restored (prior state unverified)');
+        }
+        if (from === 'UNKNOWN' && (to === 'WARN' || to === 'FAIL')) {
+          expect(verdict.reason).toContain('newly observed issue (prior state unverified)');
+        }
+        if (from !== to && (from === 'NOT_APPLICABLE' || to === 'NOT_APPLICABLE')) {
+          expect(verdict.reason).toContain('applicability changed');
+        }
+        if (from === to) {
+          expect(verdict.classification).toBe('UNCHANGED');
+        }
+      }
+    }
+    expect(seen.size).toBe(25);
   });
 });
 
@@ -270,6 +340,93 @@ describe('compareReports identity guards', () => {
       makeReport({ domain: 'other.example', schemaVersion: '4' }),
     );
     expect(diff.reason).toBe('SCHEMA_MISMATCH');
+  });
+
+  it('returns OBSERVATION_MODE_MISMATCH for local vs public flags or loopback targets', () => {
+    const flagMismatch = compareReports(
+      makeReport({ localMode: true }),
+      makeReport({ localMode: false }),
+    );
+    expect(flagMismatch.comparable).toBe(false);
+    expect(flagMismatch.reason).toBe('OBSERVATION_MODE_MISMATCH');
+
+    const modeStringMismatch = compareReports(
+      makeReport({ observationMode: 'local' }),
+      makeReport({ observationMode: 'public' }),
+    );
+    expect(modeStringMismatch.comparable).toBe(false);
+    expect(modeStringMismatch.reason).toBe('OBSERVATION_MODE_MISMATCH');
+
+    const targetMismatch = compareReports(
+      makeReport({ domain: 'localhost', target: 'http://localhost:3000/' }),
+      makeReport({ domain: 'example.com', target: 'https://example.com/' }),
+      { allowTargetMapping: true },
+    );
+    expect(targetMismatch.comparable).toBe(false);
+    expect(targetMismatch.reason).toBe('OBSERVATION_MODE_MISMATCH');
+
+    const ipv4Loopback = compareReports(
+      makeReport({ domain: '127.0.0.1', target: 'http://127.0.0.1:8080/' }),
+      makeReport({ domain: 'example.com', target: 'https://example.com/' }),
+    );
+    expect(ipv4Loopback.comparable).toBe(false);
+    expect(ipv4Loopback.reason).toBe('OBSERVATION_MODE_MISMATCH');
+
+    const ipv6Loopback = compareReports(
+      makeReport({ domain: '[::1]', target: 'http://[::1]:8080/' }),
+      makeReport({ domain: 'example.com', target: 'https://example.com/' }),
+    );
+    expect(ipv6Loopback.comparable).toBe(false);
+    expect(ipv6Loopback.reason).toBe('OBSERVATION_MODE_MISMATCH');
+  });
+
+  it('allows domain mapping when allowTargetMapping is true and checks canonicals per report domain', () => {
+    const before = makeReport({
+      domain: 'staging.example.com',
+      target: 'https://staging.example.com/',
+      statuses: statusMap({ 1: 'FAIL' }),
+      pages: [
+        makePage({
+          requested: 'https://staging.example.com/sample',
+          canonical: {
+            href: 'https://staging.example.com/sample',
+            sameHost: true,
+            selfReferencing: true,
+          },
+        }),
+      ],
+    });
+    const after = makeReport({
+      domain: 'example.com',
+      target: 'https://example.com/',
+      statuses: statusMap({ 1: 'UNKNOWN' }),
+      pages: [
+        makePage({
+          requested: 'https://example.com/sample',
+          canonical: {
+            href: 'https://example.com/sample',
+            sameHost: true,
+            selfReferencing: true,
+          },
+        }),
+      ],
+    });
+    const diff = compareReports(before, after, { allowTargetMapping: true, label: 'cutover' });
+    expect(diff.comparable).toBe(true);
+    expect(diff.reason).toBe('COMPARABLE');
+    expect(diff.domain).toBe('staging.example.com -> example.com');
+    expect(diff.label).toBe('cutover');
+    expect(diff.pageChanges).toEqual([]);
+    const check1 = diff.changes.find((entry) => entry.checkId === 1);
+    expect(check1?.classification).toBe('COVERAGE_LOST');
+    expect(check1?.priorFailureUnresolved).toBe(true);
+    expect(check1?.reason).toContain('prior failure remains unresolved');
+  });
+
+  it('rejects malformed localMode or observationMode values', () => {
+    const valid = makeReport();
+    expect(isValidCheckReport({ ...valid, localMode: 'yes' })).toBe(false);
+    expect(isValidCheckReport({ ...valid, observationMode: '   ' })).toBe(false);
   });
 });
 

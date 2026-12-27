@@ -1,65 +1,54 @@
 # Contributing to CrawlVet
 
-Thanks for helping improve CrawlVet. The project favors small, evidence-backed changes that keep the checker polite, read-only, deterministic and safe to run from CI or an AI agent.
+Thanks for contributing. Changes should stay small, deterministic, evidence-backed, and aligned with [README.md#deliberate-non-goals](README.md#deliberate-non-goals).
 
-Read [AGENTS.md](AGENTS.md) for the repository layout and non-negotiable invariants before opening a pull request.
+Read [AGENTS.md](AGENTS.md) for the workspace layout and non-negotiable invariants before opening a pull request.
 
 ## Requirements
 
-- Node.js 22 or newer
-- Corepack (the workspace pins pnpm 12.6.0 in `package.json`)
+- Node.js `>=22.14.0` (npm `>=11.5.1` for OIDC Trusted Publishing in release automation)
+- Corepack (workspace pins `pnpm@12.6.0` in `package.json`)
 
 ## Local setup and verification
 
 ```bash
 corepack enable
 corepack pnpm install
-corepack pnpm lint        # Biome check (format + lint + import order)
-corepack pnpm typecheck   # TypeScript across every workspace package
-corepack pnpm test        # Vitest suite (includes the core purity gate)
-corepack pnpm build       # Build CLI and MCP bundles
-corepack pnpm site:build  # Regenerate site/dist with node site/build.mjs
+corepack pnpm lint        # Biome check (format, lint, import order)
+corepack pnpm typecheck   # TypeScript across all workspace packages
+corepack pnpm test        # Vitest suite (43 test files / 587 tests at Gate 2)
+corepack pnpm build       # Build CLI (bin.js, sdk.js) and MCP (bin.js) bundles
+corepack pnpm site:build  # Rebuild site/dist with node site/build.mjs
 ```
 
-All six commands must pass before a pull request is ready for review. Paste the observed output or a short summary of it in the PR description.
+All five checks (`lint`, `typecheck`, `test`, `build`, `site:build`) must pass before a pull request is ready for review. Paste the observed command results into the PR description.
 
-- `corepack pnpm format` runs `biome check --write .` when you want automatic formatting.
-- The static site build must remain zero-dependency and offline: plain `node site/build.mjs` with no extra installs and no network access.
-- Never hand-edit `site/dist/`. Edit `site/build.mjs`, `site/assets/`, `site/public/`, `site/data/` or the repo-root discovery files instead; the build mirrors `llms.txt`, `llms-full.txt` and `SKILL.md` into `site/dist/`.
+- Run `corepack pnpm format` to apply Biome formatting automatically.
+- Keep `site/build.mjs` zero-dependency and offline (no extra installs, no network calls).
+- Do not hand-edit `site/dist/`; edit `site/build.mjs`, `site/assets/`, `site/public/`, `site/data/`, or the root discovery files instead.
 
 ## Non-negotiable invariants
 
-1. **`@crawlvet/core` is pure.** No `node:*` imports, filesystem, network, DNS, subprocess, environment reads, clock reads, randomness or network request calls under `packages/core/src/` (excluding `*.test.ts`). `packages/core/src/purity.test.ts` enforces this.
-2. **SSRF protection stays strict and connect-time pinned.** Validate the URL, resolve the host, screen every resolved address (private, loopback, link-local, metadata, reserved, multicast and non-public ranges blocked), and pin the connection to a validated address. Redirects are re-validated at every hop.
-3. **`allowLocal` is permanently forbidden in `packages/mcp`.** The MCP layer rejects `allowLocal` / `allow_local` with JSON-RPC `-32602`; `check_url` always calls `checkTarget(url, { profile, allowLocal: false })`. Never add a local-target escape hatch to MCP.
-4. **`UNKNOWN` never becomes fake `PASS`.** Challenges, WAF blocks, paywalls, robots blocks, budget/deadline skips, DNS/TLS/timeout errors and JavaScript-only signals stay `UNKNOWN` with an `unknownReason`. `NOT_APPLICABLE` is not a pass; `COVERAGE_LOST` is never a recovery; `COVERAGE_GAINED` is never an improvement.
-5. **Polite and read-only by default.** Live checks make at most 10 physical GET requests per run, send the honest `CrawlVet-check/1.0` user agent, execute no JavaScript, use no cookies, and never impersonate a crawler or attempt to bypass a WAF.
-6. **Zero telemetry.** No analytics, phone-home calls, external CDNs, fonts, scripts or trackers in the CLI, MCP server or static site. Browser tools must run 100% locally with zero network request calls and zero external requests.
-7. **No legacy leaks or hype copy.** Do not add private brand names, personal names, personal emails, machine paths, internal directories or private vendor/stack names to source, docs, schemas, examples or generated site output. Keep copy evidence-backed: no ranking, traffic or revenue promises and no outcome claims. The 200-site study is aggregate-only and names zero third-party domains.
-8. **Exit codes are a contract.** `0` clean or below threshold (`UNKNOWN` and `NOT_APPLICABLE` never fail), `1` runtime error, `2` invalid CLI usage, `3` `--fail-on` threshold triggered. Never swallow a usage error into exit `1`.
-9. **Schemas stay strict.** `schemas/report.v3.schema.json` and `schemas/diff.v1.schema.json` use `additionalProperties: false`; evidence stays sanitized (no page bodies, query values, arbitrary script URLs or full publisher IDs — last 4 characters only). Add checks by appending to the registry and issuing a new check-set version; never reuse or renumber IDs.
-10. **Biome is the formatter and linter.** The configuration enforces 2-space indentation, 100-column width, LF endings, single quotes, semicolons, trailing commas, arrow parentheses, organized imports, `noExplicitAny: error`, `noNonNullAssertion: error` and `useImportType: error`.
-11. **Static site parity with live code.** The site generator imports the real playbooks from `packages/playbooks/src/index.ts` and renders charts from the exact CSV files in `site/data/`. Never hand-type chart numbers into templates; keep `/playbooks/` and study figures in sync with code and data.
-12. **Base URL handling.** `SITE_BASE_URL` (default `https://crawlvet.dev`) drives canonical URLs, Open Graph URLs, sitemap entries, `robots.txt` and internal link prefixes. Support a path prefix cleanly and never leave raw placeholder tokens in built HTML.
+1. **`@crawlvet/core` stays pure.** No `node:*` imports, filesystem, network, DNS, subprocess, environment reads, clock reads, or randomness in `packages/core/src/` (excluding `*.test.ts`). `packages/core/src/purity.test.ts` enforces this.
+2. **SSRF protection stays strict and connect-time pinned.** Validate URLs, screen every resolved IP (blocking private, loopback, link-local, metadata, reserved, multicast, and non-public ranges), and pin the connection to a validated address. Re-validate redirects at every hop.
+3. **`allowLocal` stays permanently forbidden in `packages/mcp`.** Reject `allowLocal` / `allow_local` with JSON-RPC `-32602` and always call `checkTarget(url, { profile, allowLocal: false })`.
+4. **`UNKNOWN` never becomes `PASS`.** WAF challenges, paywalls, `robots.txt` blocks, budget skips, transport errors, and JavaScript-only signals stay `UNKNOWN` with an `unknownReason`. `COVERAGE_LOST` is never a recovery.
+5. **Polite and read-only.** At most `10` physical GET requests per run (`MAX_REQUESTS_PER_RUN = 10`), honest `CrawlVet-check/1.0` user agent, no cookies, no JavaScript, and no WAF-bypass behavior.
+6. **Zero telemetry and zero external runtime assets.** No analytics, phone-home requests, remote fonts, scripts, or CDNs in the CLI, MCP server, portable HTML reports, or static site.
+7. **Exit codes are a contract.** `0` clean / below threshold, `1` runtime error, `2` invalid CLI usage or config, `3` policy threshold triggered.
+8. **Strict schemas.** `schemas/report.v3.schema.json`, `schemas/diff.v1.schema.json`, and `schemas/config.v1.schema.json` use `additionalProperties: false`. Append new checks under a new check-set version; never reuse or renumber IDs `1..20`.
+9. **No legacy leaks or invented claims.** Do not add personal paths, personal emails, legacy names, third-party domains inside the aggregate study, or fabricated SEO scores/traffic/revenue claims.
+10. **Biome style.** 2-space indent, 100-column width, LF, single quotes, semicolons, trailing commas, organized imports, `noExplicitAny: error`, `noNonNullAssertion: error`, `useImportType: error`.
 
 ## Pull request rules
 
-- Keep each PR focused on one behavior change or documentation area; avoid unrelated formatting churn.
-- Add or update Vitest tests for every behavior change. Reproduce a bug with a failing test before fixing it when practical.
-- Update the relevant docs (`README.md`, `docs/`, `llms.txt`, `llms-full.txt`, `SKILL.md`) when CLI flags, checks, schemas, profiles, MCP tools or Action inputs/outputs change.
-- Do not commit generated `dist/`, `site/dist/`, `node_modules/`, coverage output, logs or environment files. See `.gitignore`.
-- Never weaken the SSRF guard, the loopback-only opt-in boundary, the MCP `allowLocal` prohibition, the `UNKNOWN` honesty rules, or the zero-telemetry promise in order to make a test pass.
-- Describe verification honestly: list the exact commands you ran and their observed results. If something could not be verified, say so explicitly.
-- New checks, new MCP tools or new Action inputs must include schema updates, docs, tests and consistent naming.
+- Do **not** add Playwright, Puppeteer, Chromium, headless rendering, cookies, or WAF-bypass headers.
+- Do **not** add telemetry, analytics, databases, accounts, or hosted API calls.
+- Do **not** weaken SSRF guards, loopback-only opt-in, MCP's `allowLocal` prohibition, or config security rejections.
+- Add or update Vitest tests for every behavior change (use loopback fixtures or mocks only — never hit live third-party websites in tests).
+- Keep docs (`README.md`, `docs/`, `llms.txt`, `llms-full.txt`, `SKILL.md`) synced when CLI flags, checks, schemas, SDK exports, MCP tools, or Action inputs/outputs change.
+- Do not commit `dist/`, `site/dist/`, `node_modules/`, logs, or environment files.
 
-## Commit and review style
+## Community and security
 
-- Use short, imperative commit subjects (for example `checker: treat CloudFront 202 as a challenge`).
-- Explain the problem, the change and the observed verification in the PR description.
-- Reviewers focus on correctness, evidence quality, security invariants, deterministic output and documentation accuracy.
-
-## Community
-
-All participation is covered by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). For security issues, follow [SECURITY.md](SECURITY.md) and use GitHub private vulnerability reporting — do not open a public issue with exploit details.
-
-By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
+Participation is governed by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Report vulnerabilities privately following [SECURITY.md](SECURITY.md). By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).

@@ -247,6 +247,22 @@ importers:
 
   packages/cli:
     dependencies:
+      fast-xml-parser:
+        specifier: 5.12.1
+        version: 5.12.1
+      htmlparser2:
+        specifier: 12.0.0
+        version: 12.0.0
+      ipaddr.js:
+        specifier: ^2.5.0
+        version: 2.5.0
+      robots-parser:
+        specifier: ^3.1.2
+        version: 3.1.2
+      undici:
+        specifier: 8.12.2
+        version: 8.12.2
+    devDependencies:
       '@crawlvet/checker':
         specifier: workspace:*
         version: link:../checker
@@ -259,22 +275,6 @@ importers:
       '@crawlvet/playbooks':
         specifier: workspace:*
         version: link:../playbooks
-      fast-xml-parser:
-        specifier: 'catalog:'
-        version: 5.12.1
-      htmlparser2:
-        specifier: 'catalog:'
-        version: 12.0.0
-      ipaddr.js:
-        specifier: 'catalog:'
-        version: 2.5.0
-      robots-parser:
-        specifier: 'catalog:'
-        version: 3.1.2
-      undici:
-        specifier: 8.12.2
-        version: 8.12.2
-    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.4
@@ -312,6 +312,22 @@ importers:
 
   packages/mcp:
     dependencies:
+      fast-xml-parser:
+        specifier: 5.12.1
+        version: 5.12.1
+      htmlparser2:
+        specifier: 12.0.0
+        version: 12.0.0
+      ipaddr.js:
+        specifier: ^2.5.0
+        version: 2.5.0
+      robots-parser:
+        specifier: ^3.1.2
+        version: 3.1.2
+      undici:
+        specifier: 8.12.2
+        version: 8.12.2
+    devDependencies:
       '@crawlvet/checker':
         specifier: workspace:*
         version: link:../checker
@@ -324,22 +340,6 @@ importers:
       '@crawlvet/playbooks':
         specifier: workspace:*
         version: link:../playbooks
-      fast-xml-parser:
-        specifier: 'catalog:'
-        version: 5.12.1
-      htmlparser2:
-        specifier: 'catalog:'
-        version: 12.0.0
-      ipaddr.js:
-        specifier: 'catalog:'
-        version: 2.5.0
-      robots-parser:
-        specifier: 'catalog:'
-        version: 3.1.2
-      undici:
-        specifier: 8.12.2
-        version: 8.12.2
-    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.4

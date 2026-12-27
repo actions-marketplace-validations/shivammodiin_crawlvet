@@ -1,0 +1,68 @@
+# TypeScript SDK
+
+The `crawlvet` package exports a minimal typed SDK (`packages/cli/dist/sdk.js`, `269.0 KB`) sharing the exact checker, diff, policy, HTML report, and playbook engines used by the CLI.
+
+Requires Node.js `>=22.14.0`.
+
+## Install
+
+```bash
+npm install crawlvet@1.0.0
+```
+
+## Example
+
+```ts
+import {
+  checkUrl,
+  compareReports,
+  evaluatePolicy,
+  getPlaybook,
+  renderCheckHtmlReport,
+  renderDiffHtmlReport,
+  resolveEffectivePolicy,
+  validateConfig,
+} from 'crawlvet';
+
+const before = await checkUrl('https://example.com', { profile: 'auto' });
+// ...deploy...
+const after = await checkUrl('https://example.com', { profile: 'auto' });
+
+const diff = compareReports(before, after, { label: 'release-42' });
+const html = renderDiffHtmlReport(diff, { beforeReport: before, afterReport: after });
+
+const parsedConfig = validateConfig({
+  version: 1,
+  policy: { failOn: 'regression', coverageLoss: 'warn' },
+});
+if (!parsedConfig.ok) {
+  throw new Error(parsedConfig.issues.map((i) => i.message).join('; '));
+}
+
+const policy = resolveEffectivePolicy({}, parsedConfig.config, 'auto');
+const evaluation = evaluatePolicy(diff, policy);
+console.log(evaluation.exitCode, evaluation.shouldFail, html.length);
+
+const playbook = getPlaybook(18);
+console.log(playbook?.expectedSignal);
+```
+
+## Exported functions and constants
+
+| Export | Purpose |
+| --- | --- |
+| `checkUrl(target, options?)` | Runs a polite, SSRF-guarded check (max `10` GETs). Defaults strictly to `allowLocal: false`. |
+| `compareReports(before, after, options?)` | Pure coverage-aware comparator producing `ReportDiff` v1. |
+| `validateConfig(input)` | Validates a parsed `crawlvet.config.json` v1 object; returns `{ ok, exitCode, config, issues }`. |
+| `resolveEffectivePolicy(cliFlags, config?, defaultProfile)` | Merges CLI flags, config file, and profile defaults. |
+| `evaluatePolicy(reportOrDiff, policy)` | Evaluates `failOn`, `coverageLoss`, `expect.*`, and `ignore[]` without hiding raw evidence. |
+| `renderCheckHtmlReport(report, options?)` | Renders a zero-JS, zero-external-request portable HTML report. |
+| `renderDiffHtmlReport(diff, options?)` | Renders a zero-JS, zero-external-request portable HTML diff. |
+| `renderHtmlReport(...)` | Alias/dispatcher for portable HTML rendering. |
+| `getPlaybook(id)` | Returns the `FixPlaybook` for check ID `1..20`. |
+| `getAllPlaybooks()` | Returns all 20 fix playbooks. |
+| `CLI_VERSION` | Package version string (`'1.0.0'`). |
+
+Key exported types include `CheckUrlOptions`, `CheckProfile`, `CheckReport`, `CheckResult`, `CheckStatus`, `ReportDiff`, `DiffClass`, `CheckDiffEntry`, `PageDiffEntry`, `CrawlVetConfig`, `EffectivePolicy`, `PolicyEvaluation`, `ConfigValidationResult`, `FixPlaybook`, `FixStep`, `RobotsExpectation`, and `CanonicalRobotsToken`.
+
+Next: [MCP server](mcp.md) · [Configuration](configuration.md) · [All 20 checks](checks.md)

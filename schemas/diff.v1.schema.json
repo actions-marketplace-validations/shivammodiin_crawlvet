@@ -32,6 +32,7 @@
       "enum": [
         "COMPARABLE",
         "DOMAIN_MISMATCH",
+        "OBSERVATION_MODE_MISMATCH",
         "SCHEMA_MISMATCH",
         "CHECK_SET_MISMATCH",
         "INVALID_REPORT"
@@ -129,6 +130,9 @@
           "reason": {
             "type": "string",
             "minLength": 1
+          },
+          "priorFailureUnresolved": {
+            "type": "boolean"
           }
         }
       }
@@ -174,6 +178,9 @@
           "reason": {
             "type": "string",
             "minLength": 1
+          },
+          "priorFailureUnresolved": {
+            "type": "boolean"
           }
         }
       }

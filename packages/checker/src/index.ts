@@ -15,6 +15,7 @@ export {
   BOT_MATRIX,
   type BotGroup,
   type BotMatrixEntry,
+  type BotSemanticRole,
   SEARCH_AD_BOTS,
 } from './bots.ts';
 export {

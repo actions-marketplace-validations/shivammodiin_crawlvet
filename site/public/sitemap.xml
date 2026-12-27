@@ -5,6 +5,10 @@
     <lastmod>2026-12-27</lastmod>
   </url>
   <url>
+    <loc>{{SITE_BASE_URL}}/compare/</loc>
+    <lastmod>2026-12-27</lastmod>
+  </url>
+  <url>
     <loc>{{SITE_BASE_URL}}/robots-txt-checker/</loc>
     <lastmod>2026-12-27</lastmod>
   </url>

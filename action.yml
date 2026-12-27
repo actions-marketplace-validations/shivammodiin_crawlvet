@@ -15,12 +15,20 @@ inputs:
     description: 'URL or domain to check (required when mode is check). Loopback targets need allow-local.'
     required: false
     default: ''
-  before:
+  baseline-path:
     description: 'Path to the baseline CheckReport JSON file (required when mode is diff).'
+    required: false
+    default: ''
+  before:
+    description: "Deprecated alias for 'baseline-path' (used when mode is diff and baseline-path is unset)."
     required: false
     default: ''
   after:
     description: 'Path to the new CheckReport JSON file (required when mode is diff).'
+    required: false
+    default: ''
+  config:
+    description: 'Optional path to a crawlvet.config.json file (check mode).'
     required: false
     default: ''
   profile:
@@ -28,7 +36,7 @@ inputs:
     required: false
     default: 'auto'
   fail-on:
-    description: "Threshold: warn, fail, regression, any-change or none. Default 'fail'. In diff mode 'fail' maps to regression and 'warn' maps to any-change."
+    description: "Threshold: never, warn, fail, regression or any-change (alias 'none' maps to 'never'). Default 'fail'. In diff mode 'fail' maps to 'regression' and 'warn' maps to 'any-change'."
     required: false
     default: 'fail'
   allow-local:
@@ -43,12 +51,16 @@ inputs:
     description: 'Optional label recorded on a diff report.'
     required: false
     default: ''
-  sarif-file:
-    description: 'Optional path to write SARIF 2.1.0 output (check mode).'
-    required: false
-    default: ''
   json-file:
     description: 'Optional path to write the JSON report or diff output.'
+    required: false
+    default: ''
+  html-file:
+    description: 'Optional path to write the portable self-contained HTML report or diff output.'
+    required: false
+    default: ''
+  sarif-file:
+    description: 'Optional path to write SARIF 2.1.0 output (check mode). Never fabricates source file paths for external URLs.'
     required: false
     default: ''
   annotations:
@@ -62,14 +74,32 @@ inputs:
   node-version:
     description: 'Node.js version used to run the CrawlVet CLI.'
     required: false
-    default: '22'
+    default: '22.14.0'
 
 outputs:
+  status:
+    description: "Run status: 'pass', 'fail' (threshold triggered), 'error' (runtime error), or 'usage-error'."
+    value: ${{ steps.crawlvet.outputs.status }}
+  fail-count:
+    description: 'Integer count of FAIL checks from the saved JSON report summary (0 in diff mode).'
+    value: ${{ steps.crawlvet.outputs.fail-count }}
+  warn-count:
+    description: 'Integer count of WARN checks from the saved JSON report summary (0 in diff mode).'
+    value: ${{ steps.crawlvet.outputs.warn-count }}
+  regression-count:
+    description: 'Integer count of check regressions (summary.regressions) from the diff JSON (0 in check mode). Coverage losses (summary.coverageLost) are reported separately in the diff JSON and summary.'
+    value: ${{ steps.crawlvet.outputs.regression-count }}
+  report-json-path:
+    description: 'Path to the JSON report or diff written by this action.'
+    value: ${{ steps.crawlvet.outputs.report-json-path }}
+  report-html-path:
+    description: 'Path to the portable HTML report or diff written by this action.'
+    value: ${{ steps.crawlvet.outputs.report-html-path }}
   exit-code:
     description: 'CLI exit code: 0 clean, 3 threshold triggered, 1 runtime error, 2 usage error.'
     value: ${{ steps.crawlvet.outputs.exit-code }}
   report-path:
-    description: 'Path to the JSON report (or diff) written by this action.'
+    description: 'Compatibility alias for report-json-path.'
     value: ${{ steps.crawlvet.outputs.report-path }}
   sarif-path:
     description: 'Path to the SARIF file written by this action when sarif-file is set.'
@@ -87,15 +117,18 @@ runs:
         CV_ACTION_PATH: ${{ github.action_path }}
         CV_MODE: ${{ inputs.mode }}
         CV_TARGET: ${{ inputs.target }}
+        CV_BASELINE_PATH: ${{ inputs.baseline-path }}
         CV_BEFORE: ${{ inputs.before }}
         CV_AFTER: ${{ inputs.after }}
+        CV_CONFIG: ${{ inputs.config }}
         CV_PROFILE: ${{ inputs.profile }}
         CV_FAIL_ON: ${{ inputs.fail-on }}
         CV_ALLOW_LOCAL: ${{ inputs.allow-local }}
         CV_CONTACT: ${{ inputs.contact }}
         CV_LABEL: ${{ inputs.label }}
-        CV_SARIF_FILE: ${{ inputs.sarif-file }}
         CV_JSON_FILE: ${{ inputs.json-file }}
+        CV_HTML_FILE: ${{ inputs.html-file }}
+        CV_SARIF_FILE: ${{ inputs.sarif-file }}
         CV_ANNOTATIONS: ${{ inputs.annotations }}
         CV_SUMMARY: ${{ inputs.summary }}
       run: node "${{ github.action_path }}/packages/cli/action/run.mjs"

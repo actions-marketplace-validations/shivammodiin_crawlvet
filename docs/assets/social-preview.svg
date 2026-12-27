@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="CrawlVet — 20 checks, 10-bot matrix, portable HTML, offline compare, read-only MCP">
+  <title>CrawlVet</title>
+  <desc>GitHub social preview card for CrawlVet: polite, SSRF-safe technical SEO, robots.txt AI-bot, ads.txt, and deployment regression checker.</desc>
+  <rect width="1280" height="640" fill="#10151D"/>
+  <rect x="20" y="20" width="1240" height="600" rx="16" fill="#141B25" stroke="#2B3746" stroke-width="2"/>
+  <g stroke="#1E2836" stroke-width="1">
+    <path d="M20 140 H1260 M20 260 H1260 M20 380 H1260 M20 500 H1260"/>
+    <path d="M260 20 V620 M520 20 V620 M780 20 V620 M1040 20 V620"/>
+  </g>
+  <g transform="translate(88 92)">
+    <rect width="84" height="84" rx="18" fill="#0A5C4C"/>
+    <path d="M18 28 L34 57 L50 28" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M47 52 L57 62 L70 39" fill="none" stroke="#99F6E4" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="196" y="156" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="68" font-weight="800" fill="#E7EDF5" letter-spacing="-1.5">CrawlVet</text>
+  <text x="88" y="274" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="44" font-weight="700" fill="#E7EDF5" letter-spacing="-0.8">Catch crawl, robots.txt, and ads.txt</text>
+  <text x="88" y="330" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="44" font-weight="700" fill="#99F6E4" letter-spacing="-0.8">regressions before release.</text>
+  <text x="88" y="398" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="25" fill="#9FB0C4">20 checks · 10-bot matrix · Portable HTML · Offline /compare/ · Read-only MCP</text>
+  <g font-family="ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace" font-size="18">
+    <rect x="88" y="446" width="222" height="44" rx="8" fill="#171F2A" stroke="#2B3746"/>
+    <text x="199" y="474" text-anchor="middle" fill="#86EFAC">SSRF-pinned GETs</text>
+    <rect x="328" y="446" width="194" height="44" rx="8" fill="#171F2A" stroke="#2B3746"/>
+    <text x="425" y="474" text-anchor="middle" fill="#7CC4FA">&lt;=10 req / run</text>
+    <rect x="540" y="446" width="206" height="44" rx="8" fill="#171F2A" stroke="#2B3746"/>
+    <text x="643" y="474" text-anchor="middle" fill="#C4B5FD">UNKNOWN != PASS</text>
+    <rect x="764" y="446" width="202" height="44" rx="8" fill="#171F2A" stroke="#2B3746"/>
+    <text x="865" y="474" text-anchor="middle" fill="#FDBA74">Zero telemetry</text>
+  </g>
+  <line x1="88" y1="532" x2="1192" y2="532" stroke="#2B3746" stroke-width="1"/>
+  <text x="88" y="568" font-family="ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace" font-size="18" fill="#9FB0C4">npx crawlvet@1.0.0 check https://example.com</text>
+  <text x="1192" y="568" text-anchor="end" font-family="ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace" font-size="18" fill="#99F6E4">MIT · Node &gt;=22.14.0 · github.com/shivammodiin/crawlvet</text>
+</svg>

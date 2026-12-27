@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://crawlvet.dev/schemas/config.v1.schema.json",
+  "title": "CrawlVet Config v1",
+  "description": "Declarative expected-state configuration for CrawlVet checks and diffs. Config files cannot weaken SSRF guards, local-network restrictions, robots.txt etiquette, request budgets, headers, cookies, or proxy settings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "profile": {
+      "type": "string",
+      "enum": ["auto", "saas", "publisher", "docs", "ci"]
+    },
+    "criticalPaths": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/sameOriginPath"
+      }
+    },
+    "expect": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "canonicalHost": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$"
+        },
+        "indexablePaths": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/sameOriginPath"
+          }
+        },
+        "robots": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "Googlebot": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "AdsBot-Google": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "Mediapartners-Google": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "OAI-SearchBot": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "ChatGPT-User": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "PerplexityBot": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "Google-Extended": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "GPTBot": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "ClaudeBot": {
+              "$ref": "#/$defs/robotsExpectation"
+            },
+            "CCBot": {
+              "$ref": "#/$defs/robotsExpectation"
+            }
+          }
+        },
+        "adsTxt": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requiredLines": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/adsTxtSellerLine"
+              }
+            }
+          }
+        }
+      }
+    },
+    "ignore": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["checkId", "reason"],
+        "properties": {
+          "checkId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 240,
+            "pattern": "^ *[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]{6,238}[^\\s\\x00-\\x1f\\x7f] *$"
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "failOn": {
+          "type": "string",
+          "enum": ["never", "warn", "fail", "regression"]
+        },
+        "coverageLoss": {
+          "type": "string",
+          "enum": ["warn", "ignore"]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sameOriginPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^/(?:[^/\\s\\\\\\x00-\\x1f\\x7f][^\\s\\\\\\x00-\\x1f\\x7f]*)?$"
+    },
+    "robotsExpectation": {
+      "type": "string",
+      "enum": ["allow", "disallow", "observe"]
+    },
+    "adsTxtSellerLine": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+\\s*,\\s*[^\\s,#\\x00-\\x1f\\x7f]+\\s*,\\s*(?:[Dd][Ii][Rr][Ee][Cc][Tt]|[Rr][Ee][Ss][Ee][Ll][Ll][Ee][Rr])(?:\\s*,\\s*[^\\s,#\\x00-\\x1f\\x7f]+)?$"
+    }
+  }
+}

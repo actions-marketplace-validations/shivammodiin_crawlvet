@@ -1,0 +1,93 @@
+# Scheduled read-only check for a live site. Uses actions/cache with strictly
+# read-only repository permissions to remember the previous JSON report, runs a
+# regression diff when a baseline exists, and always uploads JSON and portable
+# HTML report artifacts (including when --fail-on exits 3).
+#
+# Change the cron expression to '17 6 * * *' for daily runs, and replace the
+# default target with the domain you operate. You can also pass
+# `config: crawlvet.config.json` in the check step if you check one into the repo.
+name: CrawlVet Scheduled Site Check
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'URL or domain to check'
+        required: true
+        default: 'https://example.com'
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Restore previous baseline report
+        id: restore-baseline
+        uses: actions/cache/restore@v4
+        with:
+          path: baseline/previous.json
+          key: crawlvet-baseline-${{ github.run_id }}
+          restore-keys: |
+            crawlvet-baseline-
+
+      - name: Run CrawlVet check
+        id: check
+        uses: shivammodiin/crawlvet@v1
+        with:
+          mode: check
+          target: ${{ inputs.target || 'https://example.com' }}
+          profile: auto
+          fail-on: fail
+          json-file: reports/current.json
+          html-file: reports/current.html
+          annotations: 'true'
+          summary: 'true'
+
+      - name: Diff against previous baseline
+        if: always() && hashFiles('baseline/previous.json') != '' && hashFiles('reports/current.json') != '' && (steps.check.outputs.status == 'pass' || steps.check.outputs.status == 'fail')
+        uses: shivammodiin/crawlvet@v1
+        with:
+          mode: diff
+          baseline-path: baseline/previous.json
+          after: reports/current.json
+          fail-on: regression
+          label: scheduled-${{ github.run_number }}
+          json-file: reports/diff.json
+          html-file: reports/diff.html
+          annotations: 'true'
+          summary: 'true'
+
+      - name: Prepare updated baseline
+        if: always() && hashFiles('reports/current.json') != '' && (steps.check.outputs.status == 'pass' || steps.check.outputs.status == 'fail')
+        run: |
+          mkdir -p baseline
+          cp reports/current.json baseline/previous.json
+
+      - name: Save updated baseline report
+        if: always() && hashFiles('baseline/previous.json') != '' && (steps.check.outputs.status == 'pass' || steps.check.outputs.status == 'fail')
+        uses: actions/cache/save@v4
+        with:
+          path: baseline/previous.json
+          key: crawlvet-baseline-${{ github.run_id }}
+
+      - name: Upload report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawlvet-scheduled-${{ github.run_number }}
+          path: |
+            reports/current.json
+            reports/current.html
+            reports/diff.json
+            reports/diff.html
+          retention-days: 30
+          if-no-files-found: ignore

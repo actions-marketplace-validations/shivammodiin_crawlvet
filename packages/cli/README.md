@@ -5,7 +5,7 @@ Polite, SSRF-safe technical SEO, robots.txt AI-bot, llms.txt, ads.txt, and befor
 - **Polite by default** - read-only GET requests, at most 10 physical requests per run, honest `UNKNOWN` states when a WAF, paywall, JavaScript-only page, or budget stops a probe.
 - **SSRF-safe** - private, link-local, metadata and reserved addresses are blocked. Loopback targets require an explicit `--allow-local` flag.
 - **Deterministic exit codes** - built for CI gates: `0` clean, `1` runtime error, `2` usage error, `3` threshold triggered.
-- **Five renderers** - pretty terminal output (with `--explain`), JSON, Markdown, SARIF 2.1.0 and GitHub Actions annotations.
+- **Six renderers** - pretty terminal output (with `--explain`), self-contained portable HTML, JSON, Markdown, SARIF 2.1.0 and GitHub Actions annotations.
 
 ## Install
 
@@ -30,7 +30,7 @@ crawlvet check https://example.com --format sarif --out crawlvet.sarif
 crawlvet check https://example.com --explain --no-color
 ```
 
-Flags: `--profile auto|saas|publisher|docs|ci`, `--format pretty|json|markdown|sarif|github`, `--fail-on warn|fail`, `--out <file>`, `--contact <url>`, `--allow-local`, `--explain`, `--no-color`.
+Flags: `--profile auto|saas|publisher|docs|ci`, `--format pretty|html|json|markdown|sarif|github`, `--fail-on never|warn|fail`, `--config <file>`, `--out <file>`, `--contact <url>`, `--allow-local`, `--explain`, `--quiet`, `--no-color`.
 
 ### `crawlvet diff <before.json> <after.json>`
 
@@ -41,7 +41,7 @@ crawlvet diff before.json after.json --fail-on regression --label release-42
 crawlvet diff before.json after.json --fail-on any-change --format github
 ```
 
-Flags: `--format pretty|json|markdown|github`, `--fail-on regression|any-change`, `--label <text>`, `--out <file>`, `--no-color`.
+Flags: `--format pretty|html|json|markdown|github`, `--fail-on never|regression|any-change`, `--config <file>`, `--allow-target-mapping`, `--label <text>`, `--out <file>`, `--quiet`, `--no-color`.
 
 `--fail-on regression` exits `3` for `REGRESSION` and `COVERAGE_LOST` entries.
 
@@ -54,7 +54,7 @@ crawlvet robots ./public/robots.txt --paths /,/blog,/docs
 crawlvet robots https://example.com/robots.txt --format json
 ```
 
-Flags: `--paths <list>`, `--format pretty|json|markdown`, `--allow-local`, `--out <file>`, `--no-color`.
+Flags: `--paths <list>`, `--format pretty|json|markdown`, `--allow-local`, `--out <file>`, `--quiet`, `--no-color`. Pass `-` to read from stdin or multiple file paths.
 
 ### `crawlvet ads <file>`
 
@@ -64,7 +64,7 @@ Structural lint for an ads.txt file: DIRECT/RESELLER/directive counts and line-l
 crawlvet ads ./public/ads.txt --format markdown
 ```
 
-Flags: `--format pretty|json|markdown`, `--out <file>`, `--no-color`.
+Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet`, `--no-color`. Pass `-` to read from stdin or multiple file paths.
 
 ### `crawlvet playbook [id|all]`
 
@@ -75,7 +75,7 @@ crawlvet playbook 3
 crawlvet playbook all --format markdown --out fixes.md
 ```
 
-Flags: `--format pretty|json|markdown`, `--out <file>`, `--no-color`.
+Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet`, `--no-color`. Pass `-` to read from stdin or multiple file paths.
 
 ### `crawlvet batch --reports <dir>`
 
@@ -92,7 +92,7 @@ Flags: `--reports <dir>` (required), `--format json|csv`, `--out <file>`.
 
 Re-renders a saved CheckReport or ReportDiff JSON file without network access. Used by the GitHub Action to produce SARIF, Markdown and annotations from a single check run.
 
-Flags: `--format pretty|json|markdown|sarif|github`, `--explain`, `--out <file>`, `--no-color`.
+Flags: `--format pretty|html|json|markdown|sarif|github`, `--explain`, `--out <file>`, `--quiet`, `--no-color`.
 
 ## Exit codes
 
@@ -107,10 +107,9 @@ Flags: `--format pretty|json|markdown|sarif|github`, `--explain`, `--out <file>`
 
 Copy-paste GitHub Actions workflows live in the repository `examples/` directory:
 
-- `examples/pr-preview-gate.yml` - preview URL or local loopback preview server gate.
-- `examples/scheduled-monitor.yml` - weekly cron check with artifacts and step summary.
-- `examples/before-after-release-diff.yml` - baseline, deploy, re-check and regression diff gate.
-- `examples/code-scanning-sarif.yml` - SARIF 2.1.0 upload to GitHub Code Scanning.
+- `examples/nextjs-pr-preview.yml` - Next.js preview URL gate with HTML + JSON artifacts.
+- `examples/astro-static-preview.yml` - Astro static build served on loopback with `--allow-local`.
+- `examples/scheduled-site-check.yml` - scheduled check with baseline caching and diff gate.
 
 ## MCP server
 

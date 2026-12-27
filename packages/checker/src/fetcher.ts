@@ -356,6 +356,13 @@ export function createFetcher(deps: FetcherDeps = {}): Fetcher {
     if (!first.ok)
       return { ok: false, code: classifySsrf(first.reason), reason: `SSRF: ${first.reason}` };
 
+    const initialIsLoopback = isLoopbackHostname(first.url.hostname);
+    const initialOrigin = first.url.origin;
+    const hopGuardOpts: GuardOptions = {
+      ...guardOpts,
+      allowLocal: guardOpts.allowLocal && initialIsLoopback,
+    };
+
     const maxBytes = SIZE_CAPS[opts.kind];
     const headers = buildRequestHeaders(opts.kind, userAgent);
     const seen = new Set<string>();
@@ -375,7 +382,7 @@ export function createFetcher(deps: FetcherDeps = {}): Fetcher {
 
       // Re-validate and resolve every hop (connect-time pinning also guards, belt and braces).
       const resolved = await withRunDeadline(
-        validateAndResolve(current.toString(), resolver, guardOpts),
+        validateAndResolve(current.toString(), resolver, hopGuardOpts),
       );
       if (resolved === 'deadline') {
         return { ok: false, code: 'deadline', reason: 'per-run time budget exceeded during DNS' };
@@ -458,13 +465,20 @@ export function createFetcher(deps: FetcherDeps = {}): Fetcher {
         } catch {
           return { ok: false, code: 'bad-redirect', reason: 'invalid redirect Location' };
         }
-        const nextValid = validateUrl(next.toString(), { allowLocal: guardOpts.allowLocal });
+        const nextValid = validateUrl(next.toString(), { allowLocal: hopGuardOpts.allowLocal });
         if (!nextValid.ok)
           return {
             ok: false,
             code: classifySsrf(nextValid.reason),
             reason: `SSRF: redirect target rejected: ${nextValid.reason}`,
           };
+        if (guardOpts.allowLocal && initialIsLoopback && nextValid.url.origin !== initialOrigin) {
+          return {
+            ok: false,
+            code: 'ssrf',
+            reason: 'SSRF: cross-origin redirect out of local scope rejected',
+          };
+        }
         current = nextValid.url;
         redirectChain.push(current.toString());
         redirectsMade++;

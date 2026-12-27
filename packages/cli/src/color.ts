@@ -1,7 +1,11 @@
 /**
  * Minimal ANSI color helper. No dependency, no global mutation.
- * Color is opt-in only when stdout is a TTY, `NO_COLOR` is unset, and
- * neither `--no-color` nor `--out` was requested.
+ * Precedence:
+ *   1. --no-color or --out (outputToFile) -> false
+ *   2. NO_COLOR set and non-empty -> false (beats FORCE_COLOR and TTY)
+ *   3. TERM=dumb -> false
+ *   4. FORCE_COLOR set, non-empty, and !== '0' -> true
+ *   5. stdout TTY -> true
  */
 
 export interface Colors {
@@ -46,9 +50,6 @@ export function colorEnabled(options: {
   if (options.noColor || options.outputToFile) {
     return false;
   }
-  if (!options.isTty) {
-    return false;
-  }
   const noColorEnv = options.env.NO_COLOR;
   if (noColorEnv !== undefined && noColorEnv !== '') {
     return false;
@@ -56,7 +57,11 @@ export function colorEnabled(options: {
   if (options.env.TERM === 'dumb') {
     return false;
   }
-  return true;
+  const forceColorEnv = options.env.FORCE_COLOR;
+  if (forceColorEnv !== undefined && forceColorEnv !== '' && forceColorEnv !== '0') {
+    return true;
+  }
+  return options.isTty === true;
 }
 
 export function statusColor(colors: Colors, status: string): (text: string) => string {

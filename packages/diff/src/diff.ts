@@ -24,6 +24,7 @@ export interface CheckDiffEntry {
   readonly from: CheckStatus;
   readonly to: CheckStatus;
   readonly reason: string;
+  readonly priorFailureUnresolved?: boolean;
 }
 
 export interface PageDiffEntry {
@@ -55,6 +56,7 @@ export interface ReportDiff {
     | 'DOMAIN_MISMATCH'
     | 'SCHEMA_MISMATCH'
     | 'CHECK_SET_MISMATCH'
+    | 'OBSERVATION_MODE_MISMATCH'
     | 'INVALID_REPORT';
   readonly domain: string;
   readonly beforeCheckedAt: string;
@@ -228,6 +230,8 @@ export interface CheckReportLike {
   readonly targetPath: string;
   readonly profile: DiffableCheckProfile;
   readonly effectiveProfile: DiffableEffectiveProfile;
+  readonly localMode?: boolean;
+  readonly observationMode?: 'local' | 'public' | (string & {});
   readonly userAgent: string;
   readonly requestsUsed: number;
   readonly maxRequests: 10;
@@ -354,6 +358,13 @@ export function isValidCheckReport(value: unknown): value is CheckReportLike {
     return false;
   }
   if (typeof value.domain !== 'string' || value.domain.trim() === '') return false;
+  if (value.localMode !== undefined && typeof value.localMode !== 'boolean') return false;
+  if (
+    value.observationMode !== undefined &&
+    (typeof value.observationMode !== 'string' || value.observationMode.trim() === '')
+  ) {
+    return false;
+  }
   if (!Array.isArray(value.results) || value.results.length !== REQUIRED_CHECK_IDS.length) {
     return false;
   }
@@ -373,7 +384,7 @@ export function isValidCheckReport(value: unknown): value is CheckReportLike {
 export function classifyTransition(
   from: CheckStatus,
   to: CheckStatus,
-): { classification: DiffClass; reason: string } {
+): { classification: DiffClass; reason: string; priorFailureUnresolved?: boolean } {
   if (!isCheckStatus(from) || !isCheckStatus(to)) {
     return {
       classification: 'NOT_COMPARABLE',
@@ -399,22 +410,93 @@ export function classifyTransition(
       reason: `Observed status moved from ${from} to ${to}.`,
     };
   }
-  if (fromObserved) {
+  if (fromObserved && to === 'UNKNOWN') {
+    if (from === 'FAIL') {
+      return {
+        classification: 'COVERAGE_LOST',
+        priorFailureUnresolved: true,
+        reason:
+          'Prior observed status FAIL is now UNKNOWN; coverage was lost, this change is not a recovery, and the prior failure remains unresolved.',
+      };
+    }
     return {
       classification: 'COVERAGE_LOST',
-      reason: `Prior observed status ${from} is now ${to}; coverage was lost and this change is not a recovery.`,
+      reason: `Prior observed status ${from} is now UNKNOWN; coverage was lost and this change is not a recovery.`,
     };
   }
-  if (toObserved) {
+  if (fromObserved && to === 'NOT_APPLICABLE') {
+    return {
+      classification: 'COVERAGE_LOST',
+      reason: `Prior observed status ${from} is now NOT_APPLICABLE; applicability changed, coverage was lost, and this change is not a recovery.`,
+    };
+  }
+  if (from === 'UNKNOWN' && toObserved) {
+    if (to === 'PASS') {
+      return {
+        classification: 'COVERAGE_GAINED',
+        reason: 'Check moved from UNKNOWN to PASS: evidence restored (prior state unverified).',
+      };
+    }
     return {
       classification: 'COVERAGE_GAINED',
-      reason: `Check moved from ${from} to observed status ${to}; comparison coverage increased.`,
+      reason: `Check moved from UNKNOWN to ${to}: newly observed issue (prior state unverified).`,
+    };
+  }
+  if (from === 'NOT_APPLICABLE' && toObserved) {
+    return {
+      classification: 'COVERAGE_GAINED',
+      reason: `Check moved from NOT_APPLICABLE to observed status ${to}; applicability changed and comparison coverage increased.`,
     };
   }
   return {
     classification: 'NOT_COMPARABLE',
-    reason: `Status moved between ${from} and ${to}; the two unavailable states are not comparable.`,
+    reason: `Status moved from ${from} to ${to}; applicability changed and the two unavailable states are not comparable.`,
   };
+}
+
+function isIpv4Loopback(host: string): boolean {
+  const parts = host.split('.');
+  if (parts.length !== 4 || parts[0] !== '127') return false;
+  return parts.every((part) => {
+    if (!/^\d{1,3}$/u.test(part)) return false;
+    const num = Number(part);
+    return num >= 0 && num <= 255;
+  });
+}
+
+function isLoopbackHost(rawHost: string): boolean {
+  const host = rawHost.trim().toLowerCase().replace(/\.+$/u, '');
+  if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  if (isIpv4Loopback(host)) return true;
+  const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
+  if (bare === '::1' || bare === '0:0:0:0:0:0:0:1') return true;
+  if (bare.startsWith('::ffff:')) {
+    const tail = bare.slice('::ffff:'.length);
+    if (isIpv4Loopback(tail)) return true;
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/u.exec(tail);
+    if (hexMatch?.[1] && hexMatch[2]) {
+      const hi = Number.parseInt(hexMatch[1], 16);
+      return hi >> 8 === 127;
+    }
+  }
+  return false;
+}
+
+function resolveObservationMode(report: CheckReportLike): string {
+  if (typeof report.observationMode === 'string' && report.observationMode.trim() !== '') {
+    return report.observationMode.trim().toLowerCase();
+  }
+  if (typeof report.localMode === 'boolean') {
+    return report.localMode ? 'local' : 'public';
+  }
+  if (typeof report.target === 'string' && report.target.trim() !== '') {
+    try {
+      if (isLoopbackHost(new URL(report.target).hostname)) return 'local';
+    } catch {
+      /* ignore unparseable target and fall back to domain */
+    }
+  }
+  return isLoopbackHost(report.domain) ? 'local' : 'public';
 }
 
 function normalizeDomain(value: string): string {
@@ -703,7 +785,8 @@ function indexPages(pages: readonly DiffablePage[]): Map<string, DiffablePage[]>
 function buildPageChanges(
   before: CheckReportLike,
   after: CheckReportLike,
-  domain: string,
+  beforeDomain: string,
+  afterDomain: string,
 ): PageDiffEntry[] {
   const beforePages = indexPages(before.pages);
   const afterPages = indexPages(after.pages);
@@ -741,8 +824,8 @@ function buildPageChanges(
     }
     if (beforePage === undefined || afterPage === undefined) continue;
     for (const field of PAGE_FIELDS) {
-      const fromValue = readPageField(beforePage, field, domain);
-      const toValue = readPageField(afterPage, field, domain);
+      const fromValue = readPageField(beforePage, field, beforeDomain);
+      const toValue = readPageField(afterPage, field, afterDomain);
       if (fromValue === toValue) continue;
       if (fromValue === null && toValue === null) continue;
       if (fromValue === null) {
@@ -922,7 +1005,7 @@ function buildNotComparable(
 export function compareReports(
   before: unknown,
   after: unknown,
-  options?: { readonly label?: string },
+  options?: { readonly label?: string; readonly allowTargetMapping?: boolean },
 ): ReportDiff {
   const label = options?.label;
   if (!isValidCheckReport(before) || !isValidCheckReport(after)) {
@@ -946,11 +1029,24 @@ export function compareReports(
       normalizeDomain(before.domain),
     );
   }
+  const beforeMode = resolveObservationMode(before);
+  const afterMode = resolveObservationMode(after);
+  if (beforeMode !== afterMode) {
+    return buildNotComparable(
+      'OBSERVATION_MODE_MISMATCH',
+      before,
+      after,
+      label,
+      normalizeDomain(before.domain),
+    );
+  }
   const beforeDomain = normalizeDomain(before.domain);
   const afterDomain = normalizeDomain(after.domain);
-  if (beforeDomain !== afterDomain) {
+  const domainsDiffer = beforeDomain !== afterDomain;
+  if (domainsDiffer && options?.allowTargetMapping !== true) {
     return buildNotComparable('DOMAIN_MISMATCH', before, after, label, beforeDomain);
   }
+  const diffDomain = domainsDiffer ? `${beforeDomain} -> ${afterDomain}` : beforeDomain;
 
   const beforeById = new Map<number, DiffableCheckResult>();
   for (const result of before.results) beforeById.set(result.id, result);
@@ -983,10 +1079,11 @@ export function compareReports(
       from: beforeResult.status,
       to: afterResult.status,
       reason: verdict.reason,
+      ...(verdict.priorFailureUnresolved === true ? { priorFailureUnresolved: true } : {}),
     });
   }
 
-  const pageChanges = buildPageChanges(before, after, beforeDomain);
+  const pageChanges = buildPageChanges(before, after, beforeDomain, afterDomain);
   const botChanges = buildBotChanges(before, after);
 
   return {
@@ -994,7 +1091,7 @@ export function compareReports(
     ...(label === undefined ? {} : { label }),
     comparable: true,
     reason: 'COMPARABLE',
-    domain: beforeDomain,
+    domain: diffDomain,
     beforeCheckedAt: before.checkedAt,
     afterCheckedAt: after.checkedAt,
     summary: summarize(changes),

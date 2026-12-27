@@ -1,398 +1,260 @@
 # CrawlVet
 
-Static Shields.io badges:
+CrawlVet checks the HTTP, crawl, indexing, `robots.txt`, `/llms.txt`, `ads.txt`, and metadata layer of a website before and after deployments, plugin updates, or CDN changes. It runs 20 deterministic checks over at most 10 read-only GET requests, flags regressions with coverage-aware diffs (`COVERAGE_LOST` is never treated as a recovery), and ships as a CLI, typed SDK, GitHub Action, portable HTML reporter, SARIF 2.1.0 emitter, and read-only MCP stdio server.
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node >=22](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](package.json)
-[![Zero Telemetry](https://img.shields.io/badge/telemetry-zero-2ea44f.svg)](#honest-limitations)
-[![SSRF Pinned](https://img.shields.io/badge/SSRF-connect--time%20pinned-1f6feb.svg)](SECURITY.md)
-[![SARIF 2.1.0](https://img.shields.io/badge/SARIF-2.1.0-orange.svg)](docs/ci-and-sarif.md)
-[![MCP Read-Only](https://img.shields.io/badge/MCP-read--only%20stdio-6f42c1.svg)](docs/mcp-and-agents.md)
-[![Checker v3](https://img.shields.io/badge/checker-v3-0ea5e9.svg)](docs/checks-reference.md)
-[![20 Checks](https://img.shields.io/badge/checks-20-brightgreen.svg)](docs/checks-reference.md)
-
-CrawlVet is a technical SEO and site-hygiene checker for the crawl, indexing, ad-ops and metadata layer: 20 deterministic checks, a 10-bot `robots.txt` matrix (search, ad, AI-search and AI-training crawlers), `/llms.txt` and `ads.txt` analysis, `noindex` and canonical checks, and before/after regression diffing.
-It ships as a CLI, a GitHub Action, SARIF 2.1.0 for Code Scanning, and a read-only MCP stdio server — SSRF-safe with connect-time IP pinning, zero telemetry, Node 22+, MIT licensed.
-
-**Read next:** [Use-case recipes](docs/use-cases.md) · [Checks reference](docs/checks-reference.md) · [CI & SARIF](docs/ci-and-sarif.md) · [MCP & agents](docs/mcp-and-agents.md) · [llms.txt](llms.txt) · [llms-full.txt](llms-full.txt) · [SKILL.md](SKILL.md)
-
----
-
-## 10-Second Copy-Paste Quickstart
+[Sample HTML report](site/public/examples/report.html) ([live](https://shivammodiin.github.io/crawlvet/examples/report.html)) · [Browser `/compare/`](https://shivammodiin.github.io/crawlvet/compare/) · [GitHub Action](docs/github-actions.md) · [200-site study](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/)
 
 ```bash
-# 1. One-shot site audit (20 checks, 10-bot matrix, non-scored /llms.txt)
-npx crawlvet check https://example.com
-
-# 2. Simulate robots.txt for all 10 bots on the paths you care about
-npx crawlvet robots https://example.com/robots.txt --paths /,/blog,/docs
-
-# 3. Lint a local ads.txt (structural lint, no network)
-npx crawlvet ads ./public/ads.txt --format markdown
-
-# 4. Capture a baseline, deploy, re-check, gate on regressions
-npx crawlvet check https://example.com --format json --out before.json
-# ...deploy, plugin, DNS or CDN change...
-npx crawlvet check https://example.com --format json --out after.json
-npx crawlvet diff before.json after.json --fail-on regression
-
-# 5. Read the fix playbook for any check id 1–20, a check key, or all
-npx crawlvet playbook 18
-npx crawlvet playbook all --format markdown --out fixes.md
-
-# 6. Check a local preview server on loopback only
-npx crawlvet check http://127.0.0.1:3000 --allow-local --fail-on fail
+npx crawlvet@1.0.0 check https://example.com
 ```
 
-### Terminal Output Preview
+![Captured crawlvet diff output exiting with code 3](docs/assets/terminal.svg)
 
-Deterministic pretty output for a report on `https://example.com/` (`profile=saas`, 20 checks, 10-bot matrix, `/llms.txt`, staged timing, explicit `UNKNOWN` honesty box and fix playbook hints):
+<details>
+<summary>Verbatim captured diff output (exit 3)</summary>
 
 ```text
-CrawlVet v3 · https://example.com/ · profile=saas · Observed 14/20 · 2 need attention · 3 could not check · 3 N/A · req 8/10
+$ crawlvet diff before.json after.json --label release-2026-12-27 --fail-on regression --no-color
+CrawlVet diff · release-2026-12-27 · example.test
+Before: 2026-12-20T09:00:00.000Z · After: 2026-12-27T09:00:00.000Z
+Summary: 6 regression · 2 improvement · 3 coverage lost · 1 coverage gained · 0 not comparable · 8 unchanged
 
-Attention (2)
-  #18 latency-payload  WARN  Server TTFB & payload
-      Server TTFB (after handshake) max: 912 ms (3 response(s)); total TTFB (DNS+TCP+TLS+server) max: 1474
-      ms; handshake max: DNS 12 ms, TCP 88 ms, TLS 142 ms.; Decoded HTML max: 48621 bytes (3 response(s))
-      — advisory only; payload size does not change this check.; Local review thresholds: WARN above 800
-      ms server TTFB, FAIL above 1,800 ms. Not field performance or ad viewability.
-  #20 structured-open-graph  WARN  Structured data & Open Graph
-      Content pages: 2; malformed JSON-LD on 0, none seen on 0. Missing or invalid
-      title/description/og:title/og:image: 0/0/1/0.
+[REGRESSION] #3 robots-access: PASS → WARN
+    Observed status moved from PASS to WARN.
+[REGRESSION] #6 sample-indexability: PASS → WARN
+    Observed status moved from PASS to WARN.
+[REGRESSION] #7 canonical-host: PASS → WARN
+    Observed status moved from PASS to WARN.
+[REGRESSION] #8 ads-txt-reachable: PASS → FAIL
+    Observed status moved from PASS to FAIL.
+[REGRESSION] #15 canonical-integrity: PASS → WARN
+    Observed status moved from PASS to WARN.
+[REGRESSION] #16 ads-txt-hygiene: PASS → FAIL
+    Observed status moved from PASS to FAIL.
+[COVERAGE_LOST] #5 sample-status: PASS → UNKNOWN
+    Prior observed status PASS is now UNKNOWN; coverage was lost and this change is not a recovery.
+[COVERAGE_LOST] #9 ads-txt-publisher: PASS → UNKNOWN
+    Prior observed status PASS is now UNKNOWN; coverage was lost and this change is not a recovery.
+[COVERAGE_LOST] #17 sitemap-health: FAIL → UNKNOWN
+    Prior observed status FAIL is now UNKNOWN; coverage was lost, this change is not a recovery, and the
+    prior failure remains unresolved.
+[IMPROVEMENT] #4 sitemap-reachable: WARN → PASS
+    Observed status moved from WARN to PASS.
+[IMPROVEMENT] #13 https-hsts: WARN → PASS
+    Observed status moved from WARN to PASS.
+[COVERAGE_GAINED] #11 analytics-tag: UNKNOWN → PASS
+    Check moved from UNKNOWN to PASS: evidence restored (prior state unverified).
 
-10-Bot robots.txt Matrix (10)
-  Search/Ad
-    Googlebot             allow
-    AdsBot-Google         allow
-    Mediapartners-Google  allow
-  AI Search
-    OAI-SearchBot  allow
-    ChatGPT-User   allow
-    PerplexityBot  allow
-  AI Training
-    Google-Extended  block
-    GPTBot           block
-    ClaudeBot        block
-    CCBot            block
+Page changes (5)
+  [COVERAGE_GAINED] / (analytics-presence): unavailable → present
+      analytics-presence was unavailable in the baseline report and is now observed.
+  [REGRESSION] /blog/launch-guide (canonical): self → off-origin
+      Canonical state moved from self to off-origin.
+  [REGRESSION] /docs/getting-started (status): 200 → 403
+      HTTP status moved from 200 to 403.
+  [REGRESSION] /docs/getting-started (challenge): false → true
+      challenge moved from false to true on the sampled page.
+  [REGRESSION] /pricing (noindex): false → true
+      noindex moved from false to true on the sampled page.
 
-/llms.txt
-  Status: valid_markdown ("Example Docs", 6 links)
-
-Timing
-  Timing: server TTFB 912 ms / total TTFB 1474 ms (handshake share 38%)
-
-Could Not Check (3)
-  #10 ad-script  UNKNOWN  reason=js - no ad script seen in raw HTML; Ad code is often injected by JavaScript, so raw HTML alone cannot confirm it.
-  #11 analytics-tag  UNKNOWN  reason=js - no GA4/GTM tag seen in raw HTML; Tags may be loaded via a tag manager or after consent, so absence is not proof.
-  #19 consent-ad-signals  UNKNOWN  reason=js - Raw HTML on 2 page(s): 0 with recognized ad script hosts, 0 with CMP/TCF signals; 0 paired. HTTP ad/CMP references on HTTPS: not seen.; Static markers may vary by region. No script fetched or run; loading, consent behavior and compliance unverified.
-  UNKNOWN is never PASS.
-
-Next fix playbooks
-  Run: crawlvet playbook 18
-  Run: crawlvet playbook 20
+Bot changes (1)
+  [REGRESSION] Googlebot: allow → block
+# exit 3
 ```
 
-Add `--explain` to inline why each attention item matters, its expected re-check signal and its rollback hint. Add `--format json|markdown|sarif|github` for machine output.
+</details>
+
+> CrawlVet reads raw HTTP responses without JavaScript execution, cookies, or browser rendering. Client-side ad scripts, analytics tags, and WAF challenges report `UNKNOWN` with an explicit reason rather than a synthetic `PASS` or `FAIL`.
 
 ---
 
-## How It Works
+## Compare Deployments in Three Commands
 
-### System & Evidence Pipeline
+```bash
+npx crawlvet@1.0.0 check https://example.com --format json --out before.json
+# Deploy, update plugins, or change CDN/DNS rules
+npx crawlvet@1.0.0 check https://example.com --format json --out after.json
+npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format html --out diff.html
+```
 
 ```mermaid
 flowchart LR
-  A["URL / File Input"] --> B["SSRF IP Pinning and Politeness Guard (max 10 requests)"]
-  B --> C["Checker v3: 20 checks + 10-bot robots.txt matrix + /llms.txt"]
-  C --> D["Truthful verdicts: PASS / WARN / FAIL / UNKNOWN / N/A"]
-  D --> E1["Terminal / JSON / Markdown"]
-  D --> E2["Before/After Regression Diff"]
-  D --> E3["PR Summary / GitHub Annotations / SARIF 2.1.0"]
-  D --> E4["Read-Only MCP Tools"]
-  D --> E5["JSON Schema: report.v3 / diff.v1"]
+  B["Baseline check (before.json)"] --> D["Deploy or site update"]
+  D --> A["Post-change check (after.json)"]
+  A --> C["crawlvet diff --fail-on regression"]
+  C -->|"REGRESSION or COVERAGE_LOST"| X3["Exit 3 + HTML / Markdown / GitHub"]
+  C -->|"No regression"| X0["Exit 0"]
 ```
 
-### Deploy & Update Verification Workflow
+You can also inspect two JSON reports offline in the browser at [`/compare/`](https://shivammodiin.github.io/crawlvet/compare/) or re-render any saved report into portable HTML (`0` `<script>`, `0` external requests; sample [report.html](site/public/examples/report.html) is `39,978` bytes):
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant Dev as Developer or CI
-  participant Site as Target Site
-  participant CV as CrawlVet CLI
-  participant Gate as PR or Release Gate
-  Dev->>CV: crawlvet check example.com --format json --out before.json
-  CV->>Site: Polite GETs, max 10 requests
-  Site-->>CV: Status, headers, raw HTML
-  CV-->>Dev: before.json baseline
-  Dev->>Site: Deploy, plugin, DNS or CDN update
-  Dev->>CV: crawlvet check example.com --format json --out after.json
-  CV->>Site: Polite GETs, max 10 requests
-  Site-->>CV: New responses
-  CV-->>Dev: after.json
-  Dev->>CV: crawlvet diff before.json after.json --fail-on regression
-  alt No regression
-    CV-->>Gate: Exit 0, merge allowed
-  else Regression or coverage lost
-    CV-->>Gate: Exit 3, gate blocks
-    Gate-->>Dev: Run crawlvet playbook 18 for the fix and rollback hint
-  end
+```bash
+npx crawlvet@1.0.0 render before.json --format html --out report.html
 ```
 
----
+## Common Commands
 
-## Who Is This For?
+```bash
+# Audit with inline playbook hints and fail only on FAIL verdicts
+npx crawlvet@1.0.0 check https://example.com --profile auto --explain --fail-on fail
 
-| Persona | Exact command | Exact outcome |
-| --- | --- | --- |
-| **Frontend & Full-Stack Devs** (Next.js / Astro / Remix) | `npx crawlvet check http://127.0.0.1:3000 --allow-local --fail-on fail --format github` | Blocks the PR when a preview build introduces a `FAIL`; emits GitHub workflow annotations. Loopback only; private and metadata IPs stay blocked. |
-| **WordPress Maintainers & Web Agencies** | `npx crawlvet check https://example.com --format markdown --out audit.md` then `npx crawlvet playbook 3` | Client-ready Markdown audit of 20 checks plus WordPress, Cloudflare and generic fix steps with expected signal and rollback hint. |
-| **Technical SEOs** | `npx crawlvet check https://example.com --profile saas --explain` and `npx crawlvet batch --reports ./reports --format csv --out portfolio.csv` | Deterministic evidence for crawl/indexing/HTTPS/canonical issues, explicit `UNKNOWN` reasons, and a portfolio CSV summary over saved v3 reports. |
-| **AI / Docs / Content Teams** | `npx crawlvet check https://docs.example.com --profile docs` | 10-bot `robots.txt` matrix split into Search/Ad, AI Search and AI Training, plus non-scored `/llms.txt` classification (`valid_markdown`, `404`, `soft_404_html`, `waf`, `paywall`, `error`, `skipped_budget`, `not_checked`). |
-| **Publishers & AdOps Teams** | `npx crawlvet check https://example.com --profile publisher` and `npx crawlvet ads ./public/ads.txt` | Reachability of `/ads.txt`, Google seller line matched to the last 4 chars of the page's AdSense ID, structural hygiene lint, and raw-HTML consent/ad-tag pairing signals. |
-| **DevOps / Security / SRE & Open Researchers** | `npx crawlvet check https://example.com --format sarif --out crawlvet.sarif` and `npx crawlvet diff before.json after.json --fail-on regression` | SARIF 2.1.0 (`CV001`–`CV020`) for Code Scanning, deterministic exit codes `0/1/2/3`, SSRF-pinned GETs, zero telemetry, and aggregate `batch` reporting. |
-| **AI Coding Agents & Non-CLI Users** | MCP config `{"command":"npx","args":["-y","crawlvet-mcp"]}` (full configs below) | Five read-only MCP tools with compact JSON responses under 6,400 chars; `allowLocal` is permanently rejected. See also [SKILL.md](SKILL.md) and [llms.txt](llms.txt). |
+# Check a local preview server (loopback only; private/metadata IPs stay blocked)
+npx crawlvet@1.0.0 check http://127.0.0.1:3000 --allow-local --fail-on fail
 
-Full recipes for each persona: [docs/use-cases.md](docs/use-cases.md).
+# Evaluate robots.txt across 10 bots (local file, URL, multiple files, or stdin '-')
+cat robots.txt | npx crawlvet@1.0.0 robots - --paths /,/blog,/docs
 
----
+# Structural lint on one or more local ads.txt files (or stdin '-')
+npx crawlvet@1.0.0 ads ./public/ads.txt --format markdown
 
-## Copy-Paste Integration Blocks
+# Print remediation and rollback guidance for check 1..20 (or 'all')
+npx crawlvet@1.0.0 playbook 18 --format markdown
 
-### GitHub Action: check mode + SARIF Code Scanning
+# Summarize saved v3 reports in a directory
+npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
+```
+
+See [docs/quickstart.md](docs/quickstart.md) for all subcommands, flags (`--config`, `--quiet` / `-q`, `--format`, `--contact`, `--allow-target-mapping`), and profile behavior.
+
+## GitHub Action and Read-Only MCP
+
+Run `shivammodiin/crawlvet@v1` in CI for live checks, PR previews, scheduled monitoring, SARIF 2.1.0 Code Scanning, or before/after diff gates:
 
 ```yaml
-name: CrawlVet
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-
-permissions:
-  contents: read
-  security-events: write
-
-jobs:
-  crawlvet:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: CrawlVet check
-        uses: crawlvet/crawlvet@v1
-        with:
-          mode: check
-          target: https://example.com
-          profile: auto
-          fail-on: fail
-          json-file: crawlvet-report.json
-          sarif-file: crawlvet.sarif
-
-      - name: Upload SARIF to GitHub Code Scanning
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: crawlvet.sarif
-          category: crawlvet
-
-      - name: Upload JSON report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: crawlvet-report
-          path: crawlvet-report.json
-          if-no-files-found: ignore
+- uses: shivammodiin/crawlvet@v1
+  with:
+    mode: check
+    target: https://example.com
+    fail-on: fail
+    json-file: reports/report.json
+    html-file: reports/report.html
+    sarif-file: reports/crawlvet.sarif
 ```
 
-### GitHub Action: before/after regression gate
+Full Action inputs, outputs, and workflow templates (`nextjs-pr-preview.yml`, `astro-static-preview.yml`, `scheduled-site-check.yml`): [docs/github-actions.md](docs/github-actions.md).
 
-```yaml
-jobs:
-  release-diff:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Baseline check
-        uses: crawlvet/crawlvet@v1
-        with:
-          mode: check
-          target: https://example.com
-          profile: auto
-          fail-on: none
-          annotations: 'false'
-          summary: 'false'
-          json-file: baseline/before.json
-
-      # Replace with your real build/deploy step; keep the same target URL.
-      - name: Deploy
-        run: echo "deploy release here"
-
-      - name: Post-release check
-        uses: crawlvet/crawlvet@v1
-        with:
-          mode: check
-          target: https://example.com
-          profile: auto
-          fail-on: none
-          annotations: 'false'
-          summary: 'false'
-          json-file: baseline/after.json
-
-      - name: Regression gate
-        uses: crawlvet/crawlvet@v1
-        with:
-          mode: diff
-          before: baseline/before.json
-          after: baseline/after.json
-          fail-on: regression
-          label: release-${{ github.run_number }}
-```
-
-More workflows: [examples/pr-preview-gate.yml](examples/pr-preview-gate.yml), [examples/before-after-release-diff.yml](examples/before-after-release-diff.yml), [examples/code-scanning-sarif.yml](examples/code-scanning-sarif.yml), [examples/scheduled-monitor.yml](examples/scheduled-monitor.yml).
-
-### MCP Server Config (`npx -y crawlvet-mcp`)
-
-Claude Desktop (`claude_desktop_config.json`), Claude Code (`.mcp.json`) and Cursor (`.cursor/mcp.json`) share the `mcpServers` shape:
+For coding agents that support local stdio MCP (`crawlvet-mcp@1.0.0`, `io.github.shivammodiin/crawlvet`):
 
 ```json
 {
   "mcpServers": {
     "crawlvet": {
       "command": "npx",
-      "args": ["-y", "crawlvet-mcp"]
+      "args": ["-y", "crawlvet-mcp@1.0.0"]
     }
   }
 }
 ```
 
-OpenCode (`opencode.json`):
-
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "crawlvet": {
-      "type": "local",
-      "command": ["npx", "-y", "crawlvet-mcp"],
-      "enabled": true
-    }
-  }
-}
-```
-
-Codex (`~/.codex/config.toml`):
-
-```toml
-[mcp_servers.crawlvet]
-command = "npx"
-args = ["-y", "crawlvet-mcp"]
-```
-
-For a JSON-only Codex wrapper, reuse the `mcpServers` JSON block above.
-
-The server exposes five read-only tools: `check_url`, `diff_reports`, `check_robots_ai`, `check_ads_txt`, `get_fix_playbook`. Full parameters, response budgets and security invariants: [docs/mcp-and-agents.md](docs/mcp-and-agents.md).
+It exposes 5 read-only tools (`check_url`, `diff_reports`, `check_robots_ai`, `check_ads_txt`, `get_fix_playbook`) with SSRF protection locked on and `allowLocal` permanently rejected (`-32602`). Full configs for Claude Desktop, Cursor, Windsurf, Codex CLI, and OpenCode: [docs/mcp.md](docs/mcp.md).
 
 ---
 
-## 200-Site Real-World Benchmark Snapshot
+## Execution and Evidence Architecture
 
-Aggregate-only bounded crawl from **December 26, 2026**: 200 public sites from Tranco daily list `ZZ79G` (ranks `#503`–`#98,883`), four 50-site cohorts (curated publishers, curated SaaS/dev-docs, curated e-commerce, seeded random long-tail), one honest non-JS HTTP client, no JavaScript, no cookies, ≤10 requests per site, zero third-party domains named. Full report and CSVs: [crawlvet.dev/study/200-site-crawler-report](https://crawlvet.dev/study/200-site-crawler-report/) and [study/data](https://crawlvet.dev/study/data/).
+```mermaid
+flowchart TD
+  I["URL, domain, saved JSON, or stdin"] --> G["SSRF guard + connect-time IP pinning"]
+  G --> B["Polite HTTP GET client (max 10 req, no JS, no cookies)"]
+  B --> E["Checker v3: 20 checks + 10-bot matrix + /llms.txt"]
+  E --> V["Truthful status: PASS / WARN / FAIL / UNKNOWN / NOT_APPLICABLE"]
+  V --> P["Policy evaluator (crawlvet.config.json + CLI flags)"]
+  P --> O["Outputs: pretty, HTML, JSON, Markdown, SARIF 2.1.0, GitHub, MCP"]
+```
 
-| Measurement (Dec 26, 2026) | Verified result |
+- **SSRF protection:** every resolved IP is screened (blocking private, link-local, metadata, reserved, multicast, and non-public ranges) and pinned at connect time to prevent DNS rebinding. Redirects (max `5`) are re-validated on each hop.
+- **Declarative config:** `crawlvet.config.json` ([schemas/config.v1.schema.json](schemas/config.v1.schema.json)) expresses expected canonical host, indexable paths, 10-bot `robots.txt` policies, required `ads.txt` lines, reasoned ignores, and fail thresholds. Config files can never enable `allowLocal`, weaken SSRF guards, bypass `robots.txt`, or exceed `MAX_REQUESTS_PER_RUN = 10`.
+- **Zero telemetry:** no accounts, no database, no remote assets, and no phone-home requests. `crawlvet@1.0.0` is free and MIT licensed (`₹0/month`).
+
+---
+
+## 200-Site Empirical Study Snapshot
+
+Aggregate-only crawl conducted **December 26, 2026** across 200 public sites from Tranco daily list `ZZ79G` (ranks `#503`–`#98,883`; 50 curated publishers, 50 curated SaaS/dev-docs, 50 curated e-commerce, 50 seeded random long-tail). Zero third-party domains are named. Full report and CSVs: [200-site crawler report](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/) · [Methodology](docs/methodology.md).
+
+| Finding (Dec 26, 2026) | Result |
 | --- | --- |
-| Valid Markdown at `/llms.txt` — SaaS / publishers / overall | `70.0%` (`35/50`) / `14.0%` (`7/50`) / `32.0%` (`64/200`) |
-| WAF-class responses — e-commerce / SaaS / overall | `46.0%` (`23/50`) / `4.0%` (`2/50`) / `21.0%` (`42/200`; `22.95%` of `183` reachable) |
-| Median DNS + TCP + TLS share of total TTFB | `38.4%` (`p50 587 ms` total TTFB vs `393 ms` server-after-TLS) |
-| `HTTP 402` / `crawler-price` / `Content-Signal` headers | `0/200` for each at the homepage layer |
-| Publisher `robots.txt` disallow split (`46` parsed) | `CCBot` `50.0%`, `ClaudeBot` `43.48%`, `PerplexityBot` `23.91%`, `OAI-SearchBot`+`ChatGPT-User` `4.35%`, `Googlebot`+`AdsBot-Google`+`Mediapartners-Google` `0.0%` |
-| Header A/B (`Accept` + `Accept-Language`) on Cloudflare | `57/85` → `56/85` (net `-1` site, `-1.18` percentage points) |
-| Checker self-audit: raw warning noise eliminated by Checker v3 patches | `38.94%–45.37%` (up to `49.72%` under the broad warning definition) |
+| Clean HTTP `200` (v3 probe) | `69.0%` (`138/200`; `75.41%` of `183` reachable): SaaS `94.0%` (`47/50`), publishers `76.0%` (`38/50`), long-tail `58.0%` (`29/50`), e-commerce `48.0%` (`24/50`) |
+| WAF-class responses (`403`/`429`/`202`) | `21.0%` (`42/200`): e-commerce `46.0%` (`23/50`), publishers `20.0%` (`10/50`), long-tail `14.0%` (`7/50`), SaaS `4.0%` (`2/50`) |
+| Static HTML limits | Ad wrapper `UNKNOWN` `93.0%` (`186/200`); consent/CMP `UNKNOWN` `95.5%` (`191/200`) |
+| DNS+TCP+TLS share of total TTFB (`n=138`) | Median `38.4%` (`p50 587 ms` total vs `393 ms` post-TLS wait) |
+| `/llms.txt` valid Markdown | `32.0%` (`64/200`): SaaS `70.0%` (`35/50`), e-commerce `28.0%` (`14/50`), long-tail `16.0%` (`8/50`), publishers `14.0%` (`7/50`); linked from `6/138` (`4.35%`) homepages |
+| `HTTP 402` at homepage layer | `0/200` (`0.0%`) — homepage-layer baseline only; does not rule out closed pilots |
+| Cloudflare `Accept` + `Accept-Language` A/B | `57/85` (`67.06%`) → `56/85` (`65.88%`) (`−1` site, `−1.18` pts) |
+| Checker self-audit noise reduction | `38.94%–45.37%` strict (up to `49.72%` broad) of raw v2 warnings eliminated by Checker v3 |
 
-Additional segment figures: `/llms.txt` valid Markdown also reached `28.0%` (`14/50`) e-commerce and `16.0%` (`8/50`) long-tail; WAF-class blocking also hit publishers `20.0%` (`10/50`) and long-tail `14.0%` (`7/50`).
-
-**Why the A/B matters:** adding `Accept` and `Accept-Language` moved overall `200` survival from `133/200` (`66.5%`) to `138/200` (`69.0%`), but only `1/200` sites moved directly from a WAF status to `200` (one Akamai-fronted site), while Cloudflare slipped from `57/85` to `56/85`. Header hygiene is not edge-reputation or TLS-fingerprint bypass — which is why CI or origin-executed checks are a better visibility strategy than external cloud crawlers when a WAF answers.
-
-**Honest methodology and caveats:** two different stacks ran the two passes (Node + undici baseline vs Python `http.client` + `ssl` probe with extra headers and no homepage robots gating), single workstation IP, single date, non-JS raw HTML only, curated A/B/C cohorts alongside a random draw D, `197/200` reports marked `partial`, `94/200` hit the 10-request cap. Numbers describe what one polite client observed on one day; they do not prove operator intent, rankings, traffic or revenue. See [docs/checks-reference.md](docs/checks-reference.md) for the v3 rules that remove the measured noise.
+**Sampling caveats:** single workstation IP, single date, non-JS raw HTML only, and two different HTTP stacks across the v2/v3 comparison pass (Node + undici vs Python `http.client` + `ssl`). Observations do not prove operator intent, rankings, traffic, or revenue.
 
 ---
 
-## Complete 20-Check Matrix
+## 20 Checks (`v3`)
 
-Stable IDs `1..20`, registry version `v3`. Domains: **A** Monetization & Ad Stack, **B** Crawl & Indexing, **C** Security & Transport, **D** Performance & Metadata. Full thresholds and evidence rules: [docs/checks-reference.md](docs/checks-reference.md).
+Every check ID maps to a permanent key and SARIF rule (`CV001`–`CV020`). Full status rules, thresholds, and remediation guidance live in [docs/checks.md](docs/checks.md).
 
-| ID | Key | Domain | Title | Checker v3 noise-prevention note |
-| --- | --- | --- | --- | --- |
-| 1 | `homepage-https` | C | Homepage over HTTPS (200, ≤2 redirects) | Final URL must be HTTPS with status 200 and ≤2 hops; WAF/paywall becomes `UNKNOWN`. |
-| 2 | `host-canonicalization` | B | www/non-www and http→https consistent | Probes both `http://` and the sibling `www`/apex host; duplicate 200 responses warn; local mode is `NOT_APPLICABLE`. |
-| 3 | `robots-access` | B | robots.txt reachable; search & ad bots allowed | Only search/ad bots drive the verdict; `404`/empty `200` are allow-all `PASS`; WAF is `UNKNOWN`. |
-| 4 | `sitemap-reachable` | B | Sitemap found and reachable | Robots `Sitemap:` first (same-host only), else `/sitemap.xml`; challenge/paywall becomes `UNKNOWN`. |
-| 5 | `sample-status` | B | Sampled pages return 200 | Non-200 sampled pages warn; fetch/network failures stay `UNKNOWN`, not `FAIL`. |
-| 6 | `sample-indexability` | B | No unexpected noindex (meta tag or X-Robots-Tag) | Raw-HTML only; no usable HTML stays `UNKNOWN`. |
-| 7 | `canonical-host` | B | Canonicals point to the same host / sensible URL | Off-host, invalid or missing canonical tags warn; raw HTML required. |
-| 8 | `ads-txt-reachable` | A | ads.txt reachable | Gated on monetization signals or `publisher` profile; no ad signals is `NOT_APPLICABLE`; managed redirects recognized. |
-| 9 | `ads-txt-publisher` | A | ads.txt has the Google line for the pub ID on the pages | Matches last-4 of the page publisher ID to a `google.com` seller line; no ID is `NOT_APPLICABLE`. |
-| 10 | `ad-script` | A | Ad script seen on sampled pages | No ad script in raw HTML is `UNKNOWN` (`reason=js`), never `WARN`. |
-| 11 | `analytics-tag` | A | Analytics tag (GA4/GTM) seen on sampled pages | No tag in raw HTML is `UNKNOWN` (`reason=js`); tags may load later. |
-| 12 | `structured-data-types` | D | Structured-data types found (info only) | Informational only; never fails. |
-| 13 | `https-hsts` | C | HTTPS & HSTS | HTTPS with mixed content fails; valid HSTS requires one `max-age >= 86400` without duplicates; local mode is `NOT_APPLICABLE`. |
-| 14 | `redirect-chain` | B | Redirect chain | HTTPS→HTTP downgrade and >5 redirects fail; loops warn; >2 followed hops warn. |
-| 15 | `canonical-integrity` | B | Canonical tag | Conflicting/invalid canonical fails; repeated, cross-domain or missing canonical warns when clear from raw HTML. |
-| 16 | `ads-txt-hygiene` | A | ads.txt hygiene | Counts valid/duplicate/malformed/missing-relationship lines; >1,000 records warns; absent file is `NOT_APPLICABLE`. |
-| 17 | `sitemap-health` | B | Sitemap health | Valid XML plus membership checks; sampled `404`/`410` or `noindex` fails; optional `lastmod` is informational only. |
-| 18 | `latency-payload` | D | Server TTFB & payload | WARN above 800 ms server TTFB, FAIL above 1,800 ms; HTML bytes advisory; DNS/TCP/TLS measured separately to avoid handshake false positives. |
-| 19 | `consent-ad-signals` | A | Consent & ad tag signals | Raw-HTML pairing of ad tags with CMP/TCF markers; HTTP ad/CMP references on HTTPS fail; no ads stays `UNKNOWN`. |
-| 20 | `structured-open-graph` | D | Structured data & Open Graph | Malformed JSON-LD fails; missing title/description/og:title/og:image warns only when clear from raw HTML; otherwise `UNKNOWN`. |
+| ID | Key | Domain | Title |
+| --- | --- | --- | --- |
+| 1 | [`homepage-https`](docs/checks.md#homepage-https) | C | Homepage over HTTPS (200, ≤2 redirects) |
+| 2 | [`host-canonicalization`](docs/checks.md#host-canonicalization) | B | www/non-www and http→https consistent |
+| 3 | [`robots-access`](docs/checks.md#robots-access) | B | robots.txt reachable; search & ad bots allowed |
+| 4 | [`sitemap-reachable`](docs/checks.md#sitemap-reachable) | B | Sitemap found and reachable |
+| 5 | [`sample-status`](docs/checks.md#sample-status) | B | Sampled pages return 200 |
+| 6 | [`sample-indexability`](docs/checks.md#sample-indexability) | B | No unexpected noindex (meta tag or X-Robots-Tag) |
+| 7 | [`canonical-host`](docs/checks.md#canonical-host) | B | Canonicals point to the same host / sensible URL |
+| 8 | [`ads-txt-reachable`](docs/checks.md#ads-txt-reachable) | A | ads.txt reachable |
+| 9 | [`ads-txt-publisher`](docs/checks.md#ads-txt-publisher) | A | ads.txt has the Google line for the pub ID on the pages |
+| 10 | [`ad-script`](docs/checks.md#ad-script) | A | Ad script seen on sampled pages |
+| 11 | [`analytics-tag`](docs/checks.md#analytics-tag) | A | Analytics tag (GA4/GTM) seen on sampled pages |
+| 12 | [`structured-data-types`](docs/checks.md#structured-data-types) | D | Structured-data types found (info only) |
+| 13 | [`https-hsts`](docs/checks.md#https-hsts) | C | HTTPS & HSTS |
+| 14 | [`redirect-chain`](docs/checks.md#redirect-chain) | B | Redirect chain |
+| 15 | [`canonical-integrity`](docs/checks.md#canonical-integrity) | B | Canonical tag |
+| 16 | [`ads-txt-hygiene`](docs/checks.md#ads-txt-hygiene) | A | ads.txt hygiene |
+| 17 | [`sitemap-health`](docs/checks.md#sitemap-health) | B | Sitemap health |
+| 18 | [`latency-payload`](docs/checks.md#latency-payload) | D | Server TTFB & payload |
+| 19 | [`consent-ad-signals`](docs/checks.md#consent-ad-signals) | A | Consent & ad tag signals |
+| 20 | [`structured-open-graph`](docs/checks.md#structured-open-graph) | D | Structured data & Open Graph |
 
-### Exit Code Reference
+Domains: **A** Monetization & Ad Stack · **B** Crawl & Indexing · **C** Security & Transport · **D** Performance & Metadata.
+
+### Exit Codes
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Clean, or below the `--fail-on` threshold. `UNKNOWN` and `NOT_APPLICABLE` never trigger exit `3`. |
-| `1` | Runtime or unexpected error (unreadable file, JSON parse failure, fetch failure outside a report). |
-| `2` | Invalid CLI usage: bad flag, missing argument, invalid enum value or unknown subcommand. |
-| `3` | Policy threshold triggered by `check --fail-on` (`warn` or `fail`) or `diff --fail-on` (`regression` or `any-change`). |
-
-`diff --fail-on regression` exits `3` for `REGRESSION` and `COVERAGE_LOST` entries. `--fail-on any-change` also exits `3` for improvements or coverage gains. SARIF output maps check IDs to rules `CV001`–`CV020`; see [docs/ci-and-sarif.md](docs/ci-and-sarif.md).
+| `0` | Clean, or below the configured `--fail-on` threshold (`UNKNOWN` and `NOT_APPLICABLE` never fail) |
+| `1` | Runtime error (unreadable file, JSON parse failure, unexpected error) |
+| `2` | Invalid CLI usage or invalid `crawlvet.config.json` |
+| `3` | Policy threshold or expectation triggered (`--fail-on` / `--config`) |
 
 ---
 
-## Honest Limitations
+## Deliberate Non-Goals
 
-> ### What CrawlVet Deliberately Does Not Do
->
-> - **No headless JS execution or rendered DOM.** CrawlVet sends raw HTTP GET requests without JavaScript, cookies or a browser. JavaScript-injected ad scripts, analytics and consent tooling stay `UNKNOWN` (`reason=js`).
-> - **No WAF bypassing, CAPTCHA solving or crawler impersonation.** A `202`/`403`/`429`/`503` challenge is reported as `UNKNOWN` (`reason=waf`) — a statement about what one polite client saw, not a verdict that the site is broken.
-> - **`UNKNOWN` is never `PASS`.** A paywall, network error, DNS failure, budget skip, robots block or bot challenge is never promoted to a pass. `NOT_APPLICABLE` is also not a pass.
-> - **No SaaS telemetry or tracking.** There are no accounts, no phone-home requests, no analytics beacons and no remote assets in the CLI, MCP server or website. The only network requests are the checked target's own URLs (and only for `check`, `robots <url>`, or MCP `check_url`).
-> - **No revenue, ranking, traffic or intent claims.** Reports are point-in-time observations from one client IP. Findings do not predict rankings, traffic, ad yield or operator intent; `HTTP 402` absence does not prove no closed pilot exists.
-> - **No seller-authorization proof in offline `ads.txt` lint.** `crawlvet ads` parses IAB Tech Lab ads.txt structure and common mistakes; it is not a seller lookup, registry check or authorization verification.
-> - **No full-site crawl.** A live check uses at most 10 physical requests and samples at most 2 content pages by default. `requestsUsed` and `coverage` make partial runs explicit.
-> - **No production data-plane mutations.** CrawlVet is a read-only checker; it never edits `robots.txt`, `ads.txt`, DNS, CDN, CMS or search-console data. Fix playbooks describe steps for a human or agent to apply.
+- No JavaScript execution, headless browser, Playwright, or Chromium runtime.
+- No database, user accounts, hosted SaaS backend, or paid tiers.
+- No cookies, custom spoofing headers, CAPTCHA handling, or WAF-bypass behavior.
+- No telemetry, analytics beacons, or remote CDN/font dependencies.
+- No mutations to target websites, DNS, CDN, CMS, `robots.txt`, or `ads.txt`.
+- No arbitrary local or private-network access in `crawlvet-mcp` (`allowLocal` is rejected with `-32602`).
+- No invented "SEO scores", ranking predictions, traffic forecasts, or revenue claims.
 
 ---
 
-## Documentation & Repository Map
+## Documentation
 
-| Resource | What is inside |
+| Doc | Contents |
 | --- | --- |
-| [docs/use-cases.md](docs/use-cases.md) | Copy-paste recipes for all 7 personas, loopback previews, agency audits, WordPress updates, publishers, batch research and MCP/SKILL workflows. |
-| [docs/checks-reference.md](docs/checks-reference.md) | All 20 checks, exact thresholds, status rules, profiles, 10-bot groups, `/llms.txt` states, budget reservation and Checker v3 noise-prevention rules. |
-| [docs/ci-and-sarif.md](docs/ci-and-sarif.md) | GitHub Action inputs/outputs, PR preview gates, generic CI exit codes, and SARIF 2.1.0 `CV001`–`CV020` mapping. |
-| [docs/mcp-and-agents.md](docs/mcp-and-agents.md) | Client configs, all five read-only tool schemas, response budgets, and the SSRF-locked-ON invariant. |
-| [schemas/report.v3.schema.json](schemas/report.v3.schema.json) | JSON Schema draft 2020-12 for `CheckReport` v3. |
-| [schemas/diff.v1.schema.json](schemas/diff.v1.schema.json) | JSON Schema draft 2020-12 for `ReportDiff` v1. |
-| [llms.txt](llms.txt) · [llms-full.txt](llms-full.txt) · [SKILL.md](SKILL.md) | AI-agent discovery pack, full single-file reference and agent workflow skill. |
-| [examples/pr-preview-gate.yml](examples/pr-preview-gate.yml) | PR preview URL or loopback preview server gate. |
-| [examples/before-after-release-diff.yml](examples/before-after-release-diff.yml) | Baseline, deploy, re-check and regression diff gate. |
-| [examples/code-scanning-sarif.yml](examples/code-scanning-sarif.yml) | SARIF 2.1.0 generation and Code Scanning upload. |
-| [examples/scheduled-monitor.yml](examples/scheduled-monitor.yml) | Scheduled read-only monitor with artifacts and step summary. |
-| [200-site crawler report](https://crawlvet.dev/study/200-site-crawler-report/) · [CSV datasets](https://crawlvet.dev/study/data/) | Aggregate December 26, 2026 study with downloadable datasets. |
-| [robots.txt 10-bot checker](https://crawlvet.dev/robots-txt-checker/) · [ads.txt validator](https://crawlvet.dev/ads-txt-checker/) · [playbook reference](https://crawlvet.dev/playbooks/) | Local-only browser tools and the rendered 20-check playbook reference. |
-| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md) | Contribution workflow, threat model and reporting, community standards, and release notes. |
+| [docs/quickstart.md](docs/quickstart.md) | Install, commands, flags, output formats, stdin and multi-file usage |
+| [docs/compare-deployments.md](docs/compare-deployments.md) | Before/after diffing, transition classes, `--allow-target-mapping`, `/compare/` |
+| [docs/configuration.md](docs/configuration.md) | `crawlvet.config.json` v1 fields, expectations, ignores, hardcoded safety rules |
+| [docs/github-actions.md](docs/github-actions.md) | `shivammodiin/crawlvet@v1` inputs, outputs, SARIF 2.1.0, example workflows |
+| [docs/wordpress-maintenance.md](docs/wordpress-maintenance.md) | Pre/post plugin and theme update checks and common WordPress playbooks |
+| [docs/robots-and-ai-crawlers.md](docs/robots-and-ai-crawlers.md) | 10-bot matrix semantics (`Google-Extended`, `ChatGPT-User`, ad crawlers, `/llms.txt`) |
+| [docs/checks.md](docs/checks.md) | All 20 canonical checks (`#homepage-https` … `#structured-open-graph`) and thresholds |
+| [docs/mcp.md](docs/mcp.md) | Client configs (Claude Desktop, Cursor, Windsurf, Codex CLI, OpenCode) and 5 tools |
+| [docs/sdk.md](docs/sdk.md) | Minimal typed TypeScript SDK exported from `crawlvet` |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Exit codes, WAF `UNKNOWN` results, coverage loss, SSRF blocks, local previews |
+| [docs/methodology.md](docs/methodology.md) | Tranco `ZZ79G` Dec 26, 2026 study methodology, tables, and caveats |
+| [llms.txt](llms.txt) · [llms-full.txt](llms-full.txt) · [SKILL.md](SKILL.md) | Agent/docs discovery index, full technical digest, and workflow skill |
+| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) | Contribution rules, SSRF threat model, release history |
 
-## License
-
-[MIT](LICENSE) © 2026 CrawlVet Contributors · [github.com/crawlvet/crawlvet](https://github.com/crawlvet/crawlvet)
+MIT License · Node `>=22.14.0` (npm `>=11.5.1` for OIDC Trusted Publishing) · `43` test files / `587` passing tests at Gate 2 · [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet)

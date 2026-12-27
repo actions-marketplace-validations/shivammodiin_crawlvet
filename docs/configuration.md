@@ -1,0 +1,79 @@
+# Configuration (`crawlvet.config.json`)
+
+CrawlVet reads declarative expected-state policy from a JSON file conforming to [schemas/config.v1.schema.json](../schemas/config.v1.schema.json). Pass `--config <file>` to `check` or `diff`, or place `crawlvet.config.json` in the working directory for automatic detection.
+
+Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit with code **`2`**.
+
+## Example
+
+```json
+{
+  "$schema": "https://crawlvet.dev/schemas/config.v1.schema.json",
+  "version": 1,
+  "profile": "publisher",
+  "criticalPaths": ["/", "/pricing", "/docs/getting-started"],
+  "expect": {
+    "canonicalHost": "example.com",
+    "indexablePaths": ["/", "/pricing"],
+    "robots": {
+      "Googlebot": "allow",
+      "AdsBot-Google": "allow",
+      "Mediapartners-Google": "allow",
+      "OAI-SearchBot": "allow",
+      "ChatGPT-User": "allow",
+      "PerplexityBot": "observe",
+      "Google-Extended": "observe",
+      "GPTBot": "disallow",
+      "ClaudeBot": "disallow",
+      "CCBot": "disallow"
+    },
+    "adsTxt": {
+      "requiredLines": [
+        "google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0"
+      ]
+    }
+  },
+  "ignore": [
+    {
+      "checkId": 18,
+      "reason": "Staging host runs on a single cold-start container; production is cached."
+    }
+  ],
+  "policy": {
+    "failOn": "fail",
+    "coverageLoss": "warn"
+  }
+}
+```
+
+## Schema fields
+
+| Field | Contract |
+| --- | --- |
+| `version` | Required constant `1`. |
+| `profile` | Optional: `auto`, `saas`, `publisher`, `docs`, or `ci`. Note: `ci` defaults `failOn` to `fail` when neither CLI nor config sets it. |
+| `criticalPaths` | Optional array of `1–3` unique same-origin paths starting with `/` (no `//`, schemes, whitespace, backslashes, or control characters). |
+| `expect.canonicalHost` | Optional lowercase ASCII DNS hostname (no scheme, port, path, IP literal, query, or fragment). |
+| `expect.indexablePaths` | Optional subset (`0–3` unique paths) of `criticalPaths`. Entries not present in `criticalPaths` fail validation (`exit 2`). |
+| `expect.robots` | Optional map over the 10 canonical bot tokens (`Googlebot`, `AdsBot-Google`, `Mediapartners-Google`, `OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Google-Extended`, `GPTBot`, `ClaudeBot`, `CCBot`) to `allow`, `disallow`, or `observe`. |
+| `expect.adsTxt.requiredLines` | Optional array of unique IAB seller lines (`domain, publisherId, DIRECT\|RESELLER[, certAuthorityId]`). |
+| `ignore[]` | Optional array (max `20` items) of `{ checkId: 1..20, reason: string }`. `reason` trimmed length must be `8–240` characters with no control characters. Raw evidence is **preserved** and surfaced on stderr as ignored, never rewritten as `PASS`. |
+| `policy.failOn` | Optional: `never`, `warn`, `fail`, or `regression`. |
+| `policy.coverageLoss` | Optional: `warn` (default) or `ignore`. |
+
+Precedence: explicit CLI flags override `crawlvet.config.json`, which overrides profile defaults. Passing `--fail-on never` suppresses exit `3` on the CLI while still printing expectation violations to stderr.
+
+## Hardcoded security limits
+
+Config files use `additionalProperties: false` and explicitly reject security-weakening keys (`allowLocal`, `allow_local`, `ssrf`, `disableSsrf`, `bypassRobots`, `ignoreRobots`, `maxRequests`, `headers`, `cookies`, `proxy`, `userAgent`, `timeout`, `followRedirects`, `insecure`, `rejectUnauthorized`, and prototype-pollution keys) with exit `2`.
+
+A config file can **never**:
+
+- enable `allowLocal` or weaken SSRF / connect-time IP pinning;
+- bypass `robots.txt` for `CrawlVet-check/1.0`;
+- exceed `MAX_REQUESTS_PER_RUN = 10`;
+- inject cookies, custom spoofing headers, or proxies.
+
+Note: omit `$schema` if your editor validates with `additionalProperties: false` strictly against the local schema file, or use `schemas/config.v1.schema.json` directly in your IDE config (since the schema itself sets `additionalProperties: false` on the root object).
+
+Next: [GitHub Actions](github-actions.md) · [Troubleshooting](troubleshooting.md)

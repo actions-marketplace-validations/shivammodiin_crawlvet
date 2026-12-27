@@ -1,0 +1,81 @@
+# Builds a Next.js app, serves it locally on loopback (127.0.0.1:3000), runs
+# CrawlVet against the preview, stops the server, and always uploads the JSON
+# and portable HTML reports (including when --fail-on exits 3).
+#
+# To check a hosted preview deployment instead, remove the local build/server
+# steps, set `target` to your preview URL, and set `allow-local` to 'false'.
+name: CrawlVet Next.js PR Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crawlvet:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+
+      - name: Install dependencies and build Next.js
+        run: |
+          npm ci
+          npm run build
+
+      - name: Start local Next.js preview server
+        run: |
+          npx --no-install next start --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/next-preview.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/next-preview.pid"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Next.js preview server did not become ready in time." >&2
+          cat "$RUNNER_TEMP/next-preview.log" >&2
+          exit 1
+
+      - name: Run CrawlVet check
+        uses: shivammodiin/crawlvet@v1
+        with:
+          mode: check
+          target: http://127.0.0.1:3000
+          profile: auto
+          fail-on: fail
+          allow-local: 'true'
+          json-file: reports/crawlvet-report.json
+          html-file: reports/crawlvet-report.html
+          annotations: 'true'
+          summary: 'true'
+
+      - name: Stop local preview server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/next-preview.pid" ]; then
+            PID=$(cat "$RUNNER_TEMP/next-preview.pid")
+            kill "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+          fi
+
+      - name: Upload CrawlVet reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crawlvet-nextjs-preview-${{ github.run_number }}
+          path: |
+            reports/crawlvet-report.json
+            reports/crawlvet-report.html
+          retention-days: 14
+          if-no-files-found: ignore

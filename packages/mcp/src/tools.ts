@@ -7,11 +7,16 @@
  * reserved hosts before any network activity.
  */
 import { isIP } from 'node:net';
-import { analyzeAdsTxt, analyzeRobotsTxt, type CheckProfile, checkTarget } from '@crawlvet/checker';
+import {
+  analyzeAdsTxt,
+  analyzeRobotsTxt,
+  type CheckProfile,
+  checkTarget,
+  isBlockedAddress,
+} from '@crawlvet/checker';
 import { CHECK_COUNT } from '@crawlvet/core';
 import { compareReports } from '@crawlvet/diff';
 import { getPlaybook } from '@crawlvet/playbooks';
-import ipaddr from 'ipaddr.js';
 import {
   compactAdsAnalysis,
   compactCheckReport,
@@ -307,19 +312,7 @@ function normalizeHost(hostname: string): string {
 }
 
 function isPublicIp(address: string): boolean {
-  let parsed: ipaddr.IPv4 | ipaddr.IPv6;
-  try {
-    parsed = ipaddr.parse(address);
-  } catch {
-    return false;
-  }
-  if (parsed.kind() === 'ipv6') {
-    const v6 = parsed as ipaddr.IPv6;
-    if (v6.isIPv4MappedAddress()) {
-      parsed = v6.toIPv4Address();
-    }
-  }
-  return parsed.range() === 'unicast';
+  return !isBlockedAddress(address);
 }
 
 export interface ScreenedTarget {
@@ -466,8 +459,8 @@ function runCheckRobotsAi(args: unknown, deps: ToolDeps): ToolCallOutcome {
   if (typeof content !== 'string') {
     return invalidParams('content must be a string');
   }
-  if (content.length > 2_000_000) {
-    return invalidParams('content is too large (max 512 KiB of robots.txt text)');
+  if (Buffer.byteLength(content, 'utf8') > 512 * 1024) {
+    return toolErrorPayload({ ok: false, reason: 'Use at most 512 KiB of robots.txt text.' });
   }
   const rawPaths = parsed.record['paths'];
   let paths: string[] | undefined;
@@ -504,8 +497,8 @@ function runCheckAdsTxt(args: unknown, deps: ToolDeps): ToolCallOutcome {
   if (typeof content !== 'string') {
     return invalidParams('content must be a string');
   }
-  if (content.length > 1_000_000) {
-    return invalidParams('content is too large (max 128 KiB of ads.txt text)');
+  if (Buffer.byteLength(content, 'utf8') > 128 * 1024) {
+    return toolErrorPayload({ ok: false, reason: 'Use at most 128 KiB of ads.txt text.' });
   }
   try {
     const analysis = deps.analyzeAdsTxt(content);

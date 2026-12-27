@@ -21,6 +21,7 @@ import {
 export interface PrettyReportOptions {
   colors?: Colors;
   explain?: boolean;
+  quiet?: boolean;
 }
 
 function defaultColors(colors?: Colors): Colors {
@@ -113,10 +114,10 @@ function renderTimingLine(report: CliReport): string | undefined {
   if (server !== undefined && total !== undefined) {
     const handshake = Math.max(0, total - server);
     const share = total > 0 ? Math.round((handshake / total) * 100) : 0;
-    return `Timing: server TTFB ${Math.round(server)} ms / total TTFB ${Math.round(total)} ms (handshake share ${share}%)`;
+    return `Timing: post-TLS TTFB ${Math.round(server)} ms / total TTFB ${Math.round(total)} ms (handshake share ${share}%)`;
   }
   if (server !== undefined) {
-    return `Timing: server TTFB ${Math.round(server)} ms`;
+    return `Timing: post-TLS TTFB ${Math.round(server)} ms`;
   }
   if (total !== undefined) {
     return `Timing: total TTFB ${Math.round(total)} ms`;
@@ -136,6 +137,10 @@ function renderAttentionLines(report: CliReport, colors: Colors, explain: boolea
     });
 
   if (attention.length === 0) {
+    const counts = countStatuses(report.results);
+    if (counts.unknown > 0) {
+      return ['  Completed with incomplete evidence.'];
+    }
     return ['  All applicable checks passed.'];
   }
   const lines: string[] = [];
@@ -163,6 +168,29 @@ function renderAttentionLines(report: CliReport, colors: Colors, explain: boolea
 export function renderPrettyReport(report: CliReport, options: PrettyReportOptions = {}): string {
   const colors = defaultColors(options.colors);
   const counts = countStatuses(report.results);
+  const unknowns = report.results.filter((result) => result.status === 'UNKNOWN');
+
+  if (options.quiet === true) {
+    const quietLines: string[] = [];
+    if (counts.attention > 0) {
+      quietLines.push(...renderAttentionLines(report, colors, options.explain === true));
+    }
+    if (unknowns.length > 0) {
+      quietLines.push(
+        colors.magenta(
+          `Completed with incomplete evidence (${unknowns.length} could not check; UNKNOWN is never PASS).`,
+        ),
+      );
+      for (const result of unknowns) {
+        const reason = result.reason !== undefined ? `reason=${result.reason} ` : '';
+        quietLines.push(
+          `  #${result.id} ${result.key}  ${colors.magenta('UNKNOWN')}  ${reason}- ${result.evidence}`,
+        );
+      }
+    }
+    return quietLines.length === 0 ? '' : `${quietLines.join('\n')}\n`;
+  }
+
   const total = reportCheckTotal(report.results);
   const lines: string[] = [];
 
@@ -175,6 +203,13 @@ export function renderPrettyReport(report: CliReport, options: PrettyReportOptio
         `req ${report.requestsUsed}/${report.maxRequests}`,
     ),
   );
+  if (counts.unknown > 0) {
+    lines.push(
+      colors.magenta(
+        `Completed with incomplete evidence (${counts.unknown} could not check; UNKNOWN is never PASS).`,
+      ),
+    );
+  }
   lines.push('');
 
   lines.push(colors.bold(`Attention (${counts.attention})`));
@@ -207,7 +242,6 @@ export function renderPrettyReport(report: CliReport, options: PrettyReportOptio
     lines.push('');
   }
 
-  const unknowns = report.results.filter((result) => result.status === 'UNKNOWN');
   lines.push(colors.bold(`Could Not Check (${unknowns.length})`));
   if (unknowns.length === 0) {
     lines.push('  Nothing was skipped; UNKNOWN is never PASS.');
@@ -277,8 +311,57 @@ function diffKindOrder(kind: string): number {
   }
 }
 
-export function renderPrettyDiff(diff: CliDiff, options: { colors?: Colors } = {}): string {
+export function renderPrettyDiff(
+  diff: CliDiff,
+  options: { colors?: Colors; quiet?: boolean } = {},
+): string {
   const colors = defaultColors(options.colors);
+  const changed = diff.entries
+    .filter((entry) => entry.kind !== 'UNCHANGED')
+    .slice()
+    .sort((a, b) => {
+      const order = diffKindOrder(a.kind) - diffKindOrder(b.kind);
+      return order !== 0 ? order : a.id - b.id;
+    });
+
+  if (options.quiet === true) {
+    const quietLines: string[] = [];
+    if (!diff.comparable) {
+      quietLines.push(
+        colors.magenta(
+          `Not comparable: ${diff.reason ?? 'UNKNOWN'} - reports cannot be compared check by check.`,
+        ),
+      );
+    }
+    for (const entry of changed) {
+      const paint = diffKindColor(entry.kind, colors);
+      const before = entry.before === '' ? '?' : entry.before;
+      const after = entry.after === '' ? '?' : entry.after;
+      quietLines.push(
+        `${paint(`[${entry.kind}]`)} ${colors.bold(`#${entry.id} ${entry.key}`)}: ${before} \u2192 ${after}`,
+      );
+      if (entry.message !== undefined) {
+        quietLines.push(...wrapText(entry.message, 100, '    '));
+      }
+    }
+    for (const entry of diff.pageChanges) {
+      const paint = diffKindColor(entry.kind, colors);
+      quietLines.push(
+        `  ${paint(`[${entry.kind}]`)} ${entry.url} ${colors.gray(`(${entry.field})`)}: ${entry.from} \u2192 ${entry.to}`,
+      );
+      if (entry.message !== undefined) {
+        quietLines.push(...wrapText(entry.message, 100, '      '));
+      }
+    }
+    for (const entry of diff.botChanges) {
+      const paint = diffKindColor(entry.kind, colors);
+      quietLines.push(
+        `  ${paint(`[${entry.kind}]`)} ${entry.bot}: ${entry.from} \u2192 ${entry.to}`,
+      );
+    }
+    return quietLines.length === 0 ? '' : `${quietLines.join('\n')}\n`;
+  }
+
   const lines: string[] = [];
   const headingParts = ['CrawlVet diff'];
   if (diff.label !== undefined) {
@@ -311,14 +394,6 @@ export function renderPrettyDiff(diff: CliDiff, options: { colors?: Colors } = {
       `${c.notComparable} not comparable \u00b7 ${c.unchanged} unchanged`,
   );
   lines.push('');
-
-  const changed = diff.entries
-    .filter((entry) => entry.kind !== 'UNCHANGED')
-    .slice()
-    .sort((a, b) => {
-      const order = diffKindOrder(a.kind) - diffKindOrder(b.kind);
-      return order !== 0 ? order : a.id - b.id;
-    });
 
   if (changed.length === 0) {
     lines.push('No check status changes between the two reports.');
@@ -364,9 +439,15 @@ export function renderPrettyDiff(diff: CliDiff, options: { colors?: Colors } = {
 
 export function renderPrettyRobots(
   analysis: CliRobotsAnalysis,
-  options: { colors?: Colors } = {},
+  options: { colors?: Colors; quiet?: boolean } = {},
 ): string {
   const colors = defaultColors(options.colors);
+  if (options.quiet === true) {
+    if (analysis.warnings.length === 0) {
+      return '';
+    }
+    return `${analysis.warnings.map((warning) => `  - ${warning}`).join('\n')}\n`;
+  }
   const lines: string[] = [];
   lines.push(colors.bold('CrawlVet robots.txt analysis'));
   if (analysis.paths.length > 0) {
@@ -401,9 +482,26 @@ export function renderPrettyRobots(
 
 export function renderPrettyAds(
   analysis: CliAdsAnalysis,
-  options: { colors?: Colors } = {},
+  options: { colors?: Colors; quiet?: boolean } = {},
 ): string {
   const colors = defaultColors(options.colors);
+  if (options.quiet === true) {
+    if (analysis.issues.length === 0) {
+      return '';
+    }
+    return `${analysis.issues
+      .map((issue) => {
+        const where = issue.line !== undefined ? `line ${issue.line} ` : '';
+        const paint =
+          issue.severity === 'error'
+            ? colors.red
+            : issue.severity === 'warning'
+              ? colors.yellow
+              : colors.gray;
+        return `  ${where}[${paint(issue.severity)}] ${issue.message}`;
+      })
+      .join('\n')}\n`;
+  }
   const lines: string[] = [];
   lines.push(colors.bold('CrawlVet ads.txt analysis'));
   const counts: string[] = [];

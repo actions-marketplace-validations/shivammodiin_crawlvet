@@ -61,7 +61,7 @@ describe('SARIF 2.1.0 renderer', () => {
     expect(run).toBeDefined();
     expect(run?.tool.driver.name).toBe('crawlvet');
     expect(run?.tool.driver.version).toBe('1.0.0');
-    expect(run?.tool.driver.informationUri).toBe('https://github.com/crawlvet/crawlvet');
+    expect(run?.tool.driver.informationUri).toBe('https://github.com/shivammodiin/crawlvet');
     expect(run?.invocations[0]?.executionSuccessful).toBe(true);
   });
 
@@ -83,7 +83,7 @@ describe('SARIF 2.1.0 renderer', () => {
       expect(rule.shortDescription.text).toBe(definition.title);
       expect(rule.fullDescription.text.length).toBeGreaterThan(0);
       expect(rule.helpUri).toBe(
-        `https://github.com/crawlvet/crawlvet/blob/main/docs/checks.md#${definition.key}`,
+        `https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md#${definition.key}`,
       );
       expect(rule.help.markdown).toContain('### Rollback');
       const playbook = getPlaybook(definition.id);

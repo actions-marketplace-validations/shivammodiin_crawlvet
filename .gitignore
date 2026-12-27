@@ -1,6 +1,7 @@
 node_modules/
 dist/
 site/dist/
+packages/cli/schemas/
 coverage/
 *.log
 .env

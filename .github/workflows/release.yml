@@ -1,0 +1,157 @@
+# Publishes `crawlvet` and `crawlvet-mcp` to npm using OIDC Trusted Publishing
+# (id-token: write + provenance attestation). No static registry token is used.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify, build and dry-run pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js 22.14.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+
+      - name: Enable Corepack and install dependencies
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: corepack pnpm lint
+
+      - name: Typecheck
+        run: corepack pnpm typecheck
+
+      - name: Test
+        run: corepack pnpm test
+
+      - name: Build packages
+        run: corepack pnpm build
+
+      - name: Build static site
+        run: corepack pnpm site:build
+
+      - name: Verify versions, schemas, server.json and pack contents
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: |
+          node -e "
+          const fs = require('node:fs');
+          const tag = (process.env.RELEASE_TAG || '').replace(/^v/, '');
+          const requiredSchemas = [
+            'config.v1.schema.json',
+            'diff.v1.schema.json',
+            'report.v3.schema.json',
+          ];
+          for (const file of requiredSchemas) {
+            JSON.parse(fs.readFileSync('schemas/' + file, 'utf8'));
+            JSON.parse(fs.readFileSync('packages/cli/schemas/' + file, 'utf8'));
+          }
+          const server = JSON.parse(fs.readFileSync('server.json', 'utf8'));
+          const cliPkg = JSON.parse(fs.readFileSync('packages/cli/package.json', 'utf8'));
+          const mcpPkg = JSON.parse(fs.readFileSync('packages/mcp/package.json', 'utf8'));
+          if (tag === '' || cliPkg.version !== tag || mcpPkg.version !== tag || server.version !== tag) {
+            throw new Error('Tag ' + tag + ' does not match cli=' + cliPkg.version + ', mcp=' + mcpPkg.version + ', server=' + server.version);
+          }
+          if (server.name !== mcpPkg.mcpName) {
+            throw new Error('server.json name does not match packages/mcp/package.json mcpName');
+          }
+          if (typeof server.description !== 'string' || server.description.length > 100) {
+            throw new Error('server.json description exceeds 100 characters');
+          }
+          for (const [label, pkg] of [['packages/cli', cliPkg], ['packages/mcp', mcpPkg]]) {
+            for (const [dep, spec] of Object.entries(pkg.dependencies ?? {})) {
+              if (String(spec).startsWith('workspace:') || String(spec).startsWith('catalog:')) {
+                throw new Error(label + ' has non-publishable dependency ' + dep + ': ' + spec);
+              }
+            }
+            for (const hook of ['preinstall', 'install', 'postinstall']) {
+              if (pkg.scripts && Object.hasOwn(pkg.scripts, hook)) {
+                throw new Error(label + ' must not define lifecycle script ' + hook);
+              }
+            }
+          }
+          console.log('release metadata verified for version ' + tag);
+          "
+          (cd packages/cli && npm pack --dry-run)
+          (cd packages/mcp && npm pack --dry-run)
+
+      - name: Upload dry-run pack verification artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verify-${{ github.run_number }}
+          path: |
+            packages/cli/dist
+            packages/cli/schemas
+            packages/mcp/dist
+          retention-days: 7
+
+  publish:
+    name: Publish to npm via OIDC Trusted Publishing
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js 24 (no cache; bundles npm >= 11.5.1 for OIDC)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          node -v
+          npm -v
+          VERIFIED_NPM=$(npm -v)
+          node -e "
+            const [maj, min, pat] = process.argv[1].split('.').map((n) => Number.parseInt(n, 10));
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            if (!ok) throw new Error('npm >= 11.5.1 required for OIDC Trusted Publishing, got ' + process.argv[1]);
+          " "$VERIFIED_NPM"
+
+      - name: Enable Corepack, install cleanly (no cache), build and pack tarballs
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm build
+          mkdir -p .release-packs
+          (cd packages/cli && corepack pnpm pack --pack-destination ../../.release-packs)
+          (cd packages/mcp && corepack pnpm pack --pack-destination ../../.release-packs)
+
+      - name: Publish crawlvet via OIDC provenance
+        run: npm publish .release-packs/crawlvet-*.tgz --provenance --access public
+
+      - name: Publish crawlvet-mcp via OIDC provenance
+        run: npm publish .release-packs/crawlvet-mcp-*.tgz --provenance --access public
