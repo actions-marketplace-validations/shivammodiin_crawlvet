@@ -92,7 +92,7 @@ Every tool declares strict MCP annotations (`readOnlyHint: true`, `destructiveHi
 ## Registry and directory readiness
 
 - **Official MCP Registry ID:** `io.github.shivammodiin/crawlvet` — [`server.json`](https://github.com/shivammodiin/crawlvet/blob/main/server.json) (schema `2025-12-11`, npm package `crawlvet-mcp@1.0.0`, `stdio` transport, matching `"mcpName": "io.github.shivammodiin/crawlvet"` in `package.json`).
-- **Glama metadata readiness:** [`glama.json`](https://github.com/shivammodiin/crawlvet/blob/main/glama.json) (maintainer `shivammodiin`, zero personal emails; ready for Glama indexing at [glama.ai/mcp/servers](https://glama.ai/mcp/servers)).
+- **Glama listing:** [CrawlVet MCP on Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet). Maintainer metadata is in [`glama.json`](https://github.com/shivammodiin/crawlvet/blob/main/glama.json).
 
 ## Protocol
 
