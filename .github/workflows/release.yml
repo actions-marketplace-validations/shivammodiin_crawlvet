@@ -7,7 +7,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*.*.*'
   release:
     types:
       - published
@@ -61,7 +61,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
         run: |
-          node -e "
+          node <<'EOF'
           const fs = require('node:fs');
           const tag = (process.env.RELEASE_TAG || '').replace(/^v/, '');
           const requiredSchemas = [
@@ -98,7 +98,7 @@ jobs:
             }
           }
           console.log('release metadata verified for version ' + tag);
-          "
+          EOF
           (cd packages/cli && npm pack --dry-run)
           (cd packages/mcp && npm pack --dry-run)
 
@@ -137,13 +137,13 @@ jobs:
         run: |
           node -v
           npm -v
-          VERIFIED_NPM=$(npm -v)
-          node -e "
-            const [maj, min, pat] = process.argv[1].split('.').map((n) => Number.parseInt(n, 10));
-            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
-            if (!ok) throw new Error('npm >= 11.5.1 required for OIDC Trusted Publishing (use >= 11.15.0 for manual npm stage publish), got ' + process.argv[1]);
-            console.log('verified npm ' + process.argv[1] + ' for OIDC Trusted Publishing');
-          " "$VERIFIED_NPM"
+          node - "$(npm -v)" <<'EOF'
+          const version = process.argv[2];
+          const [maj, min, pat] = version.split('.').map((n) => Number.parseInt(n, 10));
+          const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+          if (!ok) throw new Error('npm >= 11.5.1 required for OIDC Trusted Publishing (use >= 11.15.0 for manual npm stage publish), got ' + version);
+          console.log('verified npm ' + version + ' for OIDC Trusted Publishing');
+          EOF
 
       - name: Enable Corepack, install cleanly (no cache), build and pack tarballs
         run: |
@@ -158,7 +158,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
         run: |
-          node -e "
+          node <<'EOF'
           const { execFileSync } = require('node:child_process');
           const fs = require('node:fs');
           const os = require('node:os');
@@ -247,7 +247,7 @@ jobs:
           } finally {
             fs.rmSync(tmpRoot, { recursive: true, force: true });
           }
-          "
+          EOF
 
       - name: Publish crawlvet via OIDC provenance (idempotent)
         env:
