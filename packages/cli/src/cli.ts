@@ -8,8 +8,8 @@
  *   3 policy threshold triggered by --fail-on
  */
 import {
+  access as fsAccess,
   readdir as fsReaddir,
-  readFile as fsReadFile,
   writeFile as fsWriteFile,
 } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,6 +25,7 @@ import {
 } from '@crawlvet/checker';
 import {
   CHECK_COUNT,
+  type CheckId,
   type CheckReportInput,
   type CrawlVetConfig,
   type EffectivePolicy,
@@ -36,7 +37,6 @@ import {
   renderCheckHtmlReport,
   renderDiffHtmlReport,
   resolveEffectivePolicy,
-  type ViewModelOptions,
   validateConfig,
 } from '@crawlvet/core';
 import { compareReports, isValidCheckReport } from '@crawlvet/diff';
@@ -51,8 +51,10 @@ import {
   type BatchCommand,
   type CheckCommand,
   type DiffCommand,
+  type InitCommand,
   type ParsedCommand,
   type PlaybookCommand,
+  type ProfileArg,
   parseArgs,
   type RenderCommand,
   type RobotsCommand,
@@ -60,11 +62,13 @@ import {
 import { colorEnabled, createColors } from './color.ts';
 import { fetchGuardedText } from './net-guard.ts';
 import {
+  type CliDiffPolicy,
   normalizeAdsAnalysis,
   normalizeDiff,
   normalizeReport,
   normalizeRobotsAnalysis,
 } from './normalize.ts';
+import { decodeTextBuffer, readTextSafe, stripLeadingBom } from './read-text-safe.ts';
 import { renderGithubDiff, renderGithubReport } from './renderers/github.ts';
 import {
   renderMarkdownAds,
@@ -122,7 +126,7 @@ async function readProcessStdin(): Promise<string> {
   for await (const chunk of process.stdin) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return decodeTextBuffer(Buffer.concat(chunks));
 }
 
 const defaultIo: CliIo = {
@@ -134,7 +138,7 @@ const defaultIo: CliIo = {
   },
   env: process.env,
   isTty: process.stdout.isTTY === true,
-  readFile: (filePath) => fsReadFile(filePath, 'utf8'),
+  readFile: readTextSafe,
   writeFile: (filePath, text) => fsWriteFile(filePath, text, 'utf8'),
   readDir: async (dirPath) => {
     const entries = await fsReaddir(dirPath, { withFileTypes: true });
@@ -218,6 +222,7 @@ Usage:
   crawlvet playbook [id|all] [options]
   crawlvet batch --reports <dir> [options]
   crawlvet render <report.json> [options]
+  crawlvet init [--profile <p>] [--out <file>] [--force]
   crawlvet help [command] | --help | -h | --version | -v
 
 Stdin examples:
@@ -311,6 +316,19 @@ Options:
   --quiet | -q                                 Suppress passing/chatter output in pretty mode
   --no-color                                   Disable ANSI colors
 `,
+  init: `Usage: crawlvet init [options]
+
+Generates a minimal, validated crawlvet.config.json offline without overwriting existing files.
+
+Options:
+  --profile auto|saas|publisher|docs|ci        Profile preset (default: auto)
+  --out <file>                                 Output path (default: crawlvet.config.json)
+  --force                                      Overwrite an existing config file
+  --quiet | -q                                 Suppress confirmation line on stdout
+  --no-color                                   Disable ANSI colors
+
+Exit codes: 0 created · 1 runtime · 2 exists without --force / invalid usage
+`,
 };
 
 export function helpText(command?: string): string {
@@ -345,7 +363,7 @@ function resolveColor(cmd: { noColor: boolean; out?: string }, io: CliIo): boole
 
 function parseJsonText(text: string, source: string): unknown {
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(stripLeadingBom(text)) as unknown;
   } catch (error) {
     throw new Error(`Cannot parse JSON in ${source}: ${errorMessage(error)}`);
   }
@@ -367,7 +385,7 @@ function isEnoentError(error: unknown): boolean {
 function parseAndValidateConfig(text: string, configPath: string): CrawlVetConfig {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text) as unknown;
+    parsed = JSON.parse(stripLeadingBom(text)) as unknown;
   } catch (error) {
     throw new UsageError(`Invalid JSON in config file '${configPath}': ${errorMessage(error)}`);
   }
@@ -519,6 +537,73 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
   return evaluation.exitCode;
 }
 
+function rawReportEvidenceForCheck(report: unknown, checkId: number): readonly string[] {
+  if (typeof report !== 'object' || report === null || Array.isArray(report)) {
+    return [];
+  }
+  const results = (report as { results?: unknown }).results;
+  if (!Array.isArray(results)) {
+    return [];
+  }
+  for (const item of results) {
+    if (typeof item === 'object' && item !== null && (item as { id?: unknown }).id === checkId) {
+      const evidence = (item as { evidence?: unknown }).evidence;
+      if (Array.isArray(evidence)) {
+        return evidence.filter((line): line is string => typeof line === 'string');
+      }
+    }
+  }
+  return [];
+}
+
+function buildDiffPolicyView(
+  evaluation: PolicyEvaluation,
+  hasConfig: boolean,
+  before: unknown,
+  after: unknown,
+  isValid: typeof isValidCheckReport,
+): CliDiffPolicy | undefined {
+  const beforeValid = isValid(before);
+  const afterValid = isValid(after);
+  const enrichedIgnored = evaluation.ignoredFindings.map((item) => {
+    const lines = [...item.evidence];
+    if (beforeValid) {
+      for (const line of rawReportEvidenceForCheck(before, item.checkId)) {
+        lines.push(`before: ${line}`);
+      }
+    }
+    if (afterValid) {
+      for (const line of rawReportEvidenceForCheck(after, item.checkId)) {
+        lines.push(`after: ${line}`);
+      }
+    }
+    return {
+      checkId: item.checkId,
+      originalStatus: item.originalStatus,
+      reason: item.reason,
+      evidence: lines,
+    };
+  });
+  const coverageLossWarnings = hasConfig ? [...evaluation.coverageLossWarnings] : [];
+  const expectationViolations = evaluation.expectationViolations.map((v) => ({ ...v }));
+  const unverifiedExpectations = [...evaluation.unverifiedExpectations];
+
+  if (
+    enrichedIgnored.length === 0 &&
+    coverageLossWarnings.length === 0 &&
+    expectationViolations.length === 0 &&
+    unverifiedExpectations.length === 0
+  ) {
+    return undefined;
+  }
+  return {
+    ignoredFindings: enrichedIgnored,
+    coverageLossWarnings,
+    expectationViolations,
+    unverifiedExpectations,
+  };
+}
+
 async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<number> {
   const loaded = await loadConfig(cmd.config, io);
   const beforeText = await io.readFile(cmd.before);
@@ -537,11 +622,32 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
     after,
     Object.keys(compareOptions).length > 0 ? compareOptions : undefined,
   );
+  const policy = resolveEffectivePolicy(
+    {
+      ...(cmd.failOn !== undefined ? { failOn: cmd.failOn } : {}),
+    },
+    loaded.config,
+    'auto',
+  );
+  const hasConfig = loaded.config !== undefined;
+  const evaluation = evaluatePolicy(rawDiff as unknown as PolicyDiffInput, policy);
+  const policyView = buildDiffPolicyView(
+    evaluation,
+    hasConfig,
+    before,
+    after,
+    deps.isValidCheckReport,
+  );
+
   const diff = normalizeDiff(rawDiff);
+  if (policyView !== undefined) {
+    diff.policy = policyView;
+  }
 
   let output: string;
   switch (cmd.format) {
     case 'json':
+      // Keep JSON output strictly compliant with schemas/diff.v1.schema.json (additionalProperties: false).
       output = formatJson(rawDiff);
       break;
     case 'markdown':
@@ -551,10 +657,25 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
       output = renderGithubDiff(diff);
       break;
     case 'html': {
-      const htmlOptions: ViewModelOptions = {
+      const htmlOptions: NonNullable<Parameters<typeof renderDiffHtmlReport>[1]> = {
         playbooks: deps.getAllPlaybooks(),
         ...(deps.isValidCheckReport(before) ? { beforeReport: before as CheckReportInput } : {}),
         ...(deps.isValidCheckReport(after) ? { afterReport: after as CheckReportInput } : {}),
+        ...(policyView !== undefined
+          ? {
+              policy: {
+                ignoredFindings: policyView.ignoredFindings.map((item) => ({
+                  ...item,
+                  checkId: item.checkId as CheckId,
+                  originalStatus:
+                    item.originalStatus as PolicyCheckReportInput['results'][number]['status'],
+                })),
+                coverageLossWarnings: policyView.coverageLossWarnings,
+                expectationViolations: evaluation.expectationViolations,
+                unverifiedExpectations: policyView.unverifiedExpectations,
+              },
+            }
+          : {}),
       };
       output = renderDiffHtmlReport(rawDiff as ReportDiffInput, htmlOptions);
       break;
@@ -567,16 +688,7 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
     }
   }
   await emitOutput(io, output, cmd.out);
-
-  const policy = resolveEffectivePolicy(
-    {
-      ...(cmd.failOn !== undefined ? { failOn: cmd.failOn } : {}),
-    },
-    loaded.config,
-    'auto',
-  );
-  const evaluation = evaluatePolicy(rawDiff as unknown as PolicyDiffInput, policy);
-  emitPolicyDiagnostics(io, evaluation, policy, loaded.config !== undefined);
+  emitPolicyDiagnostics(io, evaluation, policy, hasConfig);
   return evaluation.exitCode;
 }
 
@@ -585,13 +697,19 @@ function hasUrlScheme(value: string): boolean {
 }
 
 function formatSourceHeadingMarkdown(source: string): string {
-  const cleaned = source.replace(/\r?\n/g, ' ').replace(/`/g, "'");
+  const cleaned = source
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/`/g, '&#96;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return `## Source: \`${cleaned}\``;
 }
 
 async function readRobotsSource(source: string, allowLocal: boolean, io: CliIo): Promise<string> {
   if (source === '-') {
-    const text = await io.readStdin();
+    const text = stripLeadingBom(await io.readStdin());
     if (text.trim() === '') {
       throw new UsageError(
         'Stdin is empty. Pipe robots.txt content, e.g.: cat robots.txt | crawlvet robots -',
@@ -604,9 +722,9 @@ async function readRobotsSource(source: string, allowLocal: boolean, io: CliIo):
     if (!lowered.startsWith('http://') && !lowered.startsWith('https://')) {
       throw new UsageError(`Unsupported URL scheme in '${source}' (expected http:// or https://)`);
     }
-    return io.fetchText(source, allowLocal);
+    return stripLeadingBom(await io.fetchText(source, allowLocal));
   }
-  return io.readFile(source);
+  return stripLeadingBom(await io.readFile(source));
 }
 
 async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<number> {
@@ -682,7 +800,7 @@ async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<
 
 async function readAdsSource(file: string, io: CliIo): Promise<string> {
   if (file === '-') {
-    const text = await io.readStdin();
+    const text = stripLeadingBom(await io.readStdin());
     if (text.trim() === '') {
       throw new UsageError(
         'Stdin is empty. Pipe ads.txt content, e.g.: cat ads.txt | crawlvet ads -',
@@ -690,7 +808,7 @@ async function readAdsSource(file: string, io: CliIo): Promise<string> {
     }
     return text;
   }
-  return io.readFile(file);
+  return stripLeadingBom(await io.readFile(file));
 }
 
 async function runAds(cmd: AdsCommand, io: CliIo, deps: CliDeps): Promise<number> {
@@ -844,7 +962,7 @@ async function runBatch(cmd: BatchCommand, io: CliIo, deps: CliDeps): Promise<nu
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(text) as unknown;
+      parsed = JSON.parse(stripLeadingBom(text)) as unknown;
     } catch {
       skipped += 1;
       continue;
@@ -970,6 +1088,129 @@ function looksLikeCheckReport(value: unknown): boolean {
   return Array.isArray(record['results']);
 }
 
+function buildInitConfig(profile: ProfileArg): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    $schema: './node_modules/crawlvet/schemas/config.v1.schema.json',
+    version: 1,
+    profile,
+  };
+  switch (profile) {
+    case 'saas':
+      return {
+        ...base,
+        criticalPaths: ['/', '/pricing', '/docs'],
+        expect: {
+          robots: {
+            Googlebot: 'allow',
+            'AdsBot-Google': 'allow',
+            'OAI-SearchBot': 'allow',
+            'Google-Extended': 'observe',
+            GPTBot: 'observe',
+            ClaudeBot: 'observe',
+          },
+        },
+        policy: { failOn: 'fail', coverageLoss: 'warn' },
+      };
+    case 'publisher':
+      return {
+        ...base,
+        criticalPaths: ['/'],
+        expect: {
+          robots: {
+            Googlebot: 'allow',
+            'AdsBot-Google': 'allow',
+            'Mediapartners-Google': 'allow',
+            'OAI-SearchBot': 'observe',
+            'Google-Extended': 'observe',
+            GPTBot: 'observe',
+            ClaudeBot: 'observe',
+          },
+        },
+        policy: { failOn: 'fail', coverageLoss: 'warn' },
+      };
+    case 'docs':
+      return {
+        ...base,
+        criticalPaths: ['/', '/docs'],
+        expect: {
+          robots: {
+            Googlebot: 'allow',
+            'OAI-SearchBot': 'allow',
+            'ChatGPT-User': 'allow',
+            PerplexityBot: 'allow',
+          },
+        },
+        policy: { failOn: 'fail', coverageLoss: 'warn' },
+      };
+    case 'ci':
+      return {
+        ...base,
+        criticalPaths: ['/'],
+        expect: {
+          robots: {
+            Googlebot: 'allow',
+            'AdsBot-Google': 'allow',
+            'Mediapartners-Google': 'allow',
+          },
+        },
+        policy: { failOn: 'fail', coverageLoss: 'warn' },
+      };
+    case 'auto':
+    default:
+      return {
+        ...base,
+        criticalPaths: ['/'],
+        expect: {
+          robots: {
+            Googlebot: 'allow',
+            'AdsBot-Google': 'allow',
+            'Mediapartners-Google': 'allow',
+            'OAI-SearchBot': 'observe',
+            'Google-Extended': 'observe',
+            GPTBot: 'observe',
+            ClaudeBot: 'observe',
+          },
+        },
+        policy: { failOn: 'never', coverageLoss: 'warn' },
+      };
+  }
+}
+
+async function pathExists(filePath: string, io: CliIo): Promise<boolean> {
+  if (io.fileExists !== undefined) {
+    return io.fileExists(filePath);
+  }
+  try {
+    await fsAccess(filePath);
+    return true;
+  } catch (error) {
+    if (isEnoentError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function runInit(cmd: InitCommand, io: CliIo): Promise<number> {
+  const targetPath = path.resolve(io.cwd ?? process.cwd(), cmd.out);
+  if (!cmd.force && (await pathExists(targetPath, io))) {
+    throw new UsageError(
+      `Config file '${cmd.out}' already exists. Re-run with --force to overwrite.`,
+    );
+  }
+  const draft = buildInitConfig(cmd.profile);
+  const validation = validateConfig(draft);
+  if (!validation.ok) {
+    const details = validation.issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
+    throw new Error(`Generated config failed validation: ${details}`);
+  }
+  await io.writeFile(targetPath, formatJson(draft));
+  if (!cmd.quiet) {
+    io.stdout(`Created ${cmd.out} (profile=${cmd.profile}).\n`);
+  }
+  return 0;
+}
+
 export interface RunCliOptions {
   io?: Partial<CliIo>;
   deps?: Partial<CliDeps>;
@@ -1012,6 +1253,8 @@ export async function runCli(
         return await runBatch(command, io, deps);
       case 'render':
         return await runRender(command, io, deps);
+      case 'init':
+        return await runInit(command, io);
       default:
         io.stderr('crawlvet: unknown command\n');
         return 2;

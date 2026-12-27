@@ -222,6 +222,18 @@ describe('MCP tools/list', () => {
       expect(Array.isArray(schema['required'])).toBe(true);
       expect(typeof tool['description']).toBe('string');
       expect((tool['description'] as string).length).toBeGreaterThan(20);
+
+      const properties = schema['properties'] as Record<string, Record<string, unknown>>;
+      for (const [propName, propSchema] of Object.entries(properties)) {
+        expect(typeof propSchema['description'], `${String(tool['name'])}.${propName}`).toBe(
+          'string',
+        );
+        expect((propSchema['description'] as string).length).toBeGreaterThan(10);
+        expect(
+          Array.isArray(propSchema['examples']) && propSchema['examples'].length > 0,
+          `${String(tool['name'])}.${propName} examples`,
+        ).toBe(true);
+      }
     }
   });
 

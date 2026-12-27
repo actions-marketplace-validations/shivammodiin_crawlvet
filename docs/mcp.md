@@ -1,6 +1,6 @@
 # MCP Server (`crawlvet-mcp@1.0.0`)
 
-`crawlvet-mcp` is a zero-dependency, strictly read-only Model Context Protocol (MCP) stdio server (`server.json` registry name: `io.github.shivammodiin/crawlvet`). It speaks newline-delimited JSON-RPC 2.0 on stdin/stdout and logs diagnostics to stderr only.
+`crawlvet-mcp` is a zero-dependency, strictly read-only Model Context Protocol (MCP) stdio server (`server.json` registry name: `io.github.shivammodiin/crawlvet`, Glama metadata: [glama.json](../glama.json)). It speaks newline-delimited JSON-RPC 2.0 on stdin/stdout and logs diagnostics to stderr only.
 
 Requires Node.js `>=22.14.0`.
 
@@ -48,7 +48,7 @@ args = ["-y", "crawlvet-mcp@1.0.0"]
 
 ## The 5 read-only tools
 
-Every tool sets `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, and `additionalProperties: false`. Only `check_url` sets `openWorldHint: true`. Responses are compact JSON capped below `6,400` characters (`MAX_RESPONSE_CHARS = 6400`; target `5,800` chars).
+Every tool sets `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, and `additionalProperties: false`, with action-oriented descriptions and parameter examples. Only `check_url` sets `openWorldHint: true`. Responses are compact JSON capped below `6,400` characters (`MAX_RESPONSE_CHARS = 6400`; target `5,800` chars).
 
 | Tool | Required args | Optional args | Network |
 | --- | --- | --- | --- |

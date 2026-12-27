@@ -5,6 +5,7 @@
  */
 
 import { escapeAttr, escapeHtml, safeHref } from './html-escape.ts';
+import type { ExpectationViolation, IgnoredFinding } from './policy.ts';
 import {
   type BotMatrixRow,
   buildCheckViewModel,
@@ -241,10 +242,99 @@ function renderCollapsibleList(
   return `<details><summary>${escapeHtml(heading)} (${items.length})</summary><div class="det-body">${body}</div></details>`;
 }
 
-/**
- * Renders a `ReportViewModel` as a complete, self-contained, zero-JS HTML5 document.
- */
-export function renderHtmlReport(viewModel: ReportViewModel): string {
+export interface HtmlReportPolicySummary {
+  readonly ignoredFindings?: readonly IgnoredFinding[];
+  readonly coverageLossWarnings?: readonly string[];
+  readonly expectationViolations?: readonly ExpectationViolation[];
+  readonly unverifiedExpectations?: readonly string[];
+}
+
+export interface HtmlReportOptions extends ViewModelOptions {
+  readonly policy?: HtmlReportPolicySummary;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isReportViewModel(value: unknown): value is ReportViewModel {
+  if (!isRecord(value)) return false;
+  return (
+    (value['mode'] === 'check' || value['mode'] === 'diff') &&
+    Array.isArray(value['summaryCounters']) &&
+    Array.isArray(value['attentionItems']) &&
+    isRecord(value['coverageBadge']) &&
+    Array.isArray(value['botMatrix'])
+  );
+}
+
+function isReportDiffInput(value: unknown): value is ReportDiffInput {
+  if (!isRecord(value)) return false;
+  return typeof value['comparable'] === 'boolean' && Array.isArray(value['changes']);
+}
+
+function isCheckReportInput(value: unknown): value is CheckReportInput {
+  if (!isRecord(value)) return false;
+  return Array.isArray(value['results']);
+}
+
+function hasPolicyContent(policy: HtmlReportPolicySummary | undefined): boolean {
+  if (!policy) return false;
+  return (
+    (policy.ignoredFindings !== undefined && policy.ignoredFindings.length > 0) ||
+    (policy.coverageLossWarnings !== undefined && policy.coverageLossWarnings.length > 0) ||
+    (policy.expectationViolations !== undefined && policy.expectationViolations.length > 0) ||
+    (policy.unverifiedExpectations !== undefined && policy.unverifiedExpectations.length > 0)
+  );
+}
+
+function renderPolicySection(policy: HtmlReportPolicySummary | undefined): string {
+  if (!policy || !hasPolicyContent(policy)) return '';
+  const parts: string[] = [];
+  const ignored = policy.ignoredFindings ?? [];
+  if (ignored.length > 0) {
+    const cards = ignored
+      .map(
+        (item) =>
+          `<article class="card t-neutral"><div class="card-hdr"><span class="badge t-neutral">IGNORED</span><span class="badge t-unknown">${escapeHtml(item.originalStatus)}</span><h3 class="card-title">Check #${escapeHtml(item.checkId)}</h3></div><p><strong>Ignore reason:</strong> ${escapeHtml(item.reason)}</p>${renderEvidenceList(item.evidence)}</article>`,
+      )
+      .join('');
+    parts.push(`<h3>Ignored Findings (${ignored.length})</h3>${cards}`);
+  }
+  const violations = policy.expectationViolations ?? [];
+  if (violations.length > 0) {
+    parts.push(
+      `<h3>Expectation Violations (${violations.length})</h3><ul class="ev-list">${violations
+        .map(
+          (v) =>
+            `<li><span class="badge t-fail">${escapeHtml(v.kind)}</span> ${escapeHtml(v.message)}</li>`,
+        )
+        .join('')}</ul>`,
+    );
+  }
+  const warnings = policy.coverageLossWarnings ?? [];
+  if (warnings.length > 0) {
+    parts.push(
+      `<h3>Coverage-Loss Warnings (${warnings.length})</h3><ul class="ev-list">${warnings
+        .map((w) => `<li>${escapeHtml(w)}</li>`)
+        .join('')}</ul>`,
+    );
+  }
+  const unverified = policy.unverifiedExpectations ?? [];
+  if (unverified.length > 0) {
+    parts.push(
+      `<h3>Unverified Expectations (${unverified.length})</h3><ul class="ev-list">${unverified
+        .map((u) => `<li>${escapeHtml(u)}</li>`)
+        .join('')}</ul>`,
+    );
+  }
+  return `<section aria-labelledby="sec-policy"><h2 id="sec-policy">Policy Evaluation</h2><p class="muted">Raw check statuses and evidence are never mutated by config ignore rules.</p>${parts.join('')}</section>`;
+}
+
+function renderViewModelDocument(
+  viewModel: ReportViewModel,
+  policy?: HtmlReportPolicySummary,
+): string {
   const modeLabel = viewModel.mode === 'diff' ? 'Before / After Diff' : 'Check Report';
   const syntheticBadge = viewModel.synthetic
     ? '<span class="badge b-synth">SYNTHETIC EXAMPLE</span>'
@@ -311,6 +401,8 @@ export function renderHtmlReport(viewModel: ReportViewModel): string {
       ? `<section aria-labelledby="sec-coverage"><div class="cov-box"><h2 id="sec-coverage">Coverage Lost &amp; Unavailable Evidence (${viewModel.coverageLostItems.length})</h2><p class="muted">These items could not be fully verified via static HTTP. They are never counted as PASS or recovery.</p>${viewModel.coverageLostItems.map(renderCoverageLostItem).join('')}</div></section>`
       : '';
 
+  const policySectionHtml = renderPolicySection(policy);
+
   const llmsHtml = viewModel.llmsTxt
     ? `<h3 id="sec-llms">/llms.txt</h3>${renderLlmsTxt(viewModel.llmsTxt)}`
     : '';
@@ -359,6 +451,7 @@ export function renderHtmlReport(viewModel: ReportViewModel): string {
 <section aria-labelledby="sec-attention"><h2 id="sec-attention">${viewModel.mode === 'diff' ? 'Attention — Regressions &amp; Active Issues' : 'Attention — FAIL &amp; WARN Checks'}</h2>${attentionHtml}</section>
 ${coverageSectionHtml}
 <section aria-labelledby="sec-bots"><h2 id="sec-bots">Bot Access Matrix (robots.txt)</h2>${renderBotMatrix(viewModel.botMatrix, viewModel.mode)}${llmsHtml}${pageChangesHtml}</section>
+${policySectionHtml}
 <section aria-labelledby="sec-details"><h2 id="sec-details">Additional Details</h2>${detailsSections}</section>
 <footer class="foot">Self-contained CrawlVet portable report &middot; zero JavaScript &middot; zero external requests &middot; zero telemetry.</footer>
 </div>
@@ -368,18 +461,43 @@ ${coverageSectionHtml}
 }
 
 /**
+ * Renders a `CheckReportInput`, `ReportDiffInput`, or prebuilt `ReportViewModel`
+ * as a complete, self-contained, zero-JS HTML5 document.
+ */
+export function renderHtmlReport(viewModel: ReportViewModel, options?: HtmlReportOptions): string;
+export function renderHtmlReport(report: CheckReportInput, options?: HtmlReportOptions): string;
+export function renderHtmlReport(diff: ReportDiffInput, options?: HtmlReportOptions): string;
+export function renderHtmlReport(
+  input: CheckReportInput | ReportDiffInput | ReportViewModel,
+  options?: HtmlReportOptions,
+): string {
+  if (isReportViewModel(input)) {
+    return renderViewModelDocument(input, options?.policy);
+  }
+  if (isReportDiffInput(input)) {
+    return renderViewModelDocument(buildDiffViewModel(input, options), options?.policy);
+  }
+  if (isCheckReportInput(input)) {
+    return renderViewModelDocument(buildCheckViewModel(input, options), options?.policy);
+  }
+  throw new TypeError(
+    'renderHtmlReport expected a CheckReportInput, ReportDiffInput, or ReportViewModel',
+  );
+}
+
+/**
  * Convenience helper: builds a check view model and renders a portable HTML report.
  */
 export function renderCheckHtmlReport(
   report: CheckReportInput,
-  options?: ViewModelOptions,
+  options?: HtmlReportOptions,
 ): string {
-  return renderHtmlReport(buildCheckViewModel(report, options));
+  return renderHtmlReport(report, options);
 }
 
 /**
  * Convenience helper: builds a diff view model and renders a portable HTML report.
  */
-export function renderDiffHtmlReport(diff: ReportDiffInput, options?: ViewModelOptions): string {
-  return renderHtmlReport(buildDiffViewModel(diff, options));
+export function renderDiffHtmlReport(diff: ReportDiffInput, options?: HtmlReportOptions): string {
+  return renderHtmlReport(diff, options);
 }

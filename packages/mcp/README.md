@@ -16,7 +16,7 @@ Official MCP Registry metadata:
 
 - Registry name: `io.github.shivammodiin/crawlvet`
 - Package: `crawlvet-mcp@1.0.0` (`npm`, `stdio`)
-- Schema: `2025-12-11` ([`server.json`](https://github.com/shivammodiin/crawlvet/blob/main/server.json))
+- Schema: `2025-12-11` ([`server.json`](https://github.com/shivammodiin/crawlvet/blob/main/server.json)) · Glama metadata: [`glama.json`](https://github.com/shivammodiin/crawlvet/blob/main/glama.json)
 
 ## Client configurations
 
@@ -60,7 +60,7 @@ args = ["-y", "crawlvet-mcp@1.0.0"]
 
 ## The 5 read-only tools
 
-Every tool declares `annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }` and `additionalProperties: false`. Only `check_url` sets `openWorldHint: true`. Responses are compact JSON capped below `6,400` characters (`MAX_RESPONSE_CHARS = 6400`; target `5,800` chars) so agents can call them repeatedly without exhausting context.
+Every tool declares `annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }` and `additionalProperties: false`, with action-oriented descriptions and parameter examples. Only `check_url` sets `openWorldHint: true`. Responses are compact JSON capped below `6,400` characters (`MAX_RESPONSE_CHARS = 6400`; target `5,800` chars) so agents can call them repeatedly without exhausting context.
 
 | Tool | Required arguments | Optional arguments | Network | Purpose |
 | --- | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # GitHub Actions & SARIF 2.1.0
 
-`shivammodiin/crawlvet@v1` is a JavaScript GitHub Action defined in [action.yml](../action.yml) with `runs.using: 'node24'` and `main: 'packages/cli/action/dist/run.mjs'`. It runs the committed self-contained Action bundle directly on GitHub Actions' Node 24 runtime (zero `node_modules`, zero install step), executes the CrawlVet CLI once to save JSON, and renders portable HTML, Markdown job summaries, workflow annotations, and SARIF 2.1.0 locally from that saved file (no second crawl).
+`shivammodiin/crawlvet@v1` is a JavaScript GitHub Action defined in [action.yml](../action.yml) with `runs.using: 'node24'` and `main: 'packages/cli/action/dist/run.mjs'`. It runs the minified, committed self-contained Action bundle directly on GitHub Actions' Node 24 runtime (zero `node_modules`, zero install step), executes the CrawlVet CLI once to save JSON, and renders portable HTML, Markdown job summaries (with hardened `$GITHUB_STEP_SUMMARY` escaping), workflow annotations, and SARIF 2.1.0 locally from that saved file (no second crawl).
 
 ## Action inputs
 
@@ -40,7 +40,7 @@
 
 ## Workflow examples
 
-Copy-paste workflows live in `examples/`:
+Copy-paste workflows live in `examples/` (using `actions/upload-artifact@v7`):
 
 - [examples/nextjs-pr-preview.yml](../examples/nextjs-pr-preview.yml) — builds a Next.js app, serves on `127.0.0.1:3000`, runs `shivammodiin/crawlvet@v1` with `allow-local: 'true'`, stops the server, and uploads JSON + HTML artifacts.
 - [examples/astro-static-preview.yml](../examples/astro-static-preview.yml) — builds an Astro static site, serves on `127.0.0.1:4321`, checks with `allow-local: 'true'`, and uploads JSON + HTML artifacts.

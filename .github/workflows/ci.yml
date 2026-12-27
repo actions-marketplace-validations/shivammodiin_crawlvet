@@ -94,9 +94,11 @@ jobs:
           console.log('valid server.json (description length=' + server.description.length + ') and package manifests');
           "
 
-      - name: Check Action runner syntax and CLI smoke test
+      - name: Check Action runner syntax, sanitizer test and CLI smoke test
         run: |
           node --check packages/cli/action/run.mjs
+          node --check packages/cli/action/sanitize.mjs
           node --check packages/cli/action/dist/run.mjs
+          node --test packages/cli/action/run.test.mjs
           node packages/cli/dist/bin.js --version
           node packages/cli/dist/bin.js --help > /dev/null

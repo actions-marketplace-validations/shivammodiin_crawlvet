@@ -987,6 +987,28 @@ export interface CliBotDiffEntry {
   to: string;
 }
 
+export interface CliIgnoredFinding {
+  checkId: number;
+  originalStatus: string;
+  reason: string;
+  evidence: string[];
+}
+
+export interface CliPolicyViolation {
+  kind: string;
+  subject: string;
+  expected: string;
+  observed: string;
+  message: string;
+}
+
+export interface CliDiffPolicy {
+  ignoredFindings: CliIgnoredFinding[];
+  coverageLossWarnings: string[];
+  expectationViolations: CliPolicyViolation[];
+  unverifiedExpectations: string[];
+}
+
 export interface CliDiff {
   label?: string;
   comparable: boolean;
@@ -1000,6 +1022,7 @@ export interface CliDiff {
   pageChanges: CliPageDiffEntry[];
   botChanges: CliBotDiffEntry[];
   counts: CliDiffCounts;
+  policy?: CliDiffPolicy;
 }
 
 const DIFF_KINDS: readonly DiffKind[] = [

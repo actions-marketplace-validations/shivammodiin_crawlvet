@@ -34,11 +34,14 @@ You can also open saved JSON reports offline in the browser at [Compare UI](http
 
 ## Configuration (`crawlvet.config.json`)
 
-Install locally to get editor autocompletion and validation via the bundled JSON Schema:
+Install locally to get editor autocompletion and validation via the bundled JSON Schema, or scaffold a self-validated config offline with `crawlvet init`:
 
 ```bash
 npm install --save-dev crawlvet
+npx crawlvet init --profile saas
 ```
+
+`crawlvet init [--profile auto|saas|publisher|docs|ci] [--out crawlvet.config.json] [--force]` writes a valid v1 config referencing `./node_modules/crawlvet/schemas/config.v1.schema.json` and exits `2` if the destination exists without `--force`.
 
 ```json
 {
@@ -66,6 +69,17 @@ Config files are auto-detected from the current working directory (or pass `--co
 
 ## Commands
 
+### `crawlvet init`
+
+Scaffolds a starter `crawlvet.config.json` v1 offline with `"$schema"` autocomplete, validated before write.
+
+```bash
+crawlvet init
+crawlvet init --profile publisher --out crawlvet.config.json --force
+```
+
+Flags: `--profile auto|saas|publisher|docs|ci`, `--out <file>` (default `crawlvet.config.json`), `--force` (exits `2` if the file already exists without `--force`).
+
 ### `crawlvet check <url-or-domain>`
 
 Runs the 20-check v3 set, 10-bot `robots.txt` matrix, `/llms.txt` classification, and timing summary.
@@ -92,7 +106,7 @@ crawlvet diff before.json after.json --format html --out diff.html
 
 Flags: `--format pretty|html|json|markdown|github`, `--fail-on never|regression|any-change`, `--config <file>`, `--allow-target-mapping`, `--label <text>`, `--out <file>`, `--quiet`, `--no-color`.
 
-`--fail-on regression` exits `3` for `REGRESSION` and `COVERAGE_LOST` entries.
+`--fail-on regression` exits `3` for `REGRESSION` and `COVERAGE_LOST` entries. When `--config` is passed (or `./crawlvet.config.json` is auto-detected), `diff` honors `ignore[]` (preserving raw evidence and reporting the ignore reason), `policy.failOn`, and `policy.coverageLoss`. Markdown outputs escape pipes, line breaks, and markup safely for tables and job summaries.
 
 ### `crawlvet robots <file-or-url|-> [...]`
 
@@ -131,6 +145,8 @@ Get-Content -Raw .\public\robots.txt | npx crawlvet@1.0.0 robots - --paths /,/do
 Get-Content -Raw .\public\ads.txt | npx crawlvet@1.0.0 ads - --format markdown
 ```
 
+All CLI file and stdin reads (`diff`, `--config`, `robots`, `ads`, `render`, `batch`, and stdin `-`) decode plain UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM automatically, so files saved by Windows PowerShell work without manual conversion.
+
 ### `crawlvet playbook [id|all]`
 
 Prints fix playbooks with why each check matters, WordPress/Cloudflare/generic steps, expected re-check signal, and rollback hint.
@@ -161,7 +177,7 @@ Flags: `--format pretty|html|json|markdown|sarif|github`, `--explain`, `--out <f
 
 ## TypeScript SDK
 
-`crawlvet` exports the same checker, diff, policy, and HTML report engines used by the CLI:
+`crawlvet` is ESM-only: set `"type": "module"` in your `package.json` (or use `.mjs`/`.mts`). It ships self-contained TypeScript declarations at `dist/sdk.d.ts` (zero `TS7016`, zero internal `@crawlvet/*` references) and exports the same checker, diff, policy, and HTML report engines used by the CLI:
 
 ```ts
 import {
@@ -170,6 +186,7 @@ import {
   evaluatePolicy,
   renderCheckHtmlReport,
   renderDiffHtmlReport,
+  renderHtmlReport,
   resolveEffectivePolicy,
 } from 'crawlvet';
 
@@ -181,11 +198,17 @@ const policy = resolveEffectivePolicy({ failOn: 'regression' });
 const evaluation = evaluatePolicy(diff, policy);
 const reportHtml = renderCheckHtmlReport(after);
 const diffHtml = renderDiffHtmlReport(diff, { beforeReport: before, afterReport: after });
+const autoHtml = renderHtmlReport(diff, { beforeReport: before, afterReport: after });
 
-console.log({ exitCode: evaluation.exitCode, reportBytes: reportHtml.length, diffBytes: diffHtml.length });
+console.log({
+  exitCode: evaluation.exitCode,
+  reportBytes: reportHtml.length,
+  diffBytes: diffHtml.length,
+  autoBytes: autoHtml.length,
+});
 ```
 
-`renderHtmlReport(viewModel)` is also exported for pre-built `ReportViewModel` objects.
+`renderHtmlReport(input, options?)` accepts `CheckReport | ReportDiff | ReportViewModel`, while `renderCheckHtmlReport` and `renderDiffHtmlReport` remain exported explicitly.
 
 ## Exit codes
 
@@ -206,8 +229,8 @@ console.log({ exitCode: evaluation.exitCode, reportBytes: reportHtml.length, dif
 ## GitHub Action, examples, and MCP
 
 - Repository: [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet)
-- Offline Compare UI: [shivammodiin.github.io/crawlvet/compare/](https://shivammodiin.github.io/crawlvet/compare/)
-- GitHub Action docs: [docs/github-actions.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/github-actions.md) (self-contained `node24` action: `shivammodiin/crawlvet@v1`)
+- Offline Compare UI (3 synthetic scenarios + BOM-safe JSON upload): [shivammodiin.github.io/crawlvet/compare/](https://shivammodiin.github.io/crawlvet/compare/)
+- GitHub Action docs: [docs/github-actions.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/github-actions.md) (minified self-contained `node24` action: `shivammodiin/crawlvet@v1`)
 - Workflow examples:
   - [nextjs-pr-preview.yml](https://github.com/shivammodiin/crawlvet/blob/main/examples/nextjs-pr-preview.yml)
   - [astro-static-preview.yml](https://github.com/shivammodiin/crawlvet/blob/main/examples/astro-static-preview.yml)

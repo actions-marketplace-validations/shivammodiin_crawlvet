@@ -81,13 +81,23 @@ jobs:
 
       - name: Upload report artifacts
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: crawlvet-scheduled-${{ github.run_number }}
           path: |
             reports/current.json
-            reports/current.html
             reports/diff.json
             reports/diff.html
+          retention-days: 30
+          if-no-files-found: ignore
+
+      # upload-artifact@v7 archive: false accepts a single file and uses its
+      # filename (current.html) as the artifact name.
+      - name: Upload latest HTML report (unzipped)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: reports/current.html
+          archive: false
           retention-days: 30
           if-no-files-found: ignore

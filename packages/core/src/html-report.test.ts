@@ -530,3 +530,117 @@ describe('strict XSS escaping', () => {
     assertZeroExternalOrScriptResources(html);
   });
 });
+
+describe('polymorphic renderHtmlReport and policy section', () => {
+  it('renders identical CSP-locked XSS-escaped HTML for CheckReportInput, ReportDiffInput, and ReportViewModel', () => {
+    const xssEvidence = ['<script>alert(1)</script> " onload="alert(2)'];
+    const report = makeReport({
+      results: makeResults({ 3: { status: 'FAIL', evidence: xssEvidence } }),
+    });
+    const opts = { playbooks: makeAllPlaybooks(), synthetic: true };
+    const vm = buildCheckViewModel(report, opts);
+    const fromReport = renderHtmlReport(report, opts);
+    const fromVm = renderHtmlReport(vm);
+    const fromHelper = renderCheckHtmlReport(report, opts);
+
+    expect(fromReport).toBe(fromVm);
+    expect(fromReport).toBe(fromHelper);
+    expect(fromReport).not.toMatch(/<script\b/i);
+    expect(fromReport).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    assertZeroExternalOrScriptResources(fromReport);
+
+    const diff: ReportDiffInput = {
+      schemaVersion: '1',
+      label: 'poly-diff',
+      comparable: true,
+      reason: 'COMPARABLE',
+      domain: 'example.test',
+      beforeCheckedAt: '2026-12-20T00:00:00.000Z',
+      afterCheckedAt: '2026-12-27T00:00:00.000Z',
+      summary: {
+        total: 1,
+        regressions: 1,
+        improvements: 0,
+        coverageLost: 0,
+        coverageGained: 0,
+        unchanged: 0,
+        notComparable: 0,
+      },
+      changes: [
+        {
+          checkId: 3,
+          key: 'robots-access',
+          title: 'robots.txt reachable; search & ad bots allowed',
+          classification: 'REGRESSION',
+          from: 'PASS',
+          to: 'FAIL',
+          reason: 'Observed status moved from PASS to FAIL.',
+        },
+      ],
+      pageChanges: [],
+      botChanges: [],
+    };
+    const diffOpts = {
+      beforeReport: makeReport(),
+      afterReport: report,
+      playbooks: makeAllPlaybooks(),
+    };
+    const diffVm = buildDiffViewModel(diff, diffOpts);
+    const diffFromInput = renderHtmlReport(diff, diffOpts);
+    const diffFromVm = renderHtmlReport(diffVm);
+    const diffFromHelper = renderDiffHtmlReport(diff, diffOpts);
+
+    expect(diffFromInput).toBe(diffFromVm);
+    expect(diffFromInput).toBe(diffFromHelper);
+    expect(diffFromInput).not.toMatch(/<script\b/i);
+    expect(diffFromInput).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    assertZeroExternalOrScriptResources(diffFromInput);
+
+    expect(() => renderHtmlReport({} as CheckReportInput)).toThrow(TypeError);
+  });
+
+  it('renders XSS-escaped policy ignores and warnings without mutating raw check statuses', () => {
+    const report = makeReport({
+      results: makeResults({
+        8: { status: 'FAIL', evidence: ['ads.txt returned 404'] },
+      }),
+    });
+    const htmlWithoutPolicy = renderHtmlReport(report, { policy: {} });
+    expect(htmlWithoutPolicy).not.toContain('sec-policy');
+
+    const htmlWithPolicy = renderHtmlReport(report, {
+      policy: {
+        ignoredFindings: [
+          {
+            checkId: 8,
+            originalStatus: 'FAIL',
+            reason: 'Migration in progress <script>alert(1)</script>',
+            evidence: ['raw <img src=x onerror=alert(2)>'],
+          },
+        ],
+        coverageLossWarnings: ['Coverage lost <script>alert(3)</script>'],
+        expectationViolations: [
+          {
+            kind: 'robots',
+            subject: 'GPTBot',
+            expected: 'disallow',
+            observed: 'allow',
+            message: 'Expected GPTBot disallow <b>bad</b>',
+          },
+        ],
+        unverifiedExpectations: ['Unverified <svg onload=alert(4)>'],
+      },
+    });
+    expect(htmlWithPolicy).toContain('id="sec-policy"');
+    expect(htmlWithPolicy).toContain('IGNORED');
+    expect(htmlWithPolicy).toContain('Check #8');
+    expect(htmlWithPolicy).toContain('FAIL');
+    expect(htmlWithPolicy).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(htmlWithPolicy).toContain('raw &lt;img src=x onerror=alert(2)&gt;');
+    expect(htmlWithPolicy).toContain('Coverage lost &lt;script&gt;alert(3)&lt;/script&gt;');
+    expect(htmlWithPolicy).toContain('Expected GPTBot disallow &lt;b&gt;bad&lt;/b&gt;');
+    expect(htmlWithPolicy).toContain('Unverified &lt;svg onload=alert(4)&gt;');
+    expect(htmlWithPolicy).not.toMatch(/<script\b/i);
+    assertZeroExternalOrScriptResources(htmlWithPolicy);
+  });
+});

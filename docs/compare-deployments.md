@@ -53,7 +53,9 @@ Review `host-canonicalization` and `canonical-host` findings carefully when mapp
 
 ## Offline browser `/compare/`
 
-For visual inspection without installing Node or uploading data anywhere, open the offline browser comparator at [`https://shivammodiin.github.io/crawlvet/compare/`](https://shivammodiin.github.io/crawlvet/compare/). Drop in `before.json` and `after.json` (or load the bundled demo pair matching `site/public/examples/before.json` and `site/public/examples/after.json`). All parsing and diffing runs locally in the browser with zero network uploads.
+For visual inspection without installing Node or uploading data anywhere, open the offline browser comparator at [`https://shivammodiin.github.io/crawlvet/compare/`](https://shivammodiin.github.io/crawlvet/compare/) (clean Markdown twin: [`/compare/index.md`](https://shivammodiin.github.io/crawlvet/compare/index.md)). Drop in `before.json` and `after.json` (UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM supported) or switch instantly between three embedded synthetic scenarios (`#example=accidental-noindex`, `#example=coverage-lost`, `#example=clean-release`). All parsing and diffing runs locally in the browser with zero network uploads.
+
+When `--config` is passed (or `./crawlvet.config.json` is auto-detected), `crawlvet diff` honors `ignore[]` (preserving raw evidence and ignore reasons), `policy.failOn`, and `policy.coverageLoss`. Markdown tables escape pipes, line breaks, and markup safely.
 
 ## Schema contract
 

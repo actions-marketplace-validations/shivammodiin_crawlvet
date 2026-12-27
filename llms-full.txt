@@ -9,6 +9,7 @@ Repository: `https://github.com/shivammodiin/crawlvet` · Pages: `https://shivam
 ## CLI grammar (`crawlvet@1.0.0`, Node.js `>=22.14.0`)
 
 ```text
+crawlvet init [--profile auto|saas|publisher|docs|ci] [--out crawlvet.config.json] [--force]
 crawlvet check <url-or-domain> [--profile auto|saas|publisher|docs|ci] [--format pretty|html|json|markdown|sarif|github] [--fail-on never|warn|fail] [--config <file>] [--out <file>] [--contact <https-url>] [--allow-local] [--explain] [--quiet|-q] [--no-color]
 crawlvet diff <before.json> <after.json> [--format pretty|html|json|markdown|github] [--fail-on never|regression|any-change] [--config <file>] [--label <text>] [--allow-target-mapping] [--out <file>] [--quiet|-q] [--no-color]
 crawlvet robots <file-or-url|-> [...] [--paths /,/blog] [--format pretty|json|markdown] [--allow-local] [--out <file>] [--quiet|-q] [--no-color]
@@ -20,7 +21,10 @@ crawlvet help [command] | --help | -h | --version | -v
 ```
 
 Notes:
-- `--config <file>` auto-detects `./crawlvet.config.json` when omitted.
+- `crawlvet init` scaffolds a self-validated `crawlvet.config.json` offline with `"$schema": "./node_modules/crawlvet/schemas/config.v1.schema.json"`; exits `2` if the target file already exists without `--force`.
+- `--config <file>` auto-detects `./crawlvet.config.json` when omitted; `diff --config` honors `ignore[]` (preserving raw evidence and ignore reason), `policy.failOn`, and `policy.coverageLoss`.
+- All CLI file and stdin (`-`) reads (`diff`, `--config`, `robots`, `ads`, `render`, `batch`) decode UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM cleanly for Windows PowerShell compatibility.
+- Markdown table rendering escapes pipes, line breaks, and markup safely across reports, diffs, and `$GITHUB_STEP_SUMMARY`.
 - `robots` and `ads` accept stdin (`-`) or multiple positional arguments (never mixed together).
 - `--allow-target-mapping` permits diffing reports from different targets/domains.
 - `--format html` emits a self-contained portable HTML report (strict CSP `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';`, `0` `<script>`, `0` external requests; sample `site/public/examples/report.html` is `39,978` bytes).
@@ -86,11 +90,11 @@ Key v3 rules: WAF/paywall/budget/robots/JS-only → `UNKNOWN` with `unknownReaso
 - `schemas/report.v3.schema.json`: `CheckReport` v3 (`schemaVersion: "3"`, `checkSetVersion: "v3"`, `maxRequests: 10`, `results[20]`).
 - `schemas/diff.v1.schema.json`: `ReportDiff` v1 (`REGRESSION`, `IMPROVEMENT`, `COVERAGE_LOST`, `COVERAGE_GAINED`, `UNCHANGED`, `NOT_COMPARABLE`).
 - `schemas/config.v1.schema.json`: `CrawlVetConfig` v1.
-- SDK (`crawlvet`, `packages/cli/dist/sdk.js`, `269.0 KB`): `checkUrl`, `compareReports`, `validateConfig`, `resolveEffectivePolicy`, `evaluatePolicy`, `renderCheckHtmlReport`, `renderDiffHtmlReport`, `renderHtmlReport`, `getPlaybook`, `getAllPlaybooks`, `CLI_VERSION`.
+- SDK (`crawlvet`, `packages/cli/dist/sdk.js` + self-contained `packages/cli/dist/sdk.d.ts`, zero `TS7016`, zero `@crawlvet/*` refs): `checkUrl`, `compareReports`, `validateConfig`, `resolveEffectivePolicy`, `evaluatePolicy`, `renderCheckHtmlReport`, `renderDiffHtmlReport`, polymorphic `renderHtmlReport(input, options?)` (`CheckReport | ReportDiff | ReportViewModel`), `getPlaybook`, `getAllPlaybooks`, `CLI_VERSION`.
 
-## MCP server (`crawlvet-mcp@1.0.0`, `server.json`: `io.github.shivammodiin/crawlvet`)
+## MCP server (`crawlvet-mcp@1.0.0`, `server.json`: `io.github.shivammodiin/crawlvet`, `glama.json`)
 
-Zero-dependency stdio JSON-RPC 2.0 server (`packages/mcp/dist/bin.js`, `204.3 KB`). Local stdio only (does NOT one-click install in hosted ChatGPT). All 5 tools set `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `additionalProperties: false`; responses compact JSON `<6,400` chars.
+Zero-dependency stdio JSON-RPC 2.0 server (`packages/mcp/dist/bin.js`). Local stdio only (does NOT one-click install in hosted ChatGPT). All 5 tools set `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `additionalProperties: false`, action-oriented descriptions, and parameter examples; responses compact JSON `<6,400` chars.
 
 | tool | parameters | network |
 | --- | --- | --- |
@@ -105,17 +109,17 @@ Error semantics (`diff_reports`): malformed report objects return `isError: true
 
 ## GitHub Action (`shivammodiin/crawlvet@v1`, `action.yml`)
 
-JavaScript action (`runs.using: 'node24'`, `main: 'packages/cli/action/dist/run.mjs'`) executing the committed self-contained Action bundle (zero `node_modules`, zero install step).
+JavaScript action (`runs.using: 'node24'`, `main: 'packages/cli/action/dist/run.mjs'`) executing the minified committed self-contained Action bundle (zero `node_modules`, zero install step) with hardened `$GITHUB_STEP_SUMMARY` escaping.
 Inputs: `mode`, `target`, `baseline-path` (deprecated alias `before`), `after`, `config`, `profile`, `fail-on` (default `fail`), `allow-local`, `contact`, `label`, `json-file`, `html-file`, `sarif-file`, `annotations`, `summary`, `node-version` (default `'24'`, deprecated and ignored).
 Outputs: `status`, `fail-count`, `warn-count`, `regression-count`, `report-json-path`, `report-html-path` (+ compat `exit-code`, `report-path`, `sarif-path`).
-Examples: `examples/nextjs-pr-preview.yml`, `examples/astro-static-preview.yml`, `examples/scheduled-site-check.yml`.
+Examples (`actions/upload-artifact@v7`): `examples/nextjs-pr-preview.yml`, `examples/astro-static-preview.yml`, `examples/scheduled-site-check.yml`.
 
-## Offline browser tools (`https://shivammodiin.github.io/crawlvet/`)
+## Offline browser tools & Markdown twins (`https://shivammodiin.github.io/crawlvet/`)
 
-Open Graph card: `/og.png` (`1200×630` PNG).
-- `/compare/`: offline JSON diff viewer for `before.json` and `after.json`.
+Open Graph card: `/og.png` (`1200×630` PNG). Citation metadata: `CITATION.cff` (`CFF 1.2.0`).
+- `/compare/` (`index.md`): offline JSON diff viewer with 3 synthetic scenarios (`#example=accidental-noindex`, `#example=coverage-lost`, `#example=clean-release`) and BOM-safe UTF-8/UTF-16 JSON reading.
 - `/examples/report.html`: sample portable HTML report (`39,978` bytes, `0` `<script>`, `0` external requests).
-- `/robots-txt-checker/`, `/ads-txt-checker/`, `/playbooks/`, `/study/200-site-crawler-report/`.
+- `/robots-txt-checker/` (`index.md`), `/ads-txt-checker/` (`index.md`), `/playbooks/` (`index.md`), `/study/200-site-crawler-report/` (`index.md`), `/index.md`.
 
 ## 200-site aggregate study (Tranco `ZZ79G`, December 26, 2026)
 

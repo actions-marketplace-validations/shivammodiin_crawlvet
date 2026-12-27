@@ -53,11 +53,16 @@ CrawlVet obeys `robots.txt` for `CrawlVet-check/1.0`. If a site disallows `Crawl
 
 Static HTML alone cannot confirm JavaScript-injected ad wrappers, analytics tags, or CMP/TCF consent libraries. In the Dec 26, 2026 200-site study, ad wrapper checks were `UNKNOWN` on `93.0%` (`186/200`) and consent/CMP checks on `95.5%` (`191/200`) of sites. Verify runtime script loading separately in a real browser if needed.
 
+## Windows PowerShell encoding (BOM)
+
+CLI file and stdin readers (`diff`, `--config`, `robots`, `ads`, `render`, `batch`, and stdin `-`) automatically decode UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM. The offline browser [`/compare/`](https://shivammodiin.github.io/crawlvet/compare/) tool uses the same BOM-safe byte decoding (`File.arrayBuffer()` + `TextDecoder`), so PowerShell `Set-Content` / `Out-File` snapshots load without manual conversion.
+
 ## Config validation errors (exit `2`)
 
 Common causes:
 
 - Unknown key (a valid optional `"$schema"` non-empty string up to `512` chars is accepted and ignored at runtime; any other unknown key or invalid `$schema` exits `2`).
+- Running `crawlvet init` when the output file already exists without `--force`.
 - `expect.indexablePaths` containing a path not listed in `criticalPaths`.
 - `ignore[].reason` shorter than `8` characters or longer than `240` characters after trimming.
 - Forbidden security keys (`allowLocal`, `headers`, `cookies`, `maxRequests`, `bypassRobots`, etc.).

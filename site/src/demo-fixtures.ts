@@ -17,6 +17,16 @@ import type {
 } from '../../packages/diff/src/index.ts';
 
 export const EXAMPLE_ID = 'accidental-noindex';
+export const DEFAULT_SCENARIO_ID = EXAMPLE_ID;
+
+export interface DemoScenario {
+  readonly id: 'accidental-noindex' | 'coverage-lost' | 'clean-release';
+  readonly label: string;
+  readonly description: string;
+  readonly diffLabel: string;
+  readonly before: CheckReportLike;
+  readonly after: CheckReportLike;
+}
 
 type UnknownReason = NonNullable<DiffableCheckResult['unknownReason']>;
 
@@ -499,3 +509,581 @@ export const AFTER_REPORT: CheckReportLike = {
     alternate: 'redirects-to-canonical',
   },
 };
+
+export const COVERAGE_LOST_BEFORE: CheckReportLike = {
+  schemaVersion: '3',
+  checkSetVersion: 'v3',
+  checkerVersion: '1.0.0',
+  rulesVersion: 'v3',
+  checkedAt: '2026-12-20T09:00:00.000Z',
+  target: 'https://example.test/',
+  domain: 'example.test',
+  targetPath: '/',
+  profile: 'publisher',
+  effectiveProfile: 'publisher',
+  observationMode: 'public',
+  userAgent: 'CrawlVet/1.0 (synthetic-example)',
+  requestsUsed: 8,
+  maxRequests: 10,
+  coverage: 'partial',
+  timing: {
+    dnsMs: 24,
+    tcpMs: 39,
+    tlsMs: 81,
+    serverTtfbMs: 198,
+    totalTtfbMs: 342,
+  },
+  summary: {
+    total: 20,
+    observed: 17,
+    pass: 16,
+    warn: 0,
+    fail: 1,
+    unknown: 3,
+    notApplicable: 0,
+    attention: 1,
+  },
+  results: buildResults({
+    1: { status: 'PASS', evidence: ['HTTP 200 on https://example.test/ after 0 redirects.'] },
+    2: {
+      status: 'PASS',
+      evidence: ['http://example.test/ and www redirect cleanly to https://example.test/.'],
+    },
+    3: {
+      status: 'PASS',
+      evidence: [
+        'robots.txt returned HTTP 200; Googlebot, AdsBot-Google, and Mediapartners-Google allowed on /.',
+      ],
+    },
+    4: {
+      status: 'PASS',
+      evidence: ['Declared sitemap https://example.test/sitemap.xml returned HTTP 200 valid XML.'],
+    },
+    5: { status: 'PASS', evidence: ['All 3 sampled pages returned HTTP 200.'] },
+    6: {
+      status: 'PASS',
+      evidence: ['No meta robots noindex or X-Robots-Tag noindex found on sampled pages.'],
+    },
+    7: { status: 'PASS', evidence: ['Sampled canonicals point to https://example.test/.'] },
+    8: {
+      status: 'PASS',
+      evidence: ['https://example.test/ads.txt returned HTTP 200 (text/plain).'],
+    },
+    9: {
+      status: 'PASS',
+      evidence: ['Google DIRECT seller line matched the publisher profile example record.'],
+    },
+    10: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Raw HTML contains app-shell markup (mayNeedJavaScript: true); static HTTP cannot observe JS-injected ad slots.',
+      ],
+    },
+    11: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: ['Client-side analytics loader suspected; static HTML contains no GA4/GTM tag.'],
+    },
+    12: { status: 'PASS', evidence: ['JSON-LD types observed: Organization, WebSite, Article.'] },
+    13: {
+      status: 'PASS',
+      evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
+    },
+    14: { status: 'PASS', evidence: ['Homepage redirect chain length: 0 (<= 2).'] },
+    15: {
+      status: 'PASS',
+      evidence: ['All sampled HTML pages carried self-referencing canonical tags.'],
+    },
+    16: {
+      status: 'PASS',
+      evidence: ['ads.txt parsed cleanly: 2 valid records, 0 structural issues.'],
+    },
+    17: {
+      status: 'FAIL',
+      evidence: ['Child sitemap /sitemap-posts.xml listed 2 sample URLs returning HTTP 404.'],
+    },
+    18: {
+      status: 'PASS',
+      evidence: ['Post-TLS TTFB 198 ms; total TTFB 342 ms; HTML payload 40 KiB.'],
+    },
+    19: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: ['Consent manager and ad-tag signals are client-rendered.'],
+    },
+    20: {
+      status: 'PASS',
+      evidence: ['Open Graph title, description, URL, and image tags present on /.'],
+    },
+  }),
+  pages: [
+    {
+      requested: 'https://example.test/',
+      finalUrl: 'https://example.test/',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: { href: 'https://example.test/', sameHost: true, selfReferencing: true },
+      mayNeedJavaScript: true,
+      bytes: 40960,
+    },
+    {
+      requested: 'https://example.test/pricing',
+      finalUrl: 'https://example.test/pricing',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: { href: 'https://example.test/pricing', sameHost: true, selfReferencing: true },
+      bytes: 29800,
+    },
+    {
+      requested: 'https://example.test/blog/launch-guide',
+      finalUrl: 'https://example.test/blog/launch-guide',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: {
+        href: 'https://example.test/blog/launch-guide',
+        sameHost: true,
+        selfReferencing: true,
+      },
+      bytes: 51200,
+    },
+  ],
+  robots: {
+    fetched: true,
+    status: 200,
+    state: 'parsed',
+    ourFetchAllowedHome: true,
+    googlebotAllowedHome: true,
+    sitemaps: ['https://example.test/sitemap.xml'],
+    bots: buildBots(true),
+  },
+  adsTxt: { fetched: true, present: true, status: 200, recordCount: 2, issueCount: 0 },
+  llmsTxt: {
+    checked: true,
+    status: 'valid_markdown',
+    httpStatus: 200,
+    url: 'https://example.test/llms.txt',
+    bytes: 842,
+    title: 'Example Test Docs',
+    linkCount: 6,
+    linkedFromHome: false,
+  },
+  canonicalization: {
+    inputHost: 'example.test',
+    canonicalHost: 'example.test',
+    http: 'redirects-to-https',
+    alternate: 'redirects-to-canonical',
+  },
+};
+
+export const COVERAGE_LOST_AFTER: CheckReportLike = {
+  schemaVersion: '3',
+  checkSetVersion: 'v3',
+  checkerVersion: '1.0.0',
+  rulesVersion: 'v3',
+  checkedAt: '2026-12-27T09:00:00.000Z',
+  target: 'https://example.test/',
+  domain: 'example.test',
+  targetPath: '/',
+  profile: 'publisher',
+  effectiveProfile: 'publisher',
+  observationMode: 'public',
+  userAgent: 'CrawlVet/1.0 (synthetic-example)',
+  requestsUsed: 5,
+  maxRequests: 10,
+  coverage: 'blocked',
+  timing: {
+    dnsMs: 26,
+    tcpMs: 41,
+    tlsMs: 84,
+    serverTtfbMs: 52,
+    totalTtfbMs: 203,
+  },
+  summary: {
+    total: 20,
+    observed: 3,
+    pass: 3,
+    warn: 0,
+    fail: 0,
+    unknown: 17,
+    notApplicable: 0,
+    attention: 0,
+  },
+  results: buildResults({
+    1: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['https://example.test/ returned HTTP 403 WAF bot challenge.'],
+    },
+    2: {
+      status: 'PASS',
+      evidence: ['http://example.test/ and www redirect cleanly to https://example.test/.'],
+    },
+    3: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['https://example.test/robots.txt returned HTTP 403 WAF bot challenge.'],
+    },
+    4: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['https://example.test/sitemap.xml returned HTTP 403 WAF bot challenge.'],
+    },
+    5: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['All 3 sampled pages returned HTTP 403 WAF bot challenge.'],
+    },
+    6: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['Indexability headers and meta tags could not be observed behind HTTP 403.'],
+    },
+    7: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['Canonical URLs could not be observed behind HTTP 403 challenge.'],
+    },
+    8: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['https://example.test/ads.txt returned HTTP 403 WAF bot challenge.'],
+    },
+    9: {
+      status: 'UNKNOWN',
+      unknownReason: 'not_observed',
+      evidence: ['Cannot verify Google publisher line while /ads.txt is challenged.'],
+    },
+    10: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: ['Static HTML cannot observe JS-injected ad slots.'],
+    },
+    11: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: ['Static HTML cannot observe client-side analytics loaders.'],
+    },
+    12: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['Structured data could not be observed behind HTTP 403 challenge.'],
+    },
+    13: {
+      status: 'PASS',
+      evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
+    },
+    14: { status: 'PASS', evidence: ['Homepage redirect chain length: 0 (<= 2).'] },
+    15: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['Canonical integrity could not be observed behind HTTP 403 challenge.'],
+    },
+    16: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['/ads.txt hygiene could not be observed behind HTTP 403 challenge.'],
+    },
+    17: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: [
+        'Child sitemap /sitemap-posts.xml returned HTTP 403 WAF bot challenge; prior FAIL remains unresolved.',
+      ],
+    },
+    18: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['Origin HTML latency and payload could not be observed behind HTTP 403.'],
+    },
+    19: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: ['Consent manager and ad-tag signals could not be observed.'],
+    },
+    20: {
+      status: 'UNKNOWN',
+      unknownReason: 'waf',
+      evidence: ['Open Graph metadata could not be observed behind HTTP 403 challenge.'],
+    },
+  }),
+  pages: [
+    {
+      requested: 'https://example.test/',
+      finalUrl: 'https://example.test/',
+      status: 403,
+      fetched: true,
+      challenge: true,
+      challengeVendor: 'synthetic-waf',
+      hasNoindex: false,
+      bytes: 6200,
+    },
+    {
+      requested: 'https://example.test/pricing',
+      finalUrl: 'https://example.test/pricing',
+      status: 403,
+      fetched: true,
+      challenge: true,
+      challengeVendor: 'synthetic-waf',
+      hasNoindex: false,
+      bytes: 6200,
+    },
+    {
+      requested: 'https://example.test/blog/launch-guide',
+      finalUrl: 'https://example.test/blog/launch-guide',
+      status: 403,
+      fetched: true,
+      challenge: true,
+      challengeVendor: 'synthetic-waf',
+      hasNoindex: false,
+      bytes: 6200,
+    },
+  ],
+  robots: {
+    fetched: false,
+    status: 403,
+    state: 'unknown',
+    ourFetchAllowedHome: true,
+    googlebotAllowedHome: true,
+    sitemaps: [],
+    bots: [],
+  },
+  adsTxt: { fetched: false, present: false, status: 403, recordCount: 0, issueCount: 0 },
+  llmsTxt: {
+    checked: true,
+    status: 'waf',
+    httpStatus: 403,
+    url: 'https://example.test/llms.txt',
+    bytes: 6200,
+    linkCount: 0,
+    linkedFromHome: false,
+  },
+  canonicalization: {
+    inputHost: 'example.test',
+    canonicalHost: 'example.test',
+    http: 'redirects-to-https',
+    alternate: 'redirects-to-canonical',
+  },
+};
+
+function buildCleanReleaseReport(checkedAt: string, serverTtfbMs: number): CheckReportLike {
+  const totalTtfbMs = serverTtfbMs + 153;
+  return {
+    schemaVersion: '3',
+    checkSetVersion: 'v3',
+    checkerVersion: '1.0.0',
+    rulesVersion: 'v3',
+    checkedAt,
+    target: 'https://example.test/',
+    domain: 'example.test',
+    targetPath: '/',
+    profile: 'saas',
+    effectiveProfile: 'saas',
+    observationMode: 'public',
+    userAgent: 'CrawlVet/1.0 (synthetic-example)',
+    requestsUsed: 7,
+    maxRequests: 10,
+    coverage: 'partial',
+    timing: {
+      dnsMs: 26,
+      tcpMs: 41,
+      tlsMs: 86,
+      serverTtfbMs,
+      totalTtfbMs,
+    },
+    summary: {
+      total: 20,
+      observed: 14,
+      pass: 14,
+      warn: 0,
+      fail: 0,
+      unknown: 1,
+      notApplicable: 5,
+      attention: 0,
+    },
+    results: buildResults({
+      1: { status: 'PASS', evidence: ['HTTP 200 on https://example.test/ after 0 redirects.'] },
+      2: {
+        status: 'PASS',
+        evidence: ['http://example.test/ and www redirect cleanly to https://example.test/.'],
+      },
+      3: {
+        status: 'PASS',
+        evidence: [
+          'robots.txt returned HTTP 200; Googlebot, AdsBot-Google, and Mediapartners-Google allowed on /.',
+        ],
+      },
+      4: {
+        status: 'PASS',
+        evidence: [
+          'Declared sitemap https://example.test/sitemap.xml returned HTTP 200 valid XML.',
+        ],
+      },
+      5: { status: 'PASS', evidence: ['All 3 sampled pages returned HTTP 200.'] },
+      6: {
+        status: 'PASS',
+        evidence: ['No meta robots noindex or X-Robots-Tag noindex found on sampled pages.'],
+      },
+      7: { status: 'PASS', evidence: ['Sampled canonicals point to https://example.test/.'] },
+      8: {
+        status: 'NOT_APPLICABLE',
+        evidence: ['Non-monetized SaaS profile; no ad script signals detected.'],
+      },
+      9: {
+        status: 'NOT_APPLICABLE',
+        evidence: ['Non-monetized SaaS profile; no publisher ID detected.'],
+      },
+      10: {
+        status: 'NOT_APPLICABLE',
+        evidence: ['Non-monetized SaaS profile; ad script check not applicable.'],
+      },
+      11: {
+        status: 'UNKNOWN',
+        unknownReason: 'js',
+        evidence: ['Static HTML did not contain GA4/GTM tags; client-side loader suspected.'],
+      },
+      12: {
+        status: 'PASS',
+        evidence: ['JSON-LD types observed: Organization, SoftwareApplication.'],
+      },
+      13: {
+        status: 'PASS',
+        evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
+      },
+      14: { status: 'PASS', evidence: ['Homepage redirect chain length: 0 (<= 2).'] },
+      15: {
+        status: 'PASS',
+        evidence: ['All sampled HTML pages carried self-referencing canonical tags.'],
+      },
+      16: {
+        status: 'NOT_APPLICABLE',
+        evidence: ['Non-monetized SaaS profile; ads.txt hygiene not applicable.'],
+      },
+      17: {
+        status: 'PASS',
+        evidence: ['Sitemap XML parsed cleanly with all sampled URLs returning HTTP 200.'],
+      },
+      18: {
+        status: 'PASS',
+        evidence: [
+          `Post-TLS TTFB ${serverTtfbMs} ms; total TTFB ${totalTtfbMs} ms; HTML payload 38 KiB.`,
+        ],
+      },
+      19: {
+        status: 'NOT_APPLICABLE',
+        evidence: ['Non-monetized SaaS profile; consent/ad-tag check not applicable.'],
+      },
+      20: {
+        status: 'PASS',
+        evidence: ['Open Graph title, description, URL, and image tags present on /.'],
+      },
+    }),
+    pages: [
+      {
+        requested: 'https://example.test/',
+        finalUrl: 'https://example.test/',
+        status: 200,
+        fetched: true,
+        challenge: false,
+        hasNoindex: false,
+        canonical: { href: 'https://example.test/', sameHost: true, selfReferencing: true },
+        mayNeedJavaScript: true,
+        bytes: 38912,
+      },
+      {
+        requested: 'https://example.test/pricing',
+        finalUrl: 'https://example.test/pricing',
+        status: 200,
+        fetched: true,
+        challenge: false,
+        hasNoindex: false,
+        canonical: { href: 'https://example.test/pricing', sameHost: true, selfReferencing: true },
+        bytes: 28400,
+      },
+      {
+        requested: 'https://example.test/docs/getting-started',
+        finalUrl: 'https://example.test/docs/getting-started',
+        status: 200,
+        fetched: true,
+        challenge: false,
+        hasNoindex: false,
+        canonical: {
+          href: 'https://example.test/docs/getting-started',
+          sameHost: true,
+          selfReferencing: true,
+        },
+        bytes: 32600,
+      },
+    ],
+    robots: {
+      fetched: true,
+      status: 200,
+      state: 'parsed',
+      ourFetchAllowedHome: true,
+      googlebotAllowedHome: true,
+      sitemaps: ['https://example.test/sitemap.xml'],
+      bots: buildBots(true),
+    },
+    llmsTxt: {
+      checked: true,
+      status: 'valid_markdown',
+      httpStatus: 200,
+      url: 'https://example.test/llms.txt',
+      bytes: 912,
+      title: 'Example Test Docs',
+      linkCount: 8,
+      linkedFromHome: true,
+    },
+    canonicalization: {
+      inputHost: 'example.test',
+      canonicalHost: 'example.test',
+      http: 'redirects-to-https',
+      alternate: 'redirects-to-canonical',
+    },
+  };
+}
+
+export const CLEAN_RELEASE_BEFORE: CheckReportLike = buildCleanReleaseReport(
+  '2026-12-20T09:00:00.000Z',
+  212,
+);
+export const CLEAN_RELEASE_AFTER: CheckReportLike = buildCleanReleaseReport(
+  '2026-12-27T09:00:00.000Z',
+  196,
+);
+
+export const DEMO_SCENARIOS: readonly DemoScenario[] = [
+  {
+    id: 'accidental-noindex',
+    label: 'Accidental noindex & canonical drift',
+    description:
+      'Synthetic publisher diff covering noindex, Googlebot block, off-origin canonical, ads.txt 503, WAF coverage loss, and improvements.',
+    diffLabel: 'Synthetic demo: accidental noindex & canonical drift (example.test)',
+    before: BEFORE_REPORT,
+    after: AFTER_REPORT,
+  },
+  {
+    id: 'coverage-lost',
+    label: 'WAF challenge — coverage lost',
+    description:
+      'Synthetic diff showing HTTP 403 challenges turning 14 observed checks into UNKNOWN — including 1 prior FAIL that stays unresolved.',
+    diffLabel: 'Synthetic demo: WAF challenge — coverage lost (example.test)',
+    before: COVERAGE_LOST_BEFORE,
+    after: COVERAGE_LOST_AFTER,
+  },
+  {
+    id: 'clean-release',
+    label: 'Clean deployment — zero regressions',
+    description:
+      'Synthetic SaaS release with 0 regressions, 0 coverage loss, and 20 unchanged checks (post-TLS TTFB 212 ms → 196 ms).',
+    diffLabel: 'Synthetic demo: clean deployment — zero regressions (example.test)',
+    before: CLEAN_RELEASE_BEFORE,
+    after: CLEAN_RELEASE_AFTER,
+  },
+];

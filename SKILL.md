@@ -9,17 +9,18 @@ CrawlVet (`crawlvet@1.0.0`, `crawlvet-mcp@1.0.0`) is a polite, read-only, SSRF-s
 
 ## Choose the right interface
 
-- **CLI (`crawlvet`)**: shell access, CI artifacts, `--config`, `--format html|json|markdown|sarif|github|pretty`, stdin `-`, multi-file `robots`/`ads`, `batch`, `render`, or loopback previews (`--allow-local`).
-- **MCP (`crawlvet-mcp`)**: local stdio MCP server (`io.github.shivammodiin/crawlvet`) for public URL checks, report diffs, offline `robots.txt`/`ads.txt` checks, and playbook lookup. Compact JSON `<6,400` chars. Not one-click installable in hosted ChatGPT.
-- **Offline browser tools** (`https://shivammodiin.github.io/crawlvet/`): `/compare/` for local report diffs, `/robots-txt-checker/`, `/ads-txt-checker/`, `/playbooks/`.
+- **CLI (`crawlvet`)**: shell access, `crawlvet init`, CI artifacts, `--config` (on both `check` and `diff`), `--format html|json|markdown|sarif|github|pretty`, BOM-safe file/stdin `-` reading (UTF-8, UTF-8 BOM, UTF-16 LE/BE), multi-file `robots`/`ads`, `batch`, `render`, or loopback previews (`--allow-local`).
+- **MCP (`crawlvet-mcp`)**: local stdio MCP server (`io.github.shivammodiin/crawlvet`, `glama.json`) for public URL checks, report diffs, offline `robots.txt`/`ads.txt` checks, and playbook lookup. Compact JSON `<6,400` chars. Not one-click installable in hosted ChatGPT.
+- **Offline browser tools & clean `.md` twins** (`https://shivammodiin.github.io/crawlvet/`): `/compare/` (3 synthetic scenarios + BOM-safe JSON upload), `/robots-txt-checker/`, `/ads-txt-checker/`, `/playbooks/`, `/study/200-site-crawler-report/`, plus `.../index.md` twins linked from `llms.txt`.
 
 ## Common commands
 
 ```bash
+npx crawlvet@1.0.0 init --profile saas
 npx crawlvet@1.0.0 check https://example.com --fail-on fail --format json --out report.json
 npx crawlvet@1.0.0 check https://example.com --config crawlvet.config.json --format html --out report.html
 npx crawlvet@1.0.0 check http://127.0.0.1:3000 --allow-local --fail-on fail
-npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --label release-42 --format html --out diff.html
+npx crawlvet@1.0.0 diff before.json after.json --config crawlvet.config.json --label release-42 --format html --out diff.html
 npx crawlvet@1.0.0 diff prod.json staging.json --allow-target-mapping --label pr-142
 cat robots.txt | npx crawlvet@1.0.0 robots - --paths /,/blog,/docs --format markdown
 npx crawlvet@1.0.0 ads ./public/ads.txt --format json

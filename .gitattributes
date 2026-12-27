@@ -12,4 +12,7 @@
 *.sh text eol=lf
 *.csv text eol=lf
 *.txt text eol=lf
+*.cff text eol=lf
 *.png binary
+packages/cli/action/dist/** linguist-generated=true
+site/public/examples/** linguist-generated=true

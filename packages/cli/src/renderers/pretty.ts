@@ -359,6 +359,25 @@ export function renderPrettyDiff(
         `  ${paint(`[${entry.kind}]`)} ${entry.bot}: ${entry.from} \u2192 ${entry.to}`,
       );
     }
+    if (diff.policy !== undefined) {
+      for (const item of diff.policy.ignoredFindings) {
+        quietLines.push(
+          `  ${colors.gray('[IGNORED]')} #${item.checkId} (${item.originalStatus}): ${item.reason}`,
+        );
+        for (const ev of item.evidence) {
+          quietLines.push(...wrapText(`Evidence: ${ev}`, 100, '      '));
+        }
+      }
+      for (const violation of diff.policy.expectationViolations) {
+        quietLines.push(`  ${colors.red('[EXPECTATION]')} ${violation.message}`);
+      }
+      for (const warning of diff.policy.coverageLossWarnings) {
+        quietLines.push(`  ${colors.yellow('[COVERAGE]')} ${warning}`);
+      }
+      for (const note of diff.policy.unverifiedExpectations) {
+        quietLines.push(`  ${colors.magenta('[UNVERIFIED]')} ${note}`);
+      }
+    }
     return quietLines.length === 0 ? '' : `${quietLines.join('\n')}\n`;
   }
 
@@ -431,6 +450,37 @@ export function renderPrettyDiff(
     for (const entry of diff.botChanges) {
       const paint = diffKindColor(entry.kind, colors);
       lines.push(`  ${paint(`[${entry.kind}]`)} ${entry.bot}: ${entry.from} \u2192 ${entry.to}`);
+    }
+  }
+
+  if (diff.policy !== undefined) {
+    const { ignoredFindings, expectationViolations, coverageLossWarnings, unverifiedExpectations } =
+      diff.policy;
+    if (
+      ignoredFindings.length > 0 ||
+      expectationViolations.length > 0 ||
+      coverageLossWarnings.length > 0 ||
+      unverifiedExpectations.length > 0
+    ) {
+      lines.push('');
+      lines.push(colors.bold('Policy'));
+      for (const item of ignoredFindings) {
+        lines.push(
+          `  ${colors.gray('[IGNORED]')} #${item.checkId} (${item.originalStatus}): ${item.reason}`,
+        );
+        for (const ev of item.evidence) {
+          lines.push(...wrapText(`Evidence: ${ev}`, 100, '      '));
+        }
+      }
+      for (const violation of expectationViolations) {
+        lines.push(`  ${colors.red('[EXPECTATION]')} ${violation.message}`);
+      }
+      for (const warning of coverageLossWarnings) {
+        lines.push(`  ${colors.yellow('[COVERAGE]')} ${warning}`);
+      }
+      for (const note of unverifiedExpectations) {
+        lines.push(`  ${colors.magenta('[UNVERIFIED]')} ${note}`);
+      }
     }
   }
 

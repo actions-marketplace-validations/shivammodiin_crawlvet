@@ -19,6 +19,7 @@ crawlvet --version
 
 | Command | Usage | Network |
 | --- | --- | --- |
+| `init` | `crawlvet init [--profile auto\|saas\|publisher\|docs\|ci] [--out crawlvet.config.json] [--force]` | Offline |
 | `check` | `crawlvet check <url-or-domain> [options]` | Live SSRF-safe GETs (max `10`) |
 | `diff` | `crawlvet diff <before.json> <after.json> [options]` | Offline |
 | `robots` | `crawlvet robots <file-or-url\|-> [...] [options]` | Offline for files/stdin; guarded GET for URLs |
@@ -44,10 +45,13 @@ crawlvet --version
 | `--explain` | `check`, `render` | Inlines `Why:`, `Expected signal:`, and `Rollback:` hints on `WARN` and `FAIL` checks. |
 | `--quiet` / `-q` | all | Suppresses passing/chatter output in `pretty` mode (`robots`: warnings only; `ads`: issues only; never alters JSON/CSV stdout). |
 | `--out <file>` | all | Writes output to `<file>` instead of stdout (disables ANSI colors automatically). |
-| `--no-color` | all except `batch` | Disables ANSI colors. |
+| `--force` | `init` | Overwrites an existing config file (`init` exits `2` without `--force`). |
+| `--no-color` | all except `batch`, `init` | Disables ANSI colors. |
 | `--paths <csv>` | `robots` | Comma-separated paths to simulate (default `/`). |
 
-## Stdin and multi-file input
+## Stdin, BOM safety, and multi-file input
+
+All JSON and text inputs (`diff`, `--config`, `robots`, `ads`, `render`, `batch`, and stdin `-`) decode plain UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM automatically — so Windows PowerShell output works without re-encoding.
 
 `robots` and `ads` accept `-` for stdin or multiple positional arguments (cannot mix `-` with file/URL arguments):
 

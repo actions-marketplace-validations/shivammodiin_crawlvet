@@ -12,7 +12,7 @@ import {
   type ReportDiff,
 } from '../../packages/diff/src/index.ts';
 import { getAllPlaybooks } from '../../packages/playbooks/src/index.ts';
-import { AFTER_REPORT, BEFORE_REPORT, EXAMPLE_ID } from './demo-fixtures.ts';
+import { DEFAULT_SCENARIO_ID, DEMO_SCENARIOS, type DemoScenario } from './demo-fixtures.ts';
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DOWNLOAD_FILENAME = 'crawlvet-diff-report.html';
@@ -32,6 +32,8 @@ interface Elements {
   afterMeta: HTMLElement;
   allowDomainCheckbox: HTMLInputElement;
   demoButton: HTMLButtonElement;
+  scenarioButtons: HTMLButtonElement[];
+  scenarioStatus: HTMLElement | null;
   downloadButton: HTMLButtonElement;
   resetButton: HTMLButtonElement;
   errorBox: HTMLElement;
@@ -89,13 +91,31 @@ function describeReport(report: CheckReportLike, sourceLabel: string, synthetic:
   return `${sourceLabel} — ${report.domain} (${mode}, schema v${report.schemaVersion}, ${report.checkSetVersion}, ${report.checkedAt}${tag})`;
 }
 
+function decodeJsonBytes(bytes: Uint8Array): string {
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  }
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+function findScenario(id: string): DemoScenario | undefined {
+  return DEMO_SCENARIOS.find((scenario) => scenario.id === id);
+}
+
 function parseReportJson(
   rawText: string,
   fileName: string,
 ): { ok: true; report: CheckReportLike } | { ok: false; error: string } {
+  const cleaned = rawText.replace(/^\uFEFF/, '');
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = JSON.parse(cleaned);
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'invalid JSON syntax';
     return {
@@ -121,6 +141,8 @@ function initCompareTool(): void {
   const afterMeta = byId<HTMLElement>('compare-after-meta');
   const allowDomainCheckbox = byId<HTMLInputElement>('compare-allow-domain-mapping');
   const demoButton = byId<HTMLButtonElement>('compare-load-demo');
+  const scenarioButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-demo-scenario]')];
+  const scenarioStatus = byId<HTMLElement>('compare-scenario-status');
   const downloadButton = byId<HTMLButtonElement>('compare-download');
   const resetButton = byId<HTMLButtonElement>('compare-reset');
   const errorBox = byId<HTMLElement>('compare-error');
@@ -156,6 +178,8 @@ function initCompareTool(): void {
     afterMeta,
     allowDomainCheckbox,
     demoButton,
+    scenarioButtons,
+    scenarioStatus,
     downloadButton,
     resetButton,
     errorBox,
@@ -168,10 +192,27 @@ function initCompareTool(): void {
     before: SlotState;
     after: SlotState;
     lastHtml: string;
+    activeScenario: DemoScenario | null;
   } = {
     before: { report: null, label: '', synthetic: false },
     after: { report: null, label: '', synthetic: false },
     lastHtml: '',
+    activeScenario: null,
+  };
+
+  const syncScenarioButtons = (): void => {
+    const activeId = state.activeScenario?.id ?? '';
+    for (const button of els.scenarioButtons) {
+      button.setAttribute(
+        'aria-pressed',
+        button.dataset.demoScenario === activeId ? 'true' : 'false',
+      );
+    }
+    if (els.scenarioStatus) {
+      els.scenarioStatus.textContent = state.activeScenario
+        ? `Loaded synthetic scenario: ${state.activeScenario.label}. ${state.activeScenario.description}`
+        : 'Select a synthetic scenario or drop your own before.json and after.json files (UTF-8, UTF-8 BOM, UTF-16 LE/BE).';
+    }
   };
 
   const clearError = (): void => {
@@ -272,9 +313,12 @@ function initCompareTool(): void {
     }
 
     const synthetic = state.before.synthetic && state.after.synthetic;
+    const diffLabel = synthetic
+      ? (state.activeScenario?.diffLabel ?? 'Synthetic demo (example.test)')
+      : undefined;
     const diff = compareReports(state.before.report, state.after.report, {
       allowTargetMapping: els.allowDomainCheckbox.checked,
-      ...(synthetic ? { label: '6-scenario synthetic demo (example.test)' } : {}),
+      ...(diffLabel ? { label: diffLabel } : {}),
     });
 
     if (!diff.comparable) {
@@ -313,7 +357,8 @@ function initCompareTool(): void {
 
     let text: string;
     try {
-      text = await file.text();
+      const buffer = await file.arrayBuffer();
+      text = decodeJsonBytes(new Uint8Array(buffer));
     } catch {
       state[slot] = { report: null, label: '', synthetic: false };
       renderSlotMeta(slot);
@@ -331,40 +376,58 @@ function initCompareTool(): void {
       return;
     }
 
+    state.activeScenario = null;
     state[slot] = {
       report: parsed.report,
       label: file.name,
       synthetic: false,
     };
+    syncScenarioButtons();
     renderSlotMeta(slot);
     recompute();
   };
 
-  const loadSyntheticExample = (): void => {
+  const loadSyntheticScenario = (scenarioId: string, updateHash: boolean): void => {
+    const scenario = findScenario(scenarioId) ?? findScenario(DEFAULT_SCENARIO_ID);
+    if (!scenario) return;
+    state.activeScenario = scenario;
     state.before = {
-      report: BEFORE_REPORT,
-      label: 'synthetic-before.json',
+      report: scenario.before,
+      label: `synthetic-${scenario.id}-before.json`,
       synthetic: true,
     };
     state.after = {
-      report: AFTER_REPORT,
-      label: 'synthetic-after.json',
+      report: scenario.after,
+      label: `synthetic-${scenario.id}-after.json`,
       synthetic: true,
     };
     els.beforeInput.value = '';
     els.afterInput.value = '';
     els.allowDomainCheckbox.checked = false;
+    if (updateHash) {
+      const nextHash = `#example=${scenario.id}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${window.location.search}${nextHash}`,
+        );
+      }
+    }
+    syncScenarioButtons();
     renderSlotMeta('before');
     renderSlotMeta('after');
     recompute();
   };
 
   const resetAll = (): void => {
+    state.activeScenario = null;
     state.before = { report: null, label: '', synthetic: false };
     state.after = { report: null, label: '', synthetic: false };
     els.beforeInput.value = '';
     els.afterInput.value = '';
     els.allowDomainCheckbox.checked = false;
+    syncScenarioButtons();
     renderSlotMeta('before');
     renderSlotMeta('after');
     clearError();
@@ -421,8 +484,15 @@ function initCompareTool(): void {
   });
 
   els.demoButton.addEventListener('click', () => {
-    loadSyntheticExample();
+    loadSyntheticScenario(state.activeScenario?.id ?? DEFAULT_SCENARIO_ID, true);
   });
+
+  for (const button of els.scenarioButtons) {
+    button.addEventListener('click', () => {
+      const id = button.dataset.demoScenario;
+      if (id) loadSyntheticScenario(id, true);
+    });
+  }
 
   els.downloadButton.addEventListener('click', () => {
     if (!state.lastHtml) return;
@@ -444,13 +514,18 @@ function initCompareTool(): void {
   });
 
   const applyHashExample = (): void => {
-    if (window.location.hash === `#example=${EXAMPLE_ID}`) {
-      loadSyntheticExample();
+    const match = /^#example=([a-z0-9-]+)$/.exec(window.location.hash);
+    if (match) {
+      const scenario = findScenario(match[1] ?? '');
+      if (scenario) {
+        loadSyntheticScenario(scenario.id, false);
+      }
     }
   };
 
   window.addEventListener('hashchange', applyHashExample);
 
+  syncScenarioButtons();
   renderSlotMeta('before');
   renderSlotMeta('after');
   applyHashExample();

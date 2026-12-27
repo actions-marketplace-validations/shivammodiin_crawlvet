@@ -16,13 +16,26 @@ import {
   reportCheckTotal,
 } from '../normalize.ts';
 
-/** Escape a value so it never breaks a Markdown table row. */
+/** Escape a value so it never breaks a Markdown table row or injects raw HTML. */
 export function mdCell(value: string): string {
-  return value.replace(/\r?\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').trim();
+  return value
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/`/g, '\\`')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .trim();
 }
 
 function codeSpan(value: string): string {
-  const cleaned = value.replace(/\r?\n/g, ' ').replace(/`/g, "'");
+  const cleaned = value
+    .replace(/\r\n|\r|\n/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/`/g, '&#96;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
   return `\`${cleaned}\``;
 }
 
@@ -68,13 +81,13 @@ export function renderMarkdownReport(
   const target = report.target === '' ? '(unknown target)' : report.target;
   const lines: string[] = [];
 
-  lines.push(`# CrawlVet Report \u2014 ${target}`);
+  lines.push(`# CrawlVet Report \u2014 ${mdCell(target)}`);
   lines.push('');
   lines.push('| Metric | Value |');
   lines.push('| --- | --- |');
-  lines.push(`| Target | ${codeSpan(mdCell(target))} |`);
+  lines.push(`| Target | ${codeSpan(target.trim())} |`);
   lines.push(`| Profile | ${codeSpan(report.effectiveProfile)} |`);
-  lines.push(`| Check set | ${report.checkSetVersion} |`);
+  lines.push(`| Check set | ${mdCell(report.checkSetVersion)} |`);
   lines.push(`| Observed | ${counts.observed}/${total} |`);
   lines.push(`| Need attention | ${counts.attention} |`);
   lines.push(`| Could not check | ${counts.unknown} |`);
@@ -185,7 +198,7 @@ export function renderMarkdownReport(
     const reason =
       result.status === 'UNKNOWN' && result.reason !== undefined ? ` (${result.reason})` : '';
     lines.push(
-      `| ${result.id} | ${codeSpan(result.key)} ${mdCell(result.title)} | ${mdCell(result.domain)} | ${attentionStatus(statusText(result.status))} | ${mdCell(result.evidence)}${mdCell(reason)} |`,
+      `| ${result.id} | ${codeSpan(result.key)} ${mdCell(result.title)} | ${mdCell(result.domain)} | ${attentionStatus(statusText(result.status))} | ${mdCell(result.evidence + reason)} |`,
     );
   }
   lines.push('');
@@ -208,7 +221,7 @@ export function renderMarkdownReport(
 export function renderMarkdownDiff(diff: CliDiff): string {
   const lines: string[] = [];
   const title =
-    diff.label !== undefined ? `# CrawlVet Diff \u2014 ${diff.label}` : '# CrawlVet Diff';
+    diff.label !== undefined ? `# CrawlVet Diff \u2014 ${mdCell(diff.label)}` : '# CrawlVet Diff';
   lines.push(title);
   lines.push('');
   if (diff.domain !== undefined) {
@@ -222,7 +235,7 @@ export function renderMarkdownDiff(diff: CliDiff): string {
     lines.push('');
   }
   if (!diff.comparable) {
-    lines.push(`**Not comparable:** ${diff.reason ?? 'UNKNOWN'}`);
+    lines.push(`**Not comparable:** ${mdCell(diff.reason ?? 'UNKNOWN')}`);
     lines.push('');
   }
   const c = diff.counts;
@@ -280,6 +293,58 @@ export function renderMarkdownDiff(diff: CliDiff): string {
       );
     }
     lines.push('');
+  }
+
+  if (diff.policy !== undefined) {
+    const { ignoredFindings, expectationViolations, coverageLossWarnings, unverifiedExpectations } =
+      diff.policy;
+    if (
+      ignoredFindings.length > 0 ||
+      expectationViolations.length > 0 ||
+      coverageLossWarnings.length > 0 ||
+      unverifiedExpectations.length > 0
+    ) {
+      lines.push('## Policy');
+      lines.push('');
+      lines.push('_Raw check statuses and evidence are never mutated by config ignore rules._');
+      lines.push('');
+      if (ignoredFindings.length > 0) {
+        lines.push('### Ignored findings');
+        lines.push('');
+        lines.push('| # | Status | Reason | Raw evidence |');
+        lines.push('| --- | --- | --- | --- |');
+        for (const item of ignoredFindings) {
+          lines.push(
+            `| ${item.checkId} | ${mdCell(item.originalStatus)} | ${mdCell(item.reason)} | ${mdCell(item.evidence.join('; '))} |`,
+          );
+        }
+        lines.push('');
+      }
+      if (expectationViolations.length > 0) {
+        lines.push('### Expectation violations');
+        lines.push('');
+        for (const violation of expectationViolations) {
+          lines.push(`- **${mdCell(violation.kind)}:** ${mdCell(violation.message)}`);
+        }
+        lines.push('');
+      }
+      if (coverageLossWarnings.length > 0) {
+        lines.push('### Coverage-loss warnings');
+        lines.push('');
+        for (const warning of coverageLossWarnings) {
+          lines.push(`- ${mdCell(warning)}`);
+        }
+        lines.push('');
+      }
+      if (unverifiedExpectations.length > 0) {
+        lines.push('### Unverified expectations');
+        lines.push('');
+        for (const note of unverifiedExpectations) {
+          lines.push(`- ${mdCell(note)}`);
+        }
+        lines.push('');
+      }
+    }
   }
 
   return lines.join('\n');

@@ -92,13 +92,35 @@ function copyStatusElement(button) {
   return document.querySelector('[data-copy-status]');
 }
 
+const copyTimers = new WeakMap();
+const buttonTimers = new WeakMap();
+
 function flashStatus(element, message, isError) {
   if (!element) return;
+  const previous = copyTimers.get(element);
+  if (previous) window.clearTimeout(previous);
   element.textContent = message;
   element.style.color = isError ? 'var(--danger)' : 'var(--accent-strong)';
-  window.setTimeout(() => {
+  const timer = window.setTimeout(() => {
     if (element.textContent === message) element.textContent = '';
-  }, 2200);
+    copyTimers.delete(element);
+  }, 2400);
+  copyTimers.set(element, timer);
+}
+
+function flashButtonLabel(button, label) {
+  if (!(button instanceof HTMLButtonElement)) return;
+  if (!button.dataset.copyOrigLabel) {
+    button.dataset.copyOrigLabel = button.textContent ?? 'Copy';
+  }
+  const previous = buttonTimers.get(button);
+  if (previous) window.clearTimeout(previous);
+  button.textContent = label;
+  const timer = window.setTimeout(() => {
+    button.textContent = button.dataset.copyOrigLabel ?? 'Copy';
+    buttonTimers.delete(button);
+  }, 2000);
+  buttonTimers.set(button, timer);
 }
 
 function initCopyButtons() {
@@ -122,6 +144,7 @@ function initCopyButtons() {
       return;
     }
     const ok = await copyToClipboard(text);
+    flashButtonLabel(button, ok ? 'Copied' : 'Copy manually');
     flashStatus(
       copyStatusElement(button),
       ok ? 'Copied to clipboard.' : 'Copy failed — select the text and copy manually.',

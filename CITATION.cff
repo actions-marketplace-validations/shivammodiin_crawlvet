@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+title: "CrawlVet"
+message: "If you use CrawlVet or reference the December 26, 2026 200-site non-JS crawler study, please cite it using this metadata."
+type: software
+version: "1.0.0"
+date-released: "2026-12-27"
+license: MIT
+repository-code: "https://github.com/shivammodiin/crawlvet"
+url: "https://shivammodiin.github.io/crawlvet/"
+authors:
+  - alias: shivammodiin
+  - name: "CrawlVet Contributors"
+abstract: >-
+  CrawlVet is a polite, SSRF-safe technical site checker (CLI, SDK, Node 24
+  GitHub Action, and read-only MCP server) that audits robots.txt AI-bot
+  directives, /llms.txt, ads.txt, transport, metadata, and before/after
+  regressions without JavaScript execution. On December 26, 2026, it was used
+  in an aggregate-only bounded crawl of 200 public sites sampled from Tranco
+  daily list ZZ79G (2026-12-25; ranks #503-#98,883, filterPLD enabled, zero
+  third-party domains named). The non-JS v3 probe reached 183/200 sites with
+  138/200 clean HTTP 200 responses (69.0%; 75.41% of reachable; v2 baseline
+  133/200, 66.5%), 42/200 WAF-class 403/429/202 responses (21.0%), 64/200 valid
+  Markdown /llms.txt files (32.0%), 0/200 homepage-layer HTTP 402 responses,
+  158/200 parsed robots.txt files, 93.0% ad-wrapper UNKNOWN, 95.5% consent/CMP
+  UNKNOWN, and a 38.4% median DNS+TCP+TLS handshake share of total TTFB (p50
+  177 ms of 587 ms total TTFB across 138 clean 200 responses).
+keywords:
+  - technical-seo
+  - robots-txt
+  - ai-crawlers
+  - llms-txt
+  - ads-txt
+  - regression-testing
+  - github-action
+  - mcp-server
+  - ssrf-protection
+  - crawler-study

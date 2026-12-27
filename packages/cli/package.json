@@ -45,8 +45,12 @@
     "README.md",
     "LICENSE"
   ],
+  "types": "./dist/sdk.d.ts",
   "exports": {
-    ".": "./dist/sdk.js",
+    ".": {
+      "types": "./dist/sdk.d.ts",
+      "import": "./dist/sdk.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

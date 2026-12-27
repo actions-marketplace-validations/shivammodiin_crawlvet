@@ -69,13 +69,22 @@ jobs:
             wait "$PID" 2>/dev/null || true
           fi
 
-      - name: Upload CrawlVet reports
+      - name: Upload CrawlVet JSON report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: crawlvet-nextjs-preview-${{ github.run_number }}
-          path: |
-            reports/crawlvet-report.json
-            reports/crawlvet-report.html
+          path: reports/crawlvet-report.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      # upload-artifact@v7 archive: false accepts a single file and uses its
+      # filename (crawlvet-report.html) as the artifact name.
+      - name: Upload CrawlVet HTML report (unzipped)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: reports/crawlvet-report.html
+          archive: false
           retention-days: 14
           if-no-files-found: ignore

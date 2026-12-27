@@ -103,7 +103,7 @@ jobs:
           (cd packages/mcp && npm pack --dry-run)
 
       - name: Upload dry-run pack verification artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-verify-${{ github.run_number }}
           path: |
@@ -131,6 +131,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
+          package-manager-cache: false
 
       - name: Verify npm >= 11.5.1 for OIDC Trusted Publishing
         run: |
@@ -203,7 +204,45 @@ jobs:
               if (!binText.startsWith('#!/usr/bin/env node\n')) {
                 throw new Error(matches[0] + ' dist/bin.js must start with #!/usr/bin/env node\\n');
               }
-              console.log('verified tarball ' + matches[0] + ' (0 workspace:/catalog:, LF shebang, 0 CR bytes)');
+              if (pkgName === 'crawlvet') {
+                const sdkJsPath = path.join(dest, 'package', 'dist', 'sdk.js');
+                if (!fs.existsSync(sdkJsPath)) {
+                  throw new Error(matches[0] + ' missing dist/sdk.js');
+                }
+                const sdkJsCr = fs.readFileSync(sdkJsPath).filter((byte) => byte === 0x0d).length;
+                if (sdkJsCr !== 0) {
+                  throw new Error(matches[0] + ' dist/sdk.js contains ' + sdkJsCr + ' CR bytes');
+                }
+                const sdkDtsPath = path.join(dest, 'package', 'dist', 'sdk.d.ts');
+                if (!fs.existsSync(sdkDtsPath)) {
+                  throw new Error(matches[0] + ' missing dist/sdk.d.ts');
+                }
+                const sdkDtsBuf = fs.readFileSync(sdkDtsPath);
+                const sdkDtsCr = sdkDtsBuf.filter((byte) => byte === 0x0d).length;
+                if (sdkDtsCr !== 0) {
+                  throw new Error(matches[0] + ' dist/sdk.d.ts contains ' + sdkDtsCr + ' CR bytes');
+                }
+                const sdkDtsText = sdkDtsBuf.toString('utf8');
+                if (sdkDtsText.includes('@crawlvet/')) {
+                  throw new Error(matches[0] + ' dist/sdk.d.ts contains @crawlvet/ workspace reference');
+                }
+                if (sdkDtsText.includes('/// <reference')) {
+                  throw new Error(matches[0] + ' dist/sdk.d.ts contains /// <reference directive');
+                }
+                if (/^\s*(?:import|export)\s+(?:type\s+)?[\s\S]*?\sfrom\s+['"]/m.test(sdkDtsText)) {
+                  throw new Error(matches[0] + ' dist/sdk.d.ts contains unresolved module import/export');
+                }
+              } else if (pkgName === 'crawlvet-mcp') {
+                const indexJsPath = path.join(dest, 'package', 'dist', 'index.js');
+                if (!fs.existsSync(indexJsPath)) {
+                  throw new Error(matches[0] + ' missing dist/index.js');
+                }
+                const indexJsCr = fs.readFileSync(indexJsPath).filter((byte) => byte === 0x0d).length;
+                if (indexJsCr !== 0) {
+                  throw new Error(matches[0] + ' dist/index.js contains ' + indexJsCr + ' CR bytes');
+                }
+              }
+              console.log('verified tarball ' + matches[0] + ' (0 workspace:/catalog:, LF shebang, 0 CR bytes, SDK/types clean)');
             }
           } finally {
             fs.rmSync(tmpRoot, { recursive: true, force: true });

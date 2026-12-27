@@ -11,17 +11,26 @@ CrawlVet runs at most `10` read-only GET requests per run with an honest user ag
 - [README](README.md): Overview, captured diff output, workflow diagrams, 200-site study snapshot, 20-check matrix, and Deliberate Non-Goals.
 - [Full technical digest](llms-full.txt): Single-file reference for CLI grammar, config v1, exit codes, SDK exports, MCP tools, Action inputs/outputs, and Dec 26, 2026 study numbers.
 - [Agent workflow skill](SKILL.md): Safe invocation and honest status-reporting rules for AI coding agents.
-- [Quickstart](docs/quickstart.md): Subcommands, flags (`--format html`, `--config`, `--quiet`, stdin `-`, multi-file args), and exit codes `0/1/2/3`.
-- [Compare deployments](docs/compare-deployments.md): Before/after diff workflow, transition classes, `--allow-target-mapping`, and offline `/compare/`.
-- [Configuration](docs/configuration.md): Declarative `crawlvet.config.json` v1 schema (optional `"$schema"` autocomplete), expectations, and hardcoded security limits.
+- [Quickstart](docs/quickstart.md): Subcommands (including `init`), flags (`--format html`, `--config`, `--quiet`, BOM-safe stdin `-`, multi-file args), and exit codes `0/1/2/3`.
+- [Compare deployments](docs/compare-deployments.md): Before/after diff workflow, `--config` parity (`ignore[]`, `policy.failOn`, `policy.coverageLoss`), transition classes, `--allow-target-mapping`, and offline `/compare/`.
+- [Configuration](docs/configuration.md): Declarative `crawlvet.config.json` v1 schema (`crawlvet init`, optional `"$schema"` autocomplete), expectations, and hardcoded security limits.
 - [Checks reference](docs/checks.md): All 20 canonical checks (`#homepage-https` … `#structured-open-graph`) and SARIF rules `CV001`–`CV020`.
-- [GitHub Actions & SARIF](docs/github-actions.md): `shivammodiin/crawlvet@v1` (`runs.using: node24` self-contained committed Action bundle, zero `node_modules` / zero install step), inputs, outputs, and SARIF 2.1.0 mapping.
-- [MCP server](docs/mcp.md): Client configs (Claude Desktop, Cursor, Windsurf, Codex CLI, OpenCode), 5 read-only tools, and `diff_reports` `isError: true` (`INVALID_REPORT`) vs `isError: false` (`NOT_COMPARABLE`) semantics.
-- [TypeScript SDK](docs/sdk.md): Typed exports from `crawlvet`.
+- [GitHub Actions & SARIF](docs/github-actions.md): `shivammodiin/crawlvet@v1` (`runs.using: node24` minified self-contained Action bundle, hardened `$GITHUB_STEP_SUMMARY` escaping, `actions/upload-artifact@v7` examples), inputs, outputs, and SARIF 2.1.0 mapping.
+- [MCP server](docs/mcp.md): Client configs (Claude Desktop, Cursor, Windsurf, Codex CLI, OpenCode), [glama.json](glama.json), 5 high-TDQS read-only tools, and `diff_reports` `isError: true` (`INVALID_REPORT`) vs `isError: false` (`NOT_COMPARABLE`) semantics.
+- [TypeScript SDK](docs/sdk.md): Typed exports from `crawlvet` (`dist/sdk.d.ts`, zero `TS7016`, polymorphic `renderHtmlReport`).
 - [WordPress maintenance](docs/wordpress-maintenance.md): Pre/post plugin update regression gate and batch CSV reporting.
 - [robots.txt and AI crawlers](docs/robots-and-ai-crawlers.md): 10-bot matrix distinctions (`Google-Extended`, `ChatGPT-User`, `AdsBot-Google`, `Mediapartners-Google`) and `/llms.txt`.
-- [Troubleshooting](docs/troubleshooting.md): Exit codes, WAF `UNKNOWN` results, coverage loss, SSRF blocks, `--allow-local` localhost `stderr` hint, and config errors.
-- [Study methodology](docs/methodology.md): Tranco `ZZ79G` December 26, 2026 200-site crawl methodology and caveats.
+- [Troubleshooting](docs/troubleshooting.md): Exit codes, WAF `UNKNOWN` results, coverage loss, SSRF blocks, `--allow-local` localhost `stderr` hint, BOM-safe PowerShell input, and config errors.
+- [Study methodology](docs/methodology.md): Tranco `ZZ79G` December 26, 2026 200-site crawl methodology and caveats ([CITATION.cff](CITATION.cff)).
+
+## Clean Markdown twins (Stripe-style, no HTML chrome)
+
+- [Home (Markdown)](https://shivammodiin.github.io/crawlvet/index.md): Quotable overview, workflows, and 7 developer FAQs.
+- [Compare reports (Markdown)](https://shivammodiin.github.io/crawlvet/compare/index.md): 3 synthetic scenarios, BOM-safe JSON input, and transition classes.
+- [robots.txt 10-bot checker (Markdown)](https://shivammodiin.github.io/crawlvet/robots-txt-checker/index.md): Bot groups, rule semantics, and CLI equivalents.
+- [ads.txt validator (Markdown)](https://shivammodiin.github.io/crawlvet/ads-txt-checker/index.md): IAB 1.1 syntax rules and scope caveats.
+- [Fix playbooks (Markdown)](https://shivammodiin.github.io/crawlvet/playbooks/index.md): All 20 check playbooks with Generic/WordPress/Cloudflare steps and rollback hints.
+- [200-site crawler report (Markdown)](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/index.md): Aggregate December 26, 2026 tables, CSV URLs, and caveats.
 
 ## Machine-readable contracts
 
@@ -29,7 +38,9 @@ CrawlVet runs at most `10` read-only GET requests per run with an honest user ag
 - [ReportDiff v1 JSON Schema](schemas/diff.v1.schema.json): Before/after diff contract.
 - [Config v1 JSON Schema](schemas/config.v1.schema.json): Declarative expected-state policy contract.
 - [MCP Registry metadata](server.json): `io.github.shivammodiin/crawlvet` (`crawlvet-mcp@1.0.0`, stdio).
-- [GitHub Action definition](action.yml): `node24` action `shivammodiin/crawlvet@v1` (committed self-contained bundle, zero install step).
+- [Glama MCP metadata](glama.json): Maintainer attribution (`shivammodiin`, zero emails).
+- [Citation metadata](CITATION.cff): CFF `1.2.0` citation for CrawlVet and the Dec 26, 2026 study.
+- [GitHub Action definition](action.yml): `node24` action `shivammodiin/crawlvet@v1` (minified committed self-contained bundle, zero install step).
 
 ## Workflow examples
 
@@ -40,7 +51,7 @@ CrawlVet runs at most `10` read-only GET requests per run with an honest user ag
 ## Static site and offline browser tools
 
 - [Live site](https://shivammodiin.github.io/crawlvet/): Zero-dependency static site (`og.png` `1200×630` Open Graph card) with sample HTML report ([examples/report.html](https://shivammodiin.github.io/crawlvet/examples/report.html)).
-- [Offline /compare/](https://shivammodiin.github.io/crawlvet/compare/): Local browser diff viewer for `before.json` and `after.json`.
+- [Offline /compare/](https://shivammodiin.github.io/crawlvet/compare/): Local browser diff viewer with 3 synthetic scenarios and BOM-safe JSON reading for `before.json` and `after.json`.
 - [200-site crawler report](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/): Aggregate December 26, 2026 study with CSV datasets.
 - [robots.txt 10-bot checker](https://shivammodiin.github.io/crawlvet/robots-txt-checker/): Local browser simulator.
 - [ads.txt validator](https://shivammodiin.github.io/crawlvet/ads-txt-checker/): Local structural linter.

@@ -1,8 +1,8 @@
 # Configuration (`crawlvet.config.json`)
 
-CrawlVet reads declarative expected-state policy from a JSON file conforming to [schemas/config.v1.schema.json](../schemas/config.v1.schema.json). Pass `--config <file>` to `check` or `diff`, or place `crawlvet.config.json` in the working directory for automatic detection.
+CrawlVet reads declarative expected-state policy from a JSON file conforming to [schemas/config.v1.schema.json](../schemas/config.v1.schema.json). Scaffold a self-validated starter file offline with `crawlvet init [--profile auto|saas|publisher|docs|ci] [--out crawlvet.config.json] [--force]` (exits `2` if the target file exists without `--force`). Pass `--config <file>` to `check` or `diff`, or place `crawlvet.config.json` in the working directory for automatic detection.
 
-Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit with code **`2`**.
+Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit with code **`2`**. Config files saved in UTF-8 BOM, UTF-16 LE BOM, or UTF-16 BE BOM (for example from Windows PowerShell) are decoded automatically.
 
 ## Example
 
@@ -62,7 +62,7 @@ Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit 
 | `policy.failOn` | Optional: `never`, `warn`, `fail`, or `regression`. |
 | `policy.coverageLoss` | Optional: `warn` (default) or `ignore`. |
 
-Precedence: explicit CLI flags override `crawlvet.config.json`, which overrides profile defaults. Passing `--fail-on never` suppresses exit `3` on the CLI while still printing expectation violations to stderr.
+Precedence: explicit CLI flags override `crawlvet.config.json`, which overrides profile defaults. On `diff`, `--config` honors `ignore[]` (preserving raw evidence and reporting the ignore reason), `policy.failOn`, and `policy.coverageLoss`. Passing `--fail-on never` suppresses exit `3` on the CLI while still printing expectation violations to stderr.
 
 ## Hardcoded security limits
 

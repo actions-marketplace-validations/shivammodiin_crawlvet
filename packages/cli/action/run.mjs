@@ -12,6 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runCli } from '../src/cli.ts';
+import { sanitizeOutputValue, sanitizeSummary } from './sanitize.mjs';
 
 const env = process.env;
 
@@ -53,10 +54,6 @@ function statusFromExitCode(exitCode) {
   return 'error';
 }
 
-function sanitizeOutputValue(value) {
-  return String(value).replace(/[\r\n]+/g, ' ');
-}
-
 function writeOutputs(values) {
   const outputPath = env.GITHUB_OUTPUT;
   if (!outputPath) {
@@ -67,14 +64,6 @@ function writeOutputs(values) {
     text += `${key}=${sanitizeOutputValue(value)}\n`;
   }
   appendFileSync(outputPath, text, 'utf8');
-}
-
-function sanitizeSummary(markdown) {
-  const normalized = markdown.replace(/\0/g, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  return normalized
-    .split('\n')
-    .map((line) => line.replace(/^(\s*)::/, '$1\\::'))
-    .join('\n');
 }
 
 function appendSummary(markdown) {

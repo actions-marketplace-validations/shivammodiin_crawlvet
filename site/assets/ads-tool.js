@@ -10,7 +10,7 @@ const SAMPLE_CLEAN = [
   'OWNERDOMAIN=example.com',
   'CONTACT=https://example.com/contact',
   '',
-  'google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0',
+  'google.com, pub-4829173056182947, DIRECT, f08c47fec0942fa0',
   'adnetwork.example, 12345, RESELLER, 8b6a5b3c1d2e4f60',
 ].join('\n');
 

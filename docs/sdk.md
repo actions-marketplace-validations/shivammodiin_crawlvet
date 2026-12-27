@@ -1,6 +1,6 @@
 # TypeScript SDK
 
-The `crawlvet` package exports a minimal typed SDK (`packages/cli/dist/sdk.js`, `269.0 KB`) sharing the exact checker, diff, policy, HTML report, and playbook engines used by the CLI.
+The `crawlvet` package exports a minimal typed SDK (`packages/cli/dist/sdk.js` with clean self-contained declarations at `packages/cli/dist/sdk.d.ts`, zero `TS7016`, zero `@crawlvet/*` references) sharing the exact checker, diff, policy, HTML report, and playbook engines used by the CLI.
 
 Requires Node.js `>=22.14.0`.
 
@@ -58,7 +58,7 @@ console.log(playbook?.expectedSignal);
 | `evaluatePolicy(reportOrDiff, policy)` | Evaluates `failOn`, `coverageLoss`, `expect.*`, and `ignore[]` without hiding raw evidence. |
 | `renderCheckHtmlReport(report, options?)` | Renders a zero-JS, zero-external-request portable HTML report. |
 | `renderDiffHtmlReport(diff, options?)` | Renders a zero-JS, zero-external-request portable HTML diff. |
-| `renderHtmlReport(...)` | Alias/dispatcher for portable HTML rendering. |
+| `renderHtmlReport(input, options?)` | Polymorphic portable HTML renderer accepting `CheckReport \| ReportDiff \| ReportViewModel`. |
 | `getPlaybook(id)` | Returns the `FixPlaybook` for check ID `1..20`. |
 | `getAllPlaybooks()` | Returns all 20 fix playbooks. |
 | `CLI_VERSION` | Package version string (`'1.0.0'`). |

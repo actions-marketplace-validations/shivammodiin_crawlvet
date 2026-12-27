@@ -62,6 +62,8 @@ export { finalityFor } from './finality.ts';
 export { type Flag, type FlagOptions, type FlagResult, flagChange } from './flag-change.ts';
 export { escapeAttr, escapeHtml, safeHref } from './html-escape.ts';
 export {
+  type HtmlReportOptions,
+  type HtmlReportPolicySummary,
   renderCheckHtmlReport,
   renderDiffHtmlReport,
   renderHtmlReport,

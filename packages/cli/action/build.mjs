@@ -19,6 +19,8 @@ const result = await build({
   entryPoints: [path.join(actionDir, 'run.mjs')],
   outfile,
   bundle: true,
+  minify: true,
+  treeShaking: true,
   platform: 'node',
   format: 'esm',
   target: 'node24',
@@ -28,6 +30,7 @@ const result = await build({
   banner: {
     js: [
       '#!/usr/bin/env node',
+      '// CrawlVet GitHub Action Runner | MIT License | https://github.com/shivammodiin/crawlvet',
       "import { createRequire as __cvCreateRequire } from 'node:module';",
       'const require = __cvCreateRequire(import.meta.url);',
     ].join('\n'),
@@ -44,7 +47,7 @@ if (normalized.includes('\r')) {
 if (!normalized.startsWith('#!/usr/bin/env node\n')) {
   throw new Error('Bundled action output must start with #!/usr/bin/env node\\n.');
 }
-if (normalized.slice('#!/usr/bin/env node\n'.length).startsWith('#!')) {
+if (/^#!/m.test(normalized.slice('#!/usr/bin/env node\n'.length))) {
   throw new Error('Bundled action output contains a duplicate shebang.');
 }
 if (normalized !== raw) {

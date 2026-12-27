@@ -67,20 +67,22 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'check_url',
     title: 'CrawlVet URL check',
     description:
-      'Run the read-only CrawlVet v3 check (at most 10 polite GET requests) against a public http(s) URL or domain. Loopback, private, link-local, metadata and non-http(s) targets are always rejected. Returns compact JSON: counts, 20 check statuses with evidence, 10-bot robots.txt matrix, /llms.txt classification and timing.',
+      'Use to audit a live public http(s) URL or domain for technical SEO, robots.txt AI bots, /llms.txt, and ads.txt. Read-only static HTTP (<=10 GETs, no JS, SSRF-blocked). Returns compact v3 JSON: status counts, 20 checks with evidence, 10-bot matrix, /llms.txt, and TTFB timing. UNKNOWN is never PASS.',
     inputSchema: {
       type: 'object',
       properties: {
         url: {
           type: 'string',
           description:
-            'Public http(s) URL or domain to check. Private, loopback, link-local and metadata hosts are rejected.',
+            'Public http(s) URL or domain. Loopback, private, link-local, metadata, and non-http(s) targets are rejected.',
+          examples: ['https://example.com', 'example.com'],
         },
         profile: {
           type: 'string',
           enum: [...PROFILES],
           default: 'auto',
-          description: 'Check profile: auto, saas, publisher, docs or ci.',
+          description: 'Site profile tailoring check applicability (default: auto).',
+          examples: ['auto', 'publisher', 'saas'],
         },
       },
       required: ['url'],
@@ -97,21 +99,24 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'diff_reports',
     title: 'CrawlVet report diff',
     description:
-      'Compare two CrawlVet v3 CheckReport objects (before, after) without network access. Classifies each check as REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED or NOT_COMPARABLE alongside page and bot changes.',
+      'Use to compare two CrawlVet v3 CheckReport JSON objects (before vs after) offline without network calls. Returns REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED, or NOT_COMPARABLE transitions plus page and bot diffs.',
     inputSchema: {
       type: 'object',
       properties: {
         before: {
           type: 'object',
           description: 'Baseline CrawlVet v3 CheckReport JSON object.',
+          examples: [{ schemaVersion: '3', domain: 'example.com', results: [] }],
         },
         after: {
           type: 'object',
-          description: 'New CrawlVet v3 CheckReport JSON object.',
+          description: 'Current CrawlVet v3 CheckReport JSON object.',
+          examples: [{ schemaVersion: '3', domain: 'example.com', results: [] }],
         },
         label: {
           type: 'string',
-          description: 'Optional short label recorded on the diff.',
+          description: 'Optional short tag recorded on the diff (max 200 chars).',
+          examples: ['after-deploy'],
         },
       },
       required: ['before', 'after'],
@@ -128,18 +133,20 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'check_robots_ai',
     title: 'CrawlVet robots.txt AI-bot matrix',
     description:
-      'Analyze robots.txt text offline (no fetching). Returns the 10-bot matrix grouped into search_ad, ai_search and ai_training with per-path decisions when paths are supplied, plus warnings and sitemaps.',
+      'Use to simulate robots.txt rules offline (zero network access). Returns the 10-bot matrix (search_ad, ai_search, ai_training) with per-path allow/block decisions, parse warnings, and sitemap URLs.',
     inputSchema: {
       type: 'object',
       properties: {
         content: {
           type: 'string',
-          description: 'Raw robots.txt text (up to 512 KiB).',
+          description: 'Raw robots.txt contents (UTF-8, max 512 KiB).',
+          examples: ['User-agent: *\nAllow: /\nUser-agent: GPTBot\nDisallow: /\n'],
         },
         paths: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional paths to simulate, for example ["/", "/blog"].',
+          description: 'Optional same-origin paths to test (max 50).',
+          examples: [['/', '/blog', '/docs']],
         },
       },
       required: ['content'],
@@ -156,13 +163,14 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'check_ads_txt',
     title: 'CrawlVet ads.txt lint',
     description:
-      'Lint ads.txt text offline (no fetching). Returns DIRECT/RESELLER/directive counts and up to 30 capped structural issues with line numbers. Structural lint only - not a seller lookup or authorization check.',
+      'Use to validate ads.txt syntax offline (zero network access). Returns DIRECT, RESELLER, directive, and problem counts plus up to 30 line-numbered structural issues. Structural lint only; does not verify seller authorization.',
     inputSchema: {
       type: 'object',
       properties: {
         content: {
           type: 'string',
-          description: 'Raw ads.txt text (up to 128 KiB).',
+          description: 'Raw ads.txt contents (UTF-8, max 128 KiB).',
+          examples: ['google.com, pub-4829173056182947, DIRECT, f08c47fec0942fa0\n'],
         },
       },
       required: ['content'],
@@ -179,7 +187,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'get_fix_playbook',
     title: 'CrawlVet fix playbook',
     description:
-      'Return the fix playbook for a CrawlVet check id (1-20): why it matters, WordPress/Cloudflare/generic steps, expected re-check signal, verification window and rollback hint.',
+      'Use offline to fetch remediation guidance for a CrawlVet check ID (1-20). Returns why it matters, WordPress/Cloudflare/generic steps, expected PASS signal, verification window, and rollback instructions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -187,7 +195,8 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
           type: 'integer',
           minimum: 1,
           maximum: CHECK_COUNT,
-          description: 'Check id from 1 to 20.',
+          description: 'CrawlVet check ID (integer 1-20).',
+          examples: [3, 8, 10],
         },
       },
       required: ['checkId'],

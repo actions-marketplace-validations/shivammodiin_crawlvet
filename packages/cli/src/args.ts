@@ -103,6 +103,15 @@ export interface RenderCommand {
   quiet: boolean;
 }
 
+export interface InitCommand {
+  kind: 'init';
+  profile: ProfileArg;
+  out: string;
+  force: boolean;
+  noColor: boolean;
+  quiet: boolean;
+}
+
 export interface HelpCommand {
   kind: 'help';
   command?: string;
@@ -120,6 +129,7 @@ export type ParsedCommand =
   | PlaybookCommand
   | BatchCommand
   | RenderCommand
+  | InitCommand
   | HelpCommand
   | VersionCommand;
 
@@ -133,6 +143,7 @@ const KNOWN_COMMANDS = new Set([
   'playbook',
   'batch',
   'render',
+  'init',
   'help',
 ]);
 
@@ -601,6 +612,40 @@ function parseRender(tokens: string[]): ParseResult {
   };
 }
 
+function parseInit(tokens: string[]): ParseResult {
+  const spec: FlagSpec = {
+    values: ['profile', 'out'],
+    booleans: ['force', 'no-color', 'quiet'],
+    shortBooleans: { q: 'quiet' },
+  };
+  const raw = parseRaw(tokens, spec, 'init');
+  if ('ok' in raw) {
+    return raw;
+  }
+  if (raw.help) {
+    return { ok: true, command: { kind: 'help', command: 'init' } };
+  }
+  if (raw.positionals.length > 0) {
+    return { ok: false, error: `Unexpected argument for 'init': ${raw.positionals[0] ?? ''}` };
+  }
+  const profile = requireOneOf('profile', raw.values.get('profile'), CHECK_PROFILES, 'auto');
+  if (!profile.ok) {
+    return profile;
+  }
+  const out = raw.values.get('out') ?? 'crawlvet.config.json';
+  return {
+    ok: true,
+    command: {
+      kind: 'init',
+      profile: profile.value,
+      out,
+      force: raw.booleans.has('force'),
+      noColor: raw.booleans.has('no-color'),
+      quiet: raw.booleans.has('quiet'),
+    },
+  };
+}
+
 export function parseArgs(argv: readonly string[]): ParseResult {
   const first = argv[0];
   if (first === undefined) {
@@ -651,6 +696,8 @@ export function parseArgs(argv: readonly string[]): ParseResult {
       return parseBatch(rest);
     case 'render':
       return parseRender(rest);
+    case 'init':
+      return parseInit(rest);
     default:
       return { ok: false, error: `Unknown subcommand: ${first}` };
   }
