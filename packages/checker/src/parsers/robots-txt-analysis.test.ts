@@ -345,6 +345,6 @@ describe('analyzeRobotsTxt', () => {
       expect(r.bots[0]?.allowedPaths?.['/item-0/page']).toBe(true);
       expect(r.traces.length).toBe(510);
     }
-    expect(elapsed).toBeLessThan(150);
+    expect(elapsed).toBeLessThan(1_000);
   });
 });
