@@ -1239,14 +1239,15 @@ function compareBody() {
 
     <div class="compare-controls">
       <div class="compare-demo-group">
-        <span class="compare-demo-label">4 instant synthetic demos (no upload, no network)</span>
+        <span class="compare-demo-label">5 instant synthetic demos (no upload, no network)</span>
         <div class="compare-demo-row" role="group" aria-label="Synthetic demo scenarios">
           <button class="compare-demo-btn" type="button" data-demo-scenario="accidental-noindex" aria-pressed="false">Accidental noindex &amp; canonical drift</button>
           <button class="compare-demo-btn" type="button" data-demo-scenario="wordpress-plugin-update" aria-pressed="false">WordPress plugin update break</button>
+          <button class="compare-demo-btn" type="button" data-demo-scenario="migration-trap" aria-pressed="false">Site migration traps</button>
           <button class="compare-demo-btn" type="button" data-demo-scenario="coverage-lost" aria-pressed="false">WAF challenge — coverage lost</button>
           <button class="compare-demo-btn" type="button" data-demo-scenario="clean-release" aria-pressed="false">Clean deployment — zero regressions</button>
         </div>
-        <p class="compare-scenario-status" id="compare-scenario-status" role="status" aria-live="polite">Drop 1 report.json to inspect a single snapshot, drop 2 JSON files to auto-sort and diff them, or try one of the 4 synthetic scenarios.</p>
+        <p class="compare-scenario-status" id="compare-scenario-status" role="status" aria-live="polite">Drop 1 report.json to inspect a single snapshot, drop 2 JSON files to auto-sort and diff them, or try one of the 5 synthetic scenarios.</p>
       </div>
       <div class="compare-options-row">
         <label class="compare-check-label" for="compare-allow-domain-mapping">
@@ -2197,10 +2198,11 @@ Canonical HTML: ${canonical('/compare/')}
 - **Two-file diff with auto-sort & Swap:** drop 2 JSON files together (older \`checkedAt\` → \`Before\`, newer → \`After\`), swap slots in one click, or enable cross-host prod-vs-staging comparison inline.
 - **4 pure client-side exports (0 uploads):** Download Portable HTML, Download Diff/Report JSON, Copy PR/Slack Markdown, and Copy Plain-English Client Email.
 
-## 4 embedded synthetic scenarios (no upload required)
+## 5 embedded synthetic scenarios (no upload required)
 
 - \`#example=accidental-noindex\` — Accidental noindex & canonical drift
 - \`#example=wordpress-plugin-update\` — WordPress plugin update break (\`/ads.txt\` 404, off-origin canonical on \`/blog/spring-guide\`, 3-hop redirect, deferred GA4 → \`UNKNOWN\`; 5 regressions · 2 coverage lost · 13 unchanged)
+- \`#example=migration-trap\` : Site migration traps (HTTP to HTTPS redirect loop, trailing-slash canonical drift to \`staging.example.test\`, wildcard \`robots.txt\` blocking Googlebot while \`AdsBot-Google\` ignores \`User-agent: *\`, and deferred analytics \`UNKNOWN\`)
 - \`#example=coverage-lost\` — WAF challenge — coverage lost (shows why \`UNKNOWN\` is never a recovery)
 - \`#example=clean-release\` — Clean deployment — zero regressions (20 unchanged checks)
 
