@@ -6,13 +6,26 @@ export const DEFAULT_USER_AGENT = 'CrawlVet-check/1.0';
 
 const LOCAL_TLDS = ['.local', '.internal', '.lan', '.home.arpa'];
 
+function hasUnsafeContactUrlChars(value: string): boolean {
+  if (/%0[ad]/i.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+    const ch = value[i] ?? '';
+    if (ch === '(' || ch === ')' || /\s/.test(ch)) return true;
+  }
+  return false;
+}
+
 /**
  * A valid public contact URL is an absolute `https:` URL with a dotted, non-local
- * hostname, no credentials, and no query or fragment. Used to append ` (+url)` to
- * the user agent when a caller supplies a contact URL.
+ * hostname, no credentials, no query or fragment, no control/whitespace/parenthesis
+ * characters or percent-encoded CR/LF, and default/443 port only. Used to append
+ * ` (+url)` to the user agent when a caller supplies a contact URL.
  */
 export function isValidPublicContactUrl(value: string): boolean {
-  if (typeof value !== 'string') return false;
+  if (typeof value !== 'string' || value === '') return false;
+  if (hasUnsafeContactUrlChars(value)) return false;
   let url: URL;
   try {
     url = new URL(value);
@@ -20,6 +33,7 @@ export function isValidPublicContactUrl(value: string): boolean {
     return false;
   }
   if (url.protocol !== 'https:') return false;
+  if (url.port !== '' && url.port !== '443') return false;
   if (url.username !== '' || url.password !== '') return false;
   if (url.search !== '' || url.hash !== '') return false;
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
@@ -34,11 +48,9 @@ export function isValidPublicContactUrl(value: string): boolean {
 
 /** `CrawlVet-check/1.0`, optionally suffixed with ` (+<contactUrl>)` when valid. */
 export function buildUserAgent(contactUrl?: string): string {
-  if (contactUrl !== undefined) {
-    const trimmed = contactUrl.trim();
-    if (isValidPublicContactUrl(trimmed)) {
-      return `${DEFAULT_USER_AGENT} (+${trimmed.replace(/\/$/, '')})`;
-    }
+  if (contactUrl !== undefined && isValidPublicContactUrl(contactUrl)) {
+    const url = new URL(contactUrl);
+    return `${DEFAULT_USER_AGENT} (+${url.href.replace(/\/$/, '')})`;
   }
   return DEFAULT_USER_AGENT;
 }

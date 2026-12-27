@@ -184,33 +184,94 @@ function wildcardMatch(pattern, text) {
   return p === pattern.length;
 }
 
-function pathPattern(pattern, path) {
-  const anchored = pattern.endsWith('$');
-  const body = anchored ? pattern.slice(0, -1) : pattern;
-  return wildcardMatch(anchored ? body : `${body}*`, path);
+function compileRule(rule) {
+  const anchored = rule.pattern.endsWith('$');
+  const body = anchored ? rule.pattern.slice(0, -1) : rule.pattern;
+  const matchPattern = (anchored ? body : `${body}*`).replace(/\*{2,}/g, '*');
+  return {
+    allow: rule.allow,
+    pattern: rule.pattern,
+    patternLength: rule.pattern.length,
+    matchPattern,
+  };
 }
 
-function decision(groups, userAgent, path) {
-  const token = userAgent.trim().toLowerCase().split(/[\s/]/, 1)[0] ?? '';
-  const specific = groups.filter((group) => group.agents.includes(token));
-  const wildcard = groups.filter((group) => group.agents.includes('*'));
-  const selected = specific.length > 0 ? specific : wildcard;
-  const matchedAgent = specific.length > 0 ? token : wildcard.length > 0 ? '*' : 'none';
-  let best = null;
-  for (const group of selected) {
-    for (const rule of group.rules) {
-      if (!pathPattern(rule.pattern, path)) continue;
-      const length = rule.pattern.length;
-      if (
-        !best ||
-        length > best.patternLength ||
-        (length === best.patternLength && rule.allow && !best.allow)
-      ) {
-        best = { patternLength: length, allow: rule.allow, pattern: rule.pattern };
+function buildEvaluator(groups) {
+  const byAgent = new Map();
+  for (const group of groups) {
+    for (const agent of group.agents) {
+      let list = byAgent.get(agent);
+      if (!list) {
+        list = [];
+        byAgent.set(agent, list);
       }
+      list.push(group);
     }
   }
-  return { allowed: best ? best.allow : true, matchedAgent, rule: best?.pattern ?? null };
+  const wildcard = byAgent.get('*');
+  const compiledCache = new Map();
+  const decisionCache = new Map();
+
+  function getEffective(userAgent) {
+    const token = userAgent.trim().toLowerCase().split(/[\s/]/, 1)[0] ?? '';
+    const specific = byAgent.get(token);
+    if (specific && specific.length > 0) {
+      return { key: `s:${token}`, matchedAgent: token, selected: specific };
+    }
+    if (wildcard && wildcard.length > 0) {
+      return { key: 'w:*', matchedAgent: '*', selected: wildcard };
+    }
+    return { key: 'n:none', matchedAgent: 'none', selected: [] };
+  }
+
+  function getCompiledRules(effective) {
+    let compiled = compiledCache.get(effective.key);
+    if (compiled) return compiled;
+    const byPattern = new Map();
+    for (const group of effective.selected) {
+      for (const rule of group.rules) {
+        const existing = byPattern.get(rule.pattern);
+        if (existing === undefined) {
+          byPattern.set(rule.pattern, rule.allow);
+        } else if (rule.allow && !existing) {
+          byPattern.set(rule.pattern, true);
+        }
+      }
+    }
+    compiled = [];
+    for (const [pattern, allow] of byPattern) {
+      compiled.push(compileRule({ pattern, allow }));
+    }
+    compiled.sort((a, b) => {
+      if (b.patternLength !== a.patternLength) return b.patternLength - a.patternLength;
+      return (b.allow ? 1 : 0) - (a.allow ? 1 : 0);
+    });
+    compiledCache.set(effective.key, compiled);
+    return compiled;
+  }
+
+  return {
+    decide(userAgent, path) {
+      const effective = getEffective(userAgent);
+      const cacheKey = `${effective.key}\0${path}`;
+      const cached = decisionCache.get(cacheKey);
+      if (cached) return cached;
+      const rules = getCompiledRules(effective);
+      let result = { allowed: true, matchedAgent: effective.matchedAgent, rule: null };
+      for (const rule of rules) {
+        if (wildcardMatch(rule.matchPattern, path)) {
+          result = {
+            allowed: rule.allow,
+            matchedAgent: effective.matchedAgent,
+            rule: rule.pattern,
+          };
+          break;
+        }
+      }
+      decisionCache.set(cacheKey, result);
+      return result;
+    },
+  };
 }
 
 function normalizePath(input) {
@@ -238,12 +299,13 @@ function evaluate(text, rawPaths) {
   for (const path of ['/', ...normalized]) {
     if (!columns.includes(path)) columns.push(path);
   }
+  const evaluator = buildEvaluator(parsed.groups);
   const bots = [];
   for (const group of BOT_GROUPS) {
     for (const bot of group.bots) {
       const decisions = {};
       for (const path of columns) {
-        decisions[path] = decision(parsed.groups, bot, path).allowed;
+        decisions[path] = evaluator.decide(bot, path).allowed;
       }
       bots.push({ bot, group: group.key, decisions });
     }
@@ -406,14 +468,30 @@ function initRobotsTool() {
     render(result);
   };
 
-  runButton.addEventListener('click', run);
-  input.addEventListener('input', run);
-  pathsInput.addEventListener('input', run);
+  let debounceTimer = null;
+  const runNow = () => {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    run();
+  };
+  const scheduleRun = () => {
+    if (debounceTimer !== null) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      run();
+    }, 120);
+  };
+
+  runButton.addEventListener('click', runNow);
+  input.addEventListener('input', scheduleRun);
+  pathsInput.addEventListener('input', scheduleRun);
   if (resetButton) {
     resetButton.addEventListener('click', () => {
       input.value = SAMPLE_ROBOTS;
       pathsInput.value = defaultPaths;
-      run();
+      runNow();
     });
   }
   run();

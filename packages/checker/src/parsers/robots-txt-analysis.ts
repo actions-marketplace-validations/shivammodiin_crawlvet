@@ -190,37 +190,82 @@ function wildcardMatch(pattern: string, text: string): boolean {
   return p === pattern.length;
 }
 
-function pathPattern(pattern: string, path: string): boolean {
+type CompiledRule = {
+  allow: boolean;
+  length: number;
+  anchored: boolean;
+  hasWildcard: boolean;
+  body: string;
+  matchPattern: string;
+  prefix: string;
+  suffix: string;
+  hint: string;
+  minLength: number;
+};
+
+function compileRule(pattern: string, allow: boolean): CompiledRule {
   const anchored = pattern.endsWith('$');
   const body = anchored ? pattern.slice(0, -1) : pattern;
-  return wildcardMatch(anchored ? body : `${body}*`, path);
+  const hasWildcard = body.includes('*');
+  const matchPattern = anchored ? body : hasWildcard && body.endsWith('*') ? body : `${body}*`;
+  const segments = hasWildcard ? body.split('*') : [body];
+  const prefix = segments[0] ?? '';
+  const suffix = anchored ? (segments[segments.length - 1] ?? '') : '';
+  let hint = '';
+  let minLength = 0;
+  for (const segment of segments) {
+    minLength += segment.length;
+    if (segment.length > hint.length) hint = segment;
+  }
+  return {
+    allow,
+    length: pattern.length,
+    anchored,
+    hasWildcard,
+    body,
+    matchPattern,
+    prefix,
+    suffix,
+    hint,
+    minLength,
+  };
 }
 
-function decision(
-  groups: readonly RobotsGroup[],
-  userAgent: string,
-  path: string,
-): { allowed: boolean; matchedAgent: string; rule: string | null } {
-  const token = userAgent.trim().toLowerCase().split(/[\s/]/, 1)[0] ?? '';
-  const specific = groups.filter((group) => group.agents.includes(token));
-  const wildcard = groups.filter((group) => group.agents.includes('*'));
-  const selected = specific.length > 0 ? specific : wildcard;
-  const matchedAgent = specific.length > 0 ? token : wildcard.length > 0 ? '*' : 'none';
-  let best: { patternLength: number; allow: boolean; pattern: string } | null = null;
-  for (const group of selected) {
+function compileSelectedRules(groups: readonly RobotsGroup[]): CompiledRule[] {
+  const byPattern = new Map<string, boolean>();
+  for (const group of groups) {
     for (const rule of group.rules) {
-      if (!pathPattern(rule.pattern, path)) continue;
-      const length = rule.pattern.length;
-      if (
-        !best ||
-        length > best.patternLength ||
-        (length === best.patternLength && rule.allow && !best.allow)
-      ) {
-        best = { patternLength: length, allow: rule.allow, pattern: rule.pattern };
+      const prev = byPattern.get(rule.pattern);
+      if (prev === undefined || (rule.allow && !prev)) {
+        byPattern.set(rule.pattern, rule.allow);
       }
     }
   }
-  return { allowed: best ? best.allow : true, matchedAgent, rule: best?.pattern ?? null };
+  const compiled: CompiledRule[] = [];
+  for (const [pattern, allow] of byPattern) {
+    compiled.push(compileRule(pattern, allow));
+  }
+  // Sort by longest pattern first, with Allow before Disallow on ties, so first match wins.
+  compiled.sort((a, b) => b.length - a.length || Number(b.allow) - Number(a.allow));
+  return compiled;
+}
+
+function matchesCompiledRule(rule: CompiledRule, path: string): boolean {
+  if (!rule.hasWildcard) {
+    return rule.anchored ? path === rule.body : path.startsWith(rule.body);
+  }
+  if (path.length < rule.minLength) return false;
+  if (rule.prefix !== '' && !path.startsWith(rule.prefix)) return false;
+  if (rule.anchored && rule.suffix !== '' && !path.endsWith(rule.suffix)) return false;
+  if (rule.hint !== '' && !path.includes(rule.hint)) return false;
+  return wildcardMatch(rule.matchPattern, path);
+}
+
+function evaluateCompiledRules(rules: readonly CompiledRule[], path: string): boolean {
+  for (const rule of rules) {
+    if (matchesCompiledRule(rule, path)) return rule.allow;
+  }
+  return true;
 }
 
 /** Normalise a path input (URL → path+query, relative → leading slash). */
@@ -251,13 +296,61 @@ export function analyzeRobotsTxt(text: string, paths: string[] = []): RobotsAnal
     .map((path) => normalizeRobotsPath(path))
     .filter((path): path is string => path !== null);
 
+  const groupsByAgent = new Map<string, RobotsGroup[]>();
+  for (const group of parsed.groups) {
+    for (const agent of group.agents) {
+      let bucket = groupsByAgent.get(agent);
+      if (!bucket) {
+        bucket = [];
+        groupsByAgent.set(agent, bucket);
+      }
+      bucket.push(group);
+    }
+  }
+
+  const compiledByKey = new Map<string, CompiledRule[]>();
+  const decisionCache = new Map<string, Map<string, boolean>>();
+
+  const rulesForKey = (key: string, selected: readonly RobotsGroup[]): CompiledRule[] => {
+    let compiled = compiledByKey.get(key);
+    if (!compiled) {
+      compiled = compileSelectedRules(selected);
+      compiledByKey.set(key, compiled);
+    }
+    return compiled;
+  };
+
+  const isAllowedForKey = (
+    key: string,
+    selected: readonly RobotsGroup[],
+    path: string,
+  ): boolean => {
+    let perPath = decisionCache.get(key);
+    if (!perPath) {
+      perPath = new Map<string, boolean>();
+      decisionCache.set(key, perPath);
+    }
+    const cached = perPath.get(path);
+    if (cached !== undefined) return cached;
+    const allowed = evaluateCompiledRules(rulesForKey(key, selected), path);
+    perPath.set(path, allowed);
+    return allowed;
+  };
+
+  const wildcardGroups = groupsByAgent.get('*') ?? [];
+
   const bots: BotMatrixEntry[] = BOT_MATRIX.map(({ bot, group }) => {
-    const allowedHome = decision(parsed.groups, bot, '/').allowed;
+    const token = bot.trim().toLowerCase().split(/[\s/]/, 1)[0] ?? '';
+    const specific = groupsByAgent.get(token);
+    const hasSpecific = specific !== undefined && specific.length > 0;
+    const selected = hasSpecific ? specific : wildcardGroups;
+    const effectiveKey = hasSpecific ? `s:${token}` : wildcardGroups.length > 0 ? 'w:*' : 'none';
+    const allowedHome = isAllowedForKey(effectiveKey, selected, '/');
     const entry: BotMatrixEntry = { bot, group, allowedHome };
     if (normalizedPaths.length > 0) {
       const allowedPaths: Record<string, boolean | null> = {};
       for (const path of normalizedPaths) {
-        allowedPaths[path] = decision(parsed.groups, bot, path).allowed;
+        allowedPaths[path] = isAllowedForKey(effectiveKey, selected, path);
       }
       entry.allowedPaths = allowedPaths;
     }

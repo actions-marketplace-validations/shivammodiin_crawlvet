@@ -4,7 +4,7 @@
  * responsive light/dark CSS, print rules for A4/US Letter, and accessible native disclosures.
  */
 
-import { escapeAttr, escapeHtml, safeHref } from './html-escape.ts';
+import { escapeAttr, escapeHtml as escapeRawHtml, safeHref } from './html-escape.ts';
 import type { ExpectationViolation, IgnoredFinding } from './policy.ts';
 import {
   type BotMatrixRow,
@@ -21,6 +21,10 @@ import {
   type TimingViewModel,
   type ViewModelOptions,
 } from './report-view-model.ts';
+
+function escapeHtml(value: unknown): string {
+  return escapeRawHtml(value).replace(/\r\n?/g, '\n');
+}
 
 const CSP_POLICY =
   "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';";

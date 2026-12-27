@@ -16,7 +16,7 @@ corepack enable
 corepack pnpm install
 corepack pnpm lint        # Biome check (format, lint, import order)
 corepack pnpm typecheck   # TypeScript across all workspace packages
-corepack pnpm test        # Vitest suite (43 test files / 596 tests)
+corepack pnpm test        # Vitest suite (44 test files / 622 tests)
 corepack pnpm build       # Build CLI (bin.js, sdk.js) and MCP (bin.js, index.js) bundles
 corepack pnpm build:action # Rebuild committed self-contained node24 Action bundle
 corepack pnpm site:build  # Rebuild site/dist with node site/build.mjs

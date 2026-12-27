@@ -643,4 +643,10 @@ describe('polymorphic renderHtmlReport and policy section', () => {
     expect(htmlWithPolicy).not.toMatch(/<script\b/i);
     assertZeroExternalOrScriptResources(htmlWithPolicy);
   });
+
+  it('normalizes raw CR and CRLF to LF in rendered HTML text', () => {
+    const html = renderCheckHtmlReport(makeReport(), { label: 'a\rb\r\nc' });
+    expect(html).not.toContain('\r');
+    expect(html).toContain('a\nb\nc');
+  });
 });

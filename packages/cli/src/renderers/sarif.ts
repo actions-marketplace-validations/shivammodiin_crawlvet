@@ -13,7 +13,12 @@ import {
   checkDomainLabel,
 } from '@crawlvet/core';
 import { type FixPlaybook, formatPlaybookMarkdown, getPlaybook } from '@crawlvet/playbooks';
-import { type CliCheckResult, type CliReport, countStatuses } from '../normalize.ts';
+import {
+  type CliCheckResult,
+  type CliReport,
+  countStatuses,
+  stripControlChars,
+} from '../normalize.ts';
 import { CLI_NAME, CLI_VERSION, PROJECT_URL } from '../version.ts';
 
 export const SARIF_SCHEMA_URI = 'https://json.schemastore.org/sarif-2.1.0.json';
@@ -174,8 +179,22 @@ function resultMessage(result: CliCheckResult): string {
 }
 
 function locationUri(report: CliReport): string {
-  const target = report.target.trim();
-  return target === '' ? 'index.html' : target;
+  const cleaned = stripControlChars(report.target).trim();
+  if (cleaned === '' || cleaned.startsWith('//')) {
+    return 'index.html';
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(cleaned)) {
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return cleaned;
+      }
+      return 'index.html';
+    } catch {
+      return 'index.html';
+    }
+  }
+  return cleaned;
 }
 
 export function renderSarif(report: CliReport): SarifLog {

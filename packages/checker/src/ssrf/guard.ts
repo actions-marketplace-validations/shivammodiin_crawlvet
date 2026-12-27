@@ -126,28 +126,62 @@ export async function validateAndResolve(
  * the socket to a screened IP. Used by both the node HTTP(S) transport and the
  * undici connector below.
  */
-export type GuardedLookup = (
-  hostname: string,
-  options: { all?: boolean },
-  callback: (err: Error | null, address: string, family?: number) => void,
-) => void;
+export type GuardedLookupOptions = {
+  all?: boolean;
+  family?: number;
+  hints?: number;
+  verbatim?: boolean;
+};
+
+export type GuardedLookup = {
+  (
+    hostname: string,
+    options: GuardedLookupOptions & { all: true },
+    callback: (err: Error | null, addresses: LookupAddress[]) => void,
+  ): void;
+  (
+    hostname: string,
+    options: (GuardedLookupOptions & { all?: false }) | number | undefined,
+    callback: (err: Error | null, address: string, family?: number) => void,
+  ): void;
+  (
+    hostname: string,
+    options: GuardedLookupOptions | number | undefined,
+    callback: (err: Error | null, address: string | LookupAddress[], family?: number) => void,
+  ): void;
+};
 
 export function createGuardedLookup(
   resolver: Resolver = nodeResolver,
   opts: GuardOptions = {},
 ): GuardedLookup {
-  return (hostname, _options, callback) => {
+  const lookup = (
+    hostname: string,
+    options: GuardedLookupOptions | number | undefined,
+    callback: (err: Error | null, address: string | LookupAddress[], family?: number) => void,
+  ): void => {
+    const wantsAll = typeof options === 'object' && options !== null && options.all === true;
     resolver(bareHost(hostname))
       .then((addrs) => {
         const screened = screenResolvedAddresses(hostname, addrs, opts);
         if (!screened.ok) {
-          callback(new Error(screened.reason), '');
+          const err = new Error(screened.reason);
+          if (wantsAll) callback(err, []);
+          else callback(err, '', 0);
+          return;
+        }
+        if (wantsAll) {
+          callback(null, [{ address: screened.address, family: screened.family }]);
           return;
         }
         callback(null, screened.address, screened.family);
       })
-      .catch((err: unknown) => callback(err as Error, ''));
+      .catch((err: unknown) => {
+        if (wantsAll) callback(err as Error, []);
+        else callback(err as Error, '', 0);
+      });
   };
+  return lookup as GuardedLookup;
 }
 
 /**

@@ -30,6 +30,7 @@ import {
   type CrawlVetConfig,
   type EffectivePolicy,
   evaluatePolicy,
+  type HtmlReportPolicySummary,
   type PolicyCheckReportInput,
   type PolicyDiffInput,
   type PolicyEvaluation,
@@ -67,8 +68,15 @@ import {
   normalizeDiff,
   normalizeReport,
   normalizeRobotsAnalysis,
+  sanitizeTerminalText,
 } from './normalize.ts';
-import { decodeTextBuffer, readTextSafe, stripLeadingBom } from './read-text-safe.ts';
+import {
+  decodeTextBuffer,
+  MAX_ADS_FILE_BYTES,
+  MAX_ROBOTS_FILE_BYTES,
+  readTextSafe,
+  stripLeadingBom,
+} from './read-text-safe.ts';
 import { renderGithubDiff, renderGithubReport } from './renderers/github.ts';
 import {
   renderMarkdownAds,
@@ -99,7 +107,7 @@ export interface CliIo {
   env: Record<string, string | undefined>;
   isTty: boolean;
   cwd?: string;
-  readFile(filePath: string): Promise<string>;
+  readFile(filePath: string, maxBytes?: number): Promise<string>;
   writeFile(filePath: string, text: string): Promise<void>;
   readDir(dirPath: string): Promise<CliDirEntry[]>;
   fetchText(url: string, allowLocal: boolean): Promise<string>;
@@ -121,12 +129,21 @@ export interface CliDeps {
   fetchRobotsText: typeof fetchGuardedText;
 }
 
-async function readProcessStdin(): Promise<string> {
+export const MAX_STDIN_BYTES = 16 * 1024 * 1024;
+
+async function readProcessStdin(maxBytes: number = MAX_STDIN_BYTES): Promise<string> {
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of process.stdin) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      process.stdin.destroy();
+      throw new Error(`Stdin exceeds maximum allowed size (> ${maxBytes} bytes).`);
+    }
+    chunks.push(buf);
   }
-  return decodeTextBuffer(Buffer.concat(chunks));
+  return decodeTextBuffer(Buffer.concat(chunks, total));
 }
 
 const defaultIo: CliIo = {
@@ -278,6 +295,8 @@ Options:
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Show only warnings in pretty mode
   --no-color                                   Disable ANSI colors
+
+Exit codes: 0 ok · 1 runtime/fetch error · 2 usage/empty stdin
 `,
   ads: `Usage: crawlvet ads <file|-> [...] [options]
 
@@ -288,6 +307,8 @@ Options:
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Show only issues in pretty mode
   --no-color                                   Disable ANSI colors
+
+Exit codes: 0 ok · 1 runtime/read error · 2 usage/empty stdin
 `,
   playbook: `Usage: crawlvet playbook [id|all] [options]
 
@@ -296,6 +317,8 @@ Options:
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Accepted for consistency across commands
   --no-color                                   Disable ANSI colors
+
+Exit codes: 0 ok · 1 runtime · 2 unknown playbook/invalid usage
 `,
   batch: `Usage: crawlvet batch --reports <dir> [options]
 
@@ -304,6 +327,8 @@ Options:
   --format json|csv                            Output format (default: json)
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Accepted for consistency (never alters JSON/CSV stdout)
+
+Exit codes: 0 ok · 1 runtime/unreadable directory · 2 invalid usage
 `,
   render: `Usage: crawlvet render <report.json> [options]
 
@@ -315,6 +340,8 @@ Options:
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Suppress passing/chatter output in pretty mode
   --no-color                                   Disable ANSI colors
+
+Exit codes: 0 ok · 1 runtime/parse error · 2 invalid usage/unsupported format
 `,
   init: `Usage: crawlvet init [options]
 
@@ -496,6 +523,20 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
 
   const rawReport: CheckReport = await deps.checkTarget(cmd.target, options);
   const report = normalizeReport(rawReport);
+  const hasConfig = loaded.config !== undefined;
+  const evaluation = evaluatePolicy(rawReport as unknown as PolicyCheckReportInput, policy);
+  const policySummary: HtmlReportPolicySummary | undefined =
+    evaluation.ignoredFindings.length > 0 ||
+    evaluation.expectationViolations.length > 0 ||
+    evaluation.unverifiedExpectations.length > 0 ||
+    (hasConfig && evaluation.coverageLossWarnings.length > 0)
+      ? {
+          ignoredFindings: evaluation.ignoredFindings,
+          expectationViolations: evaluation.expectationViolations,
+          unverifiedExpectations: evaluation.unverifiedExpectations,
+          ...(hasConfig ? { coverageLossWarnings: evaluation.coverageLossWarnings } : {}),
+        }
+      : undefined;
 
   let output: string;
   switch (cmd.format) {
@@ -514,6 +555,7 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
     case 'html':
       output = renderCheckHtmlReport(rawReport as CheckReportInput, {
         playbooks: deps.getAllPlaybooks(),
+        ...(policySummary !== undefined ? { policy: policySummary } : {}),
       });
       break;
     case 'pretty':
@@ -529,8 +571,7 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
   }
   await emitOutput(io, output, cmd.out);
 
-  const evaluation = evaluatePolicy(rawReport as unknown as PolicyCheckReportInput, policy);
-  emitPolicyDiagnostics(io, evaluation, policy, loaded.config !== undefined);
+  emitPolicyDiagnostics(io, evaluation, policy, hasConfig);
   if (!cmd.allowLocal && !cmd.quiet && isLoopbackTarget(cmd.target) && hasSsrfUnknown(rawReport)) {
     io.stderr(LOCAL_LOOPBACK_HINT);
   }
@@ -697,8 +738,7 @@ function hasUrlScheme(value: string): boolean {
 }
 
 function formatSourceHeadingMarkdown(source: string): string {
-  const cleaned = source
-    .replace(/\r\n|\r|\n/g, ' ')
+  const cleaned = sanitizeTerminalText(source)
     .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
     .replace(/`/g, '&#96;')
@@ -724,7 +764,7 @@ async function readRobotsSource(source: string, allowLocal: boolean, io: CliIo):
     }
     return stripLeadingBom(await io.fetchText(source, allowLocal));
   }
-  return stripLeadingBom(await io.readFile(source));
+  return stripLeadingBom(await io.readFile(source, MAX_ROBOTS_FILE_BYTES));
 }
 
 async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<number> {
@@ -787,7 +827,9 @@ async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<
           if (cmd.quiet && body === '') {
             continue;
           }
-          sections.push(`${colors.bold(`=== ${entry.source} ===`)}\n${body.trimEnd()}`);
+          sections.push(
+            `${colors.bold(`=== ${sanitizeTerminalText(entry.source)} ===`)}\n${body.trimEnd()}`,
+          );
         }
         output = sections.length === 0 ? '' : `${sections.join('\n\n')}\n`;
         break;
@@ -808,7 +850,7 @@ async function readAdsSource(file: string, io: CliIo): Promise<string> {
     }
     return text;
   }
-  return stripLeadingBom(await io.readFile(file));
+  return stripLeadingBom(await io.readFile(file, MAX_ADS_FILE_BYTES));
 }
 
 async function runAds(cmd: AdsCommand, io: CliIo, deps: CliDeps): Promise<number> {
@@ -871,7 +913,9 @@ async function runAds(cmd: AdsCommand, io: CliIo, deps: CliDeps): Promise<number
           if (cmd.quiet && body === '') {
             continue;
           }
-          sections.push(`${colors.bold(`=== ${entry.source} ===`)}\n${body.trimEnd()}`);
+          sections.push(
+            `${colors.bold(`=== ${sanitizeTerminalText(entry.source)} ===`)}\n${body.trimEnd()}`,
+          );
         }
         output = sections.length === 0 ? '' : `${sections.join('\n\n')}\n`;
         break;

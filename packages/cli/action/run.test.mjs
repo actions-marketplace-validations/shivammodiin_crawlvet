@@ -118,6 +118,23 @@ test('sanitizeOutputValue blocks newline, CR, NUL, BOM and leading workflow-comm
   assert.equal(sanitizeOutputValue('ok=value'), 'ok=value');
 });
 
+test('sanitizeSummary escapes markdown image and link syntax in untrusted cells and headings', () => {
+  const input = [
+    '# CrawlVet Report \u2014 ![img](https://evil.example/p.png) [spoof](https://evil.example)',
+    '| 1 | `robots-txt` Title | **FAIL** | ![track](https://evil.example/t) [link](https://evil.example) |',
+    'Status: `FOUND` \u2014 ![s](https://evil.example/s)',
+    'Already escaped \\[ok\\]',
+  ].join('\n');
+  const out = sanitizeSummary(input);
+  assert.ok(out.includes('!\\[img\\](https://evil.example/p.png)'));
+  assert.ok(out.includes('\\[spoof\\](https://evil.example)'));
+  assert.ok(out.includes('!\\[track\\](https://evil.example/t)'));
+  assert.ok(out.includes('\\[link\\](https://evil.example)'));
+  assert.ok(out.includes('!\\[s\\](https://evil.example/s)'));
+  assert.ok(out.includes('Already escaped \\[ok\\]'));
+  assert.equal(out.includes('\\\\['), false, 'must not double-escape existing \\[');
+});
+
 test('bundled action check and diff modes sanitize GITHUB_STEP_SUMMARY and GITHUB_OUTPUT', async (t) => {
   const workDir = mkdtempSync(path.join(tmpdir(), 'crawlvet-action-test-'));
   let port = 0;
@@ -282,4 +299,7 @@ test('bundled action check and diff modes sanitize GITHUB_STEP_SUMMARY and GITHU
   assert.deepEqual(new Set(diffOutputs.keys()), expectedKeys);
   assert.equal(diffOutputs.get('status'), 'pass');
   assert.equal(diffOutputs.get('exit-code'), '0');
+
+  const diffHtml = readFileSync(diffHtmlPath, 'utf8');
+  assert.equal(diffHtml.includes('\r'), false, 'diff HTML must not contain CR bytes');
 });

@@ -33,7 +33,7 @@ crawlvet --version
 
 | Flag | Commands | Notes |
 | --- | --- | --- |
-| `--profile auto\|saas\|publisher\|docs\|ci` | `check` | Default `auto` (`publisher` if raw HTML shows ad signals, else `saas`). |
+| `--profile auto\|saas\|publisher\|docs\|ci` | `check`, `init` | Default `auto` (`publisher` if raw HTML shows ad signals, else `saas`). For `init`, sets the scaffolded config `profile`. |
 | `--format pretty\|html\|json\|markdown\|sarif\|github` | `check`, `render` | Default `pretty`. `diff` supports `pretty\|html\|json\|markdown\|github`. `robots`, `ads`, `playbook` support `pretty\|json\|markdown`. `batch` supports `json\|csv`. |
 | `--fail-on never\|warn\|fail` | `check` | Default `never` in CLI unless configured in `crawlvet.config.json` (`ci` profile defaults to `fail`). |
 | `--fail-on never\|regression\|any-change` | `diff` | `regression` exits `3` on `REGRESSION` or `COVERAGE_LOST`; `any-change` exits `3` on any non-`UNCHANGED` item or non-comparable diff. |
@@ -46,7 +46,7 @@ crawlvet --version
 | `--quiet` / `-q` | all | Suppresses passing/chatter output in `pretty` mode (`robots`: warnings only; `ads`: issues only; never alters JSON/CSV stdout). |
 | `--out <file>` | all | Writes output to `<file>` instead of stdout (disables ANSI colors automatically). |
 | `--force` | `init` | Overwrites an existing config file (`init` exits `2` without `--force`). |
-| `--no-color` | all except `batch`, `init` | Disables ANSI colors. |
+| `--no-color` | all except `batch` | Disables ANSI colors (accepted as a no-op on `init`). |
 | `--paths <csv>` | `robots` | Comma-separated paths to simulate (default `/`). |
 
 ## Stdin, BOM safety, and multi-file input

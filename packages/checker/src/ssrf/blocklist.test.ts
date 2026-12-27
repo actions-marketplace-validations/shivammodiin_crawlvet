@@ -40,6 +40,8 @@ describe('isBlockedAddress (resolved-address rules)', () => {
     expect(isBlockedAddress('fd12:3456::1')).toBe(true);
     expect(isBlockedAddress('fe80::1')).toBe(true);
     expect(isBlockedAddress('2001:db8::1')).toBe(true);
+    expect(isBlockedAddress('2002:0102:0304::')).toBe(true);
+    expect(isBlockedAddress('2002:0808:0808::')).toBe(true);
     expect(isBlockedAddress('100:0:0:1::')).toBe(true);
     expect(isBlockedAddress('100:0:0:1::1')).toBe(true);
     expect(isBlockedAddress('ff02::1')).toBe(true);

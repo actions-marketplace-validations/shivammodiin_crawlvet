@@ -1063,6 +1063,56 @@ describe('loopback SSRF stderr hint and build LF/shebang guard', () => {
       expect(cap.stdout()).toContain('2 usage/config');
       expect(cap.stdout()).toContain('3 policy triggered');
     }
+
+    for (const sub of ['robots', 'ads', 'playbook', 'batch', 'render'] as const) {
+      const cap = captureIo();
+      expect(await runCli([sub, '--help'], { io: cap.io })).toBe(0);
+      expect(cap.stdout(), sub).toContain('Exit codes:');
+    }
+  });
+
+  it('strips ANSI CSI/OSC and C0/C1 control sequences from untrusted pretty output', async () => {
+    const osc = '\u001b]52;c;abcd\u0007';
+    const csi = '\u001b[31mINJECTED\u001b[0m';
+    const report = makeReport(
+      { 3: 'FAIL', 6: 'UNKNOWN' },
+      { target: `https://example.com/${csi}${osc}` },
+    );
+    const pretty = renderPrettyReport({
+      checkSetVersion: 'v3',
+      target: report.target,
+      requestedProfile: 'auto',
+      effectiveProfile: 'saas',
+      results: report.results.map((r) => ({
+        id: r.id,
+        key: r.id === 3 ? `${r.key}${csi}` : r.key,
+        title: r.id === 3 ? `${r.title}${osc}` : r.title,
+        domain: 'A',
+        domainCode: 'A',
+        status: r.status,
+        evidence: r.id === 3 ? `raw ${csi} ${osc} detail` : 'ok',
+        ...(r.unknownReason !== undefined ? { reason: `${r.unknownReason}${csi}` } : {}),
+      })),
+      bots: [],
+      requestsUsed: 1,
+      maxRequests: 10,
+    });
+    expect(pretty).not.toContain('\u001b[');
+    expect(pretty).not.toContain('\u001b]');
+    expect(pretty).not.toContain('\u0007');
+    expect(pretty).toContain('INJECTED');
+    expect(pretty).not.toContain('52;c;abcd');
+
+    // Multi-file headings in runRobots / runAds also strip escape sequences
+    const badPath = `bad-${csi}${osc}.txt`;
+    const robotsIo = captureIo({
+      readFile: async () => 'User-agent: *\nAllow: /\n',
+    });
+    expect(await runCli(['robots', badPath, 'other.txt'], { io: robotsIo.io })).toBe(0);
+    expect(robotsIo.stdout()).not.toContain('\u001b[');
+    expect(robotsIo.stdout()).not.toContain('\u001b]');
+    expect(robotsIo.stdout()).not.toContain('52;c;abcd');
+    expect(robotsIo.stdout()).toContain('=== bad-INJECTED.txt ===');
   });
 
   it('normalizes build outputs to LF and enforces valid node shebang', async () => {

@@ -53,7 +53,7 @@ Every tool sets `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint:
 | Tool | Required args | Optional args | Network |
 | --- | --- | --- | --- |
 | `check_url` | `url` (public `http(s)` URL or domain) | `profile` (`auto\|saas\|publisher\|docs\|ci`) | Public `http(s)` only, max `10` GETs |
-| `diff_reports` | `before`, `after` (v3 report objects) | `label` (`<=200` chars) | None |
+| `diff_reports` | `before`, `after` (full `CheckReport` v3 JSON objects, not `check_url` compact output) | `label` (`<=200` chars) | None |
 | `check_robots_ai` | `content` (raw text, up to `512 KiB`) | `paths` (up to `50` strings) | None |
 | `check_ads_txt` | `content` (raw text, up to `128 KiB`) | — | None |
 | `get_fix_playbook` | `checkId` (integer `1..20`) | — | None |
@@ -69,12 +69,22 @@ Every tool sets `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint:
 - **`allowLocal` is permanently forbidden.** Passing `allowLocal` or `allow_local` returns JSON-RPC error `-32602`. There is no flag or environment variable to enable loopback targets in MCP; use the CLI for local previews.
 - **Strict read-only.** No tool writes files, alters sites, bypasses WAFs, executes JavaScript, or sends cookies.
 
-## Recommended agent loop
+## Recommended agent workflows
+
+> **Important contract distinction:** `check_url` returns a `CompactCheckReport` (optimized for agent token budget), **not** the full `CheckReport` v3 JSON required by `diff_reports`. Passing `check_url` output into `diff_reports` returns `isError: true` with `INVALID_REPORT`.
+
+### Quick triage loop (MCP only)
 
 1. Call `check_url` with `{"url": "https://example.com", "profile": "auto"}`.
-2. Call `get_fix_playbook` for each `FAIL` or `WARN` check ID.
-3. After one site change, call `check_url` again.
-4. Call `diff_reports` with `{ before, after, label }` and verify `coverageLost` is `0`.
-5. Report exact statuses and `UNKNOWN` reasons without treating `UNKNOWN` as `PASS`.
+2. Call `check_robots_ai` and `check_ads_txt` directly if you have local or draft `robots.txt` / `ads.txt` text to inspect offline.
+3. Call `get_fix_playbook` for each `FAIL` or `WARN` check ID.
+4. Report exact statuses and `UNKNOWN` reasons without treating `UNKNOWN` as `PASS`.
+
+### Regression diff loop (CLI full v3 JSON → MCP `diff_reports`)
+
+1. Capture full `CheckReport` v3 JSON before the change: `npx crawlvet@1.0.0 check https://example.com --format json > before.json`.
+2. Apply one site change and capture full v3 JSON again: `npx crawlvet@1.0.0 check https://example.com --format json > after.json`.
+3. Pass the parsed full `CheckReport` v3 objects from `before.json` and `after.json` into `diff_reports` with `{ before, after, label }` and verify `coverageLost` is `0`.
+4. Call `get_fix_playbook` for any `REGRESSION` or `COVERAGE_LOST` check ID and report exact statuses and `UNKNOWN` reasons without treating `UNKNOWN` as `PASS`.
 
 See also [SKILL.md](../SKILL.md), [llms.txt](../llms.txt), [llms-full.txt](../llms-full.txt), and [server.json](../server.json).

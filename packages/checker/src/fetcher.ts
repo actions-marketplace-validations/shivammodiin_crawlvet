@@ -1,3 +1,4 @@
+import type { LookupAddress } from 'node:dns';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { LookupFunction } from 'node:net';
@@ -178,12 +179,18 @@ function decodeBody(
   gzipHint: boolean,
 ): DecodeResult {
   const encRaw = (raw.headers['content-encoding'] ?? '').toLowerCase().trim();
-  const enc =
-    encRaw
-      .split(',')
-      .map((e) => e.trim())
-      .filter(Boolean)
-      .pop() ?? '';
+  const encodings = encRaw
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  if (encodings.length > 1) {
+    return {
+      ok: false,
+      code: 'decode',
+      reason: `multiple content-encodings not supported: ${encRaw}`,
+    };
+  }
+  const enc = encodings[0] ?? '';
   const isGzFile = gzipHint || pathname.endsWith('.gz');
 
   const tooLarge = (err: unknown): boolean =>
@@ -558,20 +565,42 @@ function makeNodeTransport(resolver: Resolver, guardOpts: GuardOptions): Transpo
       let connectDoneAt: number | null = null;
       let tlsDoneAt: number | null = null;
       let settled = false;
+      let resRef: IncomingMessage | null = null;
+      let deadlineTimer: NodeJS.Timeout | undefined;
+
+      const clearDeadline = (): void => {
+        if (deadlineTimer !== undefined) {
+          clearTimeout(deadlineTimer);
+          deadlineTimer = undefined;
+        }
+      };
+
+      const fail = (err: Error): void => {
+        if (settled) return;
+        settled = true;
+        clearDeadline();
+        reject(err);
+      };
 
       const guardedLookup = createGuardedLookup(resolver, guardOpts);
       const lookup = ((
         hostname: string,
-        options: { all?: boolean },
-        callback: (err: Error | null, address: string, family?: number) => void,
+        options: { all?: boolean } | number | undefined,
+        callback: (err: Error | null, address: string | LookupAddress[], family?: number) => void,
       ) => {
+        const wantsAll = typeof options === 'object' && options !== null && options.all === true;
         guardedLookup(hostname, options, (err, address, family) => {
           if (!err) dnsDoneAt = performance.now();
-          callback(err, address, family ?? 4);
+          if (wantsAll) {
+            callback(err, Array.isArray(address) ? address : []);
+            return;
+          }
+          callback(err, typeof address === 'string' ? address : '', family ?? 0);
         });
       }) as unknown as LookupFunction;
 
       const onResponse = (res: IncomingMessage): void => {
+        resRef = res;
         const responseAt = performance.now();
         const dnsMs = dnsDoneAt === null ? 0 : Math.max(0, Math.round(dnsDoneAt - started));
         const tcpMs =
@@ -600,6 +629,7 @@ function makeNodeTransport(resolver: Resolver, guardOpts: GuardOptions): Transpo
         const finish = (): void => {
           if (settled) return;
           settled = true;
+          clearDeadline();
           resolve({
             status,
             headers,
@@ -624,11 +654,7 @@ function makeNodeTransport(resolver: Resolver, guardOpts: GuardOptions): Transpo
           total += chunk.length;
         });
         res.on('end', finish);
-        res.on('error', (err) => {
-          if (settled) return;
-          settled = true;
-          reject(err);
-        });
+        res.on('error', fail);
       };
 
       const requestOptions = {
@@ -653,14 +679,16 @@ function makeNodeTransport(resolver: Resolver, guardOpts: GuardOptions): Transpo
         }
       });
 
-      req.setTimeout(opts.timeoutMs, () => {
-        req.destroy(new Error('request timeout'));
-      });
-      req.on('error', (err) => {
-        if (settled) return;
-        settled = true;
-        reject(err);
-      });
+      const onTimeout = (): void => {
+        const err = new Error('request timeout');
+        fail(err);
+        req.destroy(err);
+        resRef?.destroy(err);
+      };
+
+      deadlineTimer = setTimeout(onTimeout, opts.timeoutMs);
+      req.setTimeout(opts.timeoutMs, onTimeout);
+      req.on('error', fail);
       req.end();
     });
 }

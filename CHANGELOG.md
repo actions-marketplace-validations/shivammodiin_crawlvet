@@ -38,30 +38,33 @@ Checker self-audit from the December 26, 2026 aggregate study: `38.94%–45.37%`
 
 ### CLI
 
-- Added `crawlvet` 1.0.0: `check`, `diff`, `robots`, `ads`, `playbook`, `batch`, `render`, `help` and `--version`.
-- Deterministic exit codes: `0` clean/below threshold, `1` runtime error, `2` usage error, `3` `--fail-on` threshold triggered.
-- Output formats: pretty terminal (with `--explain`), JSON, Markdown, SARIF 2.1.0 and GitHub Actions annotations.
-- Flags: `--profile`, `--format`, `--fail-on`, `--out`, `--contact`, `--allow-local`, `--explain`, `--no-color`; `robots --paths`; `batch --reports`; `diff --label`.
+- Added `crawlvet` 1.0.0: `init`, `check`, `diff`, `robots`, `ads`, `playbook`, `batch`, `render`, `help` and `--version`.
+- Deterministic exit codes: `0` clean/below threshold, `1` runtime error, `2` usage/config error, `3` `--fail-on` / config policy threshold triggered.
+- Output formats: pretty terminal (with `--explain`), portable zero-JS HTML (`--format html`), JSON, Markdown, SARIF 2.1.0 and GitHub Actions annotations.
+- Flags: `--profile`, `--format`, `--fail-on`, `--config`, `--allow-target-mapping`, `--quiet` / `-q`, `--out`, `--contact`, `--allow-local`, `--explain`, `--force` (`init`), `--no-color`; `robots --paths`; `batch --reports`; `diff --label`.
+- BOM-safe UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM decoding across all file and stdin (`-`) readers, plus multi-file positional input for `robots` and `ads`.
 - Offline `crawlvet render` re-renders saved `CheckReport` or `ReportDiff` JSON with zero network access.
 
 ### SARIF and GitHub Action
 
 - SARIF 2.1.0 output with rules `CV001`–`CV020`, playbook help text, coverage summaries and only `WARN`/`FAIL` results.
-- Self-contained `node24` GitHub Action (`action.yml` + committed `packages/cli/action/dist/run.mjs`) supporting `check` and `diff` modes, `fail-on` thresholds (`warn`, `fail`, `regression`, `any-change`, `none`), loopback `allow-local`, portable HTML/SARIF/JSON artifact output, workflow annotations and step summaries with zero `node_modules` required.
-- Added three copy-paste workflows in `examples/`: `nextjs-pr-preview.yml`, `astro-static-preview.yml`, and `scheduled-site-check.yml`.
+- Self-contained `node24` GitHub Action (`action.yml` + committed `packages/cli/action/dist/run.mjs`) supporting `check` and `diff` modes, `config`, `fail-on` thresholds (`warn`, `fail`, `regression`, `any-change`, `none`), loopback `allow-local`, portable HTML/SARIF/JSON artifact output, workflow annotations and hardened `$GITHUB_STEP_SUMMARY` escaping with zero `node_modules` required.
+- Added three copy-paste workflows in `examples/` (`actions/upload-artifact@v7`, `actions/cache@v5` in scheduled check): `nextjs-pr-preview.yml`, `astro-static-preview.yml`, and `scheduled-site-check.yml`.
 
 ### MCP server
 
 - Added `crawlvet-mcp` 1.0.0: zero-dependency stdio JSON-RPC 2.0 server with five read-only tools — `check_url`, `diff_reports`, `check_robots_ai`, `check_ads_txt`, `get_fix_playbook`.
-- Compact JSON responses capped under 6,400 characters (≈ under 2,000 tokens) with deterministic truncation.
+- Compact JSON responses capped under 6,400 characters (≈ under 2,000 tokens) with deterministic truncation; `diff_reports` distinguishes `INVALID_REPORT` (`isError: true`) from valid `NOT_COMPARABLE` diffs (`isError: false`).
 - `allowLocal` permanently forbidden; `check_url` always runs with `allowLocal: false`; private, loopback, metadata and non-public targets are screened before network activity.
 
-### Schemas, docs and website
+### Schemas, docs, website and Phase-2 hardening
 
-- Added strict JSON Schemas (draft 2020-12): `schemas/report.v3.schema.json` and `schemas/diff.v1.schema.json` with `additionalProperties: false`.
-- Added documentation: README, `docs/use-cases.md`, `docs/checks-reference.md`, `docs/ci-and-sarif.md`, `docs/mcp-and-agents.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE` (MIT, CrawlVet Contributors).
-- Added AI-agent discovery pack: `llms.txt`, `llms-full.txt`, `SKILL.md`.
-- Added zero-dependency static site generator (`site/build.mjs`) and generated `site/dist/`: offline `robots.txt` 10-bot checker, `ads.txt` validator, 20-check playbook reference, and the December 26, 2026 200-site aggregate study with downloadable CSV datasets.
-- Added CI and GitHub Pages workflows (`.github/workflows/ci.yml`, `.github/workflows/pages.yml`), issue templates and `.gitignore`.
+- Added strict JSON Schemas (draft 2020-12): `schemas/report.v3.schema.json`, `schemas/diff.v1.schema.json`, and `schemas/config.v1.schema.json` (with optional `"$schema"` autocomplete) using `additionalProperties: false`.
+- Added registry and citation metadata: `server.json` (`io.github.shivammodiin/crawlvet`), `glama.json`, and `CITATION.cff` (`CFF 1.2.0`).
+- Added canonical documentation: `README.md`, `docs/quickstart.md`, `docs/compare-deployments.md`, `docs/configuration.md`, `docs/checks.md`, `docs/github-actions.md`, `docs/mcp.md`, `docs/sdk.md`, `docs/wordpress-maintenance.md`, `docs/robots-and-ai-crawlers.md`, `docs/troubleshooting.md`, `docs/methodology.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `LICENSE` (MIT, CrawlVet Contributors).
+- Added AI-agent discovery pack: `llms.txt`, `llms-full.txt`, and `SKILL.md` (with Pages build-time link rewriting in `site/dist/llms.txt`).
+- Added zero-dependency static site generator (`site/build.mjs`) and generated `site/dist/`: offline `/compare/` JSON diff viewer (3 synthetic scenarios + BOM-safe file reading), `robots.txt` 10-bot checker, `ads.txt` validator, 20-check playbook reference, clean Markdown `.md` twins for all 6 routes, sample portable HTML report (`site/public/examples/report.html`), and the December 26, 2026 200-site aggregate study with downloadable CSV datasets.
+- Added CI and GitHub Pages workflows (`.github/workflows/ci.yml`, `.github/workflows/pages.yml` on Node 24 actions), issue templates, and `.gitignore`.
+- Phase-2 security and Node 24 hardening: Node 24 `autoSelectFamily` lookup fix, ReDoS elimination, slowloris wall-clock timeout, `robots.txt` analysis caching (CLI and browser tool), `pages.yml` Node 24 actions, and `sdk.d.ts` zero-DOM compatibility.
 
 [1.0.0]: https://github.com/shivammodiin/crawlvet/releases/tag/v1.0.0

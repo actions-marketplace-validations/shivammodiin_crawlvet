@@ -92,6 +92,7 @@ export function extractHtml(
   const gtmIds = new Set<string>();
   const jsonLdTypes = new Set<string>();
   let scriptCount = 0;
+  let hasAppShellDiv = false;
   let inTitle = false;
   let baseHref: string | undefined;
   const signals: NonNullable<ExtractedHtml['publisher']> = {
@@ -120,6 +121,9 @@ export function extractHtml(
   const parser = new Parser(
     {
       onopentag(name, attribs) {
+        if (name === 'div' && /^(?:root|app|__next|__nuxt)$/i.test(attribs.id ?? '')) {
+          hasAppShellDiv = true;
+        }
         if (name === 'title') inTitle = true;
         if (name === 'base' && attribs.href && baseHref === undefined) baseHref = attribs.href;
         if (name === 'meta') {
@@ -276,9 +280,7 @@ export function extractHtml(
   const hasNoindex = noindexSource({ metaRobots, metaGooglebot, xRobotsTag }) !== undefined;
 
   // "May need JavaScript": little visible text + app-shell markers.
-  const appShell =
-    /<div[^>]+id=["'](root|app|__next|__nuxt)["']/i.test(html) ||
-    (scriptCount >= 1 && textLength < 200);
+  const appShell = hasAppShellDiv || (scriptCount >= 1 && textLength < 200);
   const mayNeedJavaScript = textLength < 200 && appShell;
 
   return {

@@ -3,7 +3,11 @@
  * Handles UTF-8 (with or without BOM), UTF-16 LE BOM (PowerShell 5.1 `>` redirects),
  * and UTF-16 BE BOM without failing JSON or line-oriented parsers.
  */
-import { readFile as fsReadFile } from 'node:fs/promises';
+import { open as fsOpen } from 'node:fs/promises';
+
+export const DEFAULT_MAX_READ_BYTES = 16 * 1024 * 1024;
+export const MAX_ROBOTS_FILE_BYTES = 1 * 1024 * 1024;
+export const MAX_ADS_FILE_BYTES = 256 * 1024;
 
 export function stripLeadingBom(text: string): string {
   return text.startsWith('\uFEFF') ? text.slice(1) : text;
@@ -33,7 +37,35 @@ export function decodeTextBuffer(input: Uint8Array | Buffer): string {
   return buf.toString('utf8');
 }
 
-export async function readTextSafe(filePath: string): Promise<string> {
-  const raw = await fsReadFile(filePath);
-  return decodeTextBuffer(raw);
+export async function readTextSafe(
+  filePath: string,
+  maxBytes: number = DEFAULT_MAX_READ_BYTES,
+): Promise<string> {
+  const handle = await fsOpen(filePath, 'r');
+  try {
+    const info = await handle.stat();
+    if (info.size > maxBytes) {
+      throw new Error(
+        `File '${filePath}' exceeds maximum allowed size (${info.size} bytes > ${maxBytes} bytes).`,
+      );
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const chunkSize = Math.min(64 * 1024, Math.max(1, maxBytes + 1));
+    const buf = Buffer.allocUnsafe(chunkSize);
+    while (true) {
+      const { bytesRead } = await handle.read(buf, 0, buf.length, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      total += bytesRead;
+      if (total > maxBytes) {
+        throw new Error(`File '${filePath}' exceeds maximum allowed size (> ${maxBytes} bytes).`);
+      }
+      chunks.push(Buffer.from(buf.subarray(0, bytesRead)));
+    }
+    return decodeTextBuffer(Buffer.concat(chunks, total));
+  } finally {
+    await handle.close();
+  }
 }

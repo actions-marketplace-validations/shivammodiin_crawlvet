@@ -210,4 +210,22 @@ describe('SARIF 2.1.0 renderer', () => {
       'publisher',
     );
   });
+
+  it('strips control chars and rejects unsafe schemes in location URI', () => {
+    const cases: [string, string][] = [
+      ['javascript:alert(1)', 'index.html'],
+      ['java\nscript:alert(1)', 'index.html'],
+      ['data:text/html,<script>', 'index.html'],
+      ['//evil.example/path', 'index.html'],
+      ['https://example.com/\r\npage\u0000', 'https://example.com/page'],
+      ['site/index.html', 'site/index.html'],
+    ];
+    for (const [target, expected] of cases) {
+      const log = renderSarif(makeNormalizedReport({ 3: 'FAIL' }, target));
+      expect(
+        log.runs[0]?.results[0]?.locations[0]?.physicalLocation.artifactLocation.uri,
+        JSON.stringify(target),
+      ).toBe(expected);
+    }
+  });
 });

@@ -53,6 +53,11 @@ import { type FixPlaybook, type FixStep, getAllPlaybooks, getPlaybook } from '@c
 import { CLI_VERSION } from './version.ts';
 
 export type CheckUrlOptions = Omit<CheckTargetOptions, 'allowLocal'> & {
+  /**
+   * Permit checks against loopback targets (`localhost`, `127.0.0.1`, `[::1]`).
+   * Defaults strictly to `false`; private, link-local, metadata, and reserved
+   * IP ranges remain SSRF-blocked regardless of this setting.
+   */
   allowLocal?: boolean;
 };
 

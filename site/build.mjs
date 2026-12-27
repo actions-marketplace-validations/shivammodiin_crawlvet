@@ -29,7 +29,7 @@ const ASSETS_DIR = join(SITE_DIR, 'assets');
 const PUBLIC_DIR = join(SITE_DIR, 'public');
 
 const LAST_MOD = '2026-12-27';
-const DEFAULT_BASE_URL = 'https://crawlvet.dev';
+const DEFAULT_BASE_URL = 'https://shivammodiin.github.io/crawlvet';
 const rawBaseUrl = (process.env.SITE_BASE_URL ?? DEFAULT_BASE_URL).trim();
 let parsedBase;
 try {
@@ -227,7 +227,7 @@ function buildCdnChart() {
       ['swatch-muted', 'v2 HTTP 200 %'],
       ['swatch-primary', 'v3 HTTP 200 %'],
     ],
-    note: 'Sites grouped by edge or CDN family; percentage returning HTTP 200 in v2 vs v3. Cloudflare moved from 57/85 (67.06%) to 56/85 (65.88%) — net −1 site (−1.18 pts). Unprobed/Error returned 0% 200 in both passes.',
+    note: 'Sites grouped by edge or CDN family; percentage returning HTTP 200 in v2 vs v3. Cloudflare moved from 57/85 (67.06%) to 56/85 (65.88%) — net −1 site (−1.18 pts). Unprobed/Error (16) counts hosts with 0% HTTP 200 in both passes and no edge/CDN bucket; the v3 probe summary counts 17 unreachable hosts (200 − 183) because DNS/TLS/timeout/SSRF failures also included a host classified outside Unprobed/Error (see the 1 v2-200 → v3-timeout regression).',
   });
 }
 
@@ -469,7 +469,7 @@ const PERSONAS = [
     id: 'frontend',
     label: 'Frontend / Next.js',
     title: 'Check a preview before you ship',
-    command: 'npx crawlvet check http://127.0.0.1:3000 --allow-local --profile auto',
+    command: 'npx crawlvet@1.0.0 check http://127.0.0.1:3000 --allow-local --profile auto',
     outcome: [
       'Loopback targets work only with --allow-local; HTTP is expected in local mode.',
       'Canonicalization and HTTPS/HSTS checks return NOT_APPLICABLE for loopback instead of false failures.',
@@ -481,7 +481,7 @@ const PERSONAS = [
     label: 'WordPress / Agencies',
     title: 'Give clients fixes with rollback steps',
     command:
-      'npx crawlvet check https://example.com --profile publisher --explain --format markdown',
+      'npx crawlvet@1.0.0 check https://example.com --profile publisher --explain --format markdown',
     outcome: [
       'The publisher profile activates ads.txt checks 8, 9 and 16 even without detected ad scripts.',
       '--explain prints why each attention item matters, the expected signal and a rollback hint.',
@@ -493,7 +493,7 @@ const PERSONAS = [
     label: 'Tech SEOs',
     title: 'Separate regressions from lost coverage',
     command:
-      'npx crawlvet check https://example.com --format json --out after.json && npx crawlvet diff before.json after.json --fail-on regression',
+      'npx crawlvet@1.0.0 check https://example.com --format json --out after.json && npx crawlvet@1.0.0 diff before.json after.json --fail-on regression',
     outcome: [
       'Each CheckReport v3 carries 20 statuses with evidence, the 10-bot robots.txt matrix, /llms.txt status and timing.',
       'Diffs classify REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED and NOT_COMPARABLE.',
@@ -504,7 +504,7 @@ const PERSONAS = [
     id: 'aidocs',
     label: 'AI / Docs',
     title: 'Know what AI crawlers are told',
-    command: 'npx crawlvet robots ./public/robots.txt --paths /,/docs,/api --format markdown',
+    command: 'npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/docs,/api --format markdown',
     outcome: [
       'Ten bots grouped into Search & Ad, AI Search and AI Training with per-path decisions.',
       'Exact product-token group first, else the * group; longest match wins and Allow wins ties.',
@@ -515,7 +515,7 @@ const PERSONAS = [
     id: 'publishers',
     label: 'Publishers / AdOps',
     title: 'Lint the ad stack without guessing',
-    command: 'npx crawlvet ads ./public/ads.txt --format json',
+    command: 'npx crawlvet@1.0.0 ads ./public/ads.txt --format json',
     outcome: [
       'Structural ads.txt lint: DIRECT and RESELLER counts, directive checks and line-numbered issues.',
       'Checks 8, 9 and 16 are gated on monetization signals or the publisher profile — not applicable sites stay NOT_APPLICABLE.',
@@ -527,7 +527,7 @@ const PERSONAS = [
     label: 'DevOps / SRE',
     title: 'Gate deploys with deterministic exit codes',
     command:
-      'npx crawlvet check https://example.com --format sarif --out crawlvet.sarif --fail-on fail',
+      'npx crawlvet@1.0.0 check https://example.com --format sarif --out crawlvet.sarif --fail-on fail',
     outcome: [
       'Exit codes: 0 clean or below threshold, 1 runtime error, 2 usage error, 3 threshold triggered.',
       'SARIF 2.1.0, GitHub workflow annotations and a Markdown step summary from one check run.',
@@ -538,7 +538,7 @@ const PERSONAS = [
     id: 'agents',
     label: 'AI Coding Agents',
     title: 'Call read-only tools over MCP',
-    command: 'npx -y crawlvet-mcp',
+    command: 'npx -y crawlvet-mcp@1.0.0',
     outcome: [
       'Five read-only tools: check_url, diff_reports, check_robots_ai, check_ads_txt and get_fix_playbook.',
       'allowLocal is permanently forbidden in crawlvet-mcp; only public http(s) targets are accepted.',
@@ -1538,6 +1538,8 @@ CSV: ${canonical('/study/data/cdn-survival-ab.csv')}
 | --- | ---: | ---: | ---: | ---: |
 ${cdnTable}
 
+Note: \`Unprobed/Error\` (\`16\`) counts hosts with \`0%\` HTTP \`200\` in both passes and no edge/CDN bucket; the v3 probe summary counts \`17\` unreachable hosts (\`200 − 183\`) because DNS/TLS/timeout/SSRF failures also included a host classified outside \`Unprobed/Error\` (see the \`1\` v2-200 → v3-timeout regression).
+
 ## 10-bot \`robots.txt\` disallow rate
 
 CSV: ${canonical('/study/data/robots-10-bot-disallow.csv')}
@@ -1599,6 +1601,7 @@ const ROUTES = [
           {
             '@type': 'SoftwareApplication',
             name: 'CrawlVet',
+            softwareVersion: '1.0.0',
             applicationCategory: 'DeveloperApplication',
             operatingSystem: 'Node.js 22 or newer on any OS; MCP over stdio',
             description:
@@ -1619,6 +1622,8 @@ const ROUTES = [
           {
             '@type': 'SoftwareSourceCode',
             name: 'CrawlVet',
+            codeRepository: 'https://github.com/shivammodiin/crawlvet',
+            version: '1.0.0',
             description:
               'Open-source, MIT-licensed technical site checker monorepo (CLI, pure diff engine, portable HTML renderer, playbooks, GitHub Action and read-only MCP server).',
             programmingLanguage: 'TypeScript',
@@ -1792,6 +1797,8 @@ function renderPage({ path, title, description, active, body, jsonLd, ogType = '
   const canonicalUrl = canonical(path);
   const mdTwinUrl = canonical(mdRouteFor(path));
   const ogImage = `${BASE_URL}/og.png`;
+  const ogImageAlt =
+    'CrawlVet — polite, SSRF-safe site checks: 20 deterministic checks, 10-bot robots.txt matrix, /llms.txt, ads.txt, diffs, CLI, MCP, and GitHub Action + SARIF.';
   const nav = NAV_ITEMS.map(
     (item) =>
       `<a href="${link(item.path)}"${item.key === active ? ' aria-current="page"' : ''}>${esc(item.label)}</a>`,
@@ -1817,10 +1824,12 @@ function renderPage({ path, title, description, active, body, jsonLd, ogType = '
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:type" content="image/png">
+  <meta property="og:image:alt" content="${esc(ogImageAlt)}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${esc(title)}">
   <meta name="twitter:description" content="${esc(description)}">
   <meta name="twitter:image" content="${esc(ogImage)}">
+  <meta name="twitter:image:alt" content="${esc(ogImageAlt)}">
   <link rel="icon" href="${esc(link('/favicon.svg'))}" type="image/svg+xml">
   <link rel="stylesheet" href="${esc(link('/assets/style.css'))}">
   <script>
@@ -1948,15 +1957,35 @@ async function buildCompareBundle() {
   return statSync(outFile).size;
 }
 
+const PAGES_MIRRORED_FILES = new Set(['llms.txt', 'llms-full.txt', 'SKILL.md']);
+const REPO_BLOB_BASE = 'https://github.com/shivammodiin/crawlvet/blob/main/';
+
+function rewriteLlmsLinks(markdown) {
+  return markdown.replace(/\]\(([^)\s]+)\)/g, (match, target) => {
+    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(target)) {
+      return match;
+    }
+    if (target.startsWith('/')) {
+      return `](${BASE_URL}${target})`;
+    }
+    const clean = target.replace(/^\.\//, '');
+    const filePart = clean.split('#', 1)[0];
+    if (PAGES_MIRRORED_FILES.has(filePart)) {
+      return `](${BASE_URL}/${clean})`;
+    }
+    return `](${REPO_BLOB_BASE}${clean})`;
+  });
+}
+
 function mirrorDiscoveryFiles() {
   const liveOrigin = 'https://shivammodiin.github.io/crawlvet';
-  const llmsText = readFileSync(join(ROOT_DIR, 'llms.txt'), 'utf8').replaceAll(
-    liveOrigin,
-    BASE_URL,
+  const llmsText = rewriteLlmsLinks(
+    readFileSync(join(ROOT_DIR, 'llms.txt'), 'utf8').replaceAll(liveOrigin, BASE_URL),
   );
   writeFileSync(join(DIST_DIR, 'llms.txt'), llmsText, 'utf8');
   for (const name of ['llms-full.txt', 'SKILL.md']) {
-    copyFileSync(join(ROOT_DIR, name), join(DIST_DIR, name));
+    const text = readFileSync(join(ROOT_DIR, name), 'utf8').replaceAll(liveOrigin, BASE_URL);
+    writeFileSync(join(DIST_DIR, name), text, 'utf8');
   }
 }
 

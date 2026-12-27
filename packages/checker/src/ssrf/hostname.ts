@@ -8,7 +8,7 @@ import { isLoopbackHostname } from '../config.ts';
  * - http/https only, ports 80/443 only, no credentials.
  * - The host must be a public DNS name: reject IP literals in every form (dotted, decimal,
  *   octal, hex, short-form, IPv6), `localhost`, single-label names, and the reserved suffixes
- *   `.local`, `.internal`, `.lan`, `.home.arpa`.
+ *   `.local`, `.internal`, `.lan`, `.home.arpa`, `.localhost`, `.localdomain`.
  *
  * Explicit local mode (`{ allowLocal: true }`, opt-in only):
  * - ONLY the exact loopback hosts `localhost`, `127.0.0.1`, and `[::1]` are permitted, over
@@ -26,7 +26,14 @@ export type ValidateUrlOptions = {
 
 const ALLOWED_PROTOCOLS = ['http:', 'https:'] as const;
 const ALLOWED_PORTS = ['', '80', '443'] as const;
-const RESERVED_SUFFIXES = ['.local', '.internal', '.lan', '.home.arpa'] as const;
+const RESERVED_SUFFIXES = [
+  '.local',
+  '.internal',
+  '.lan',
+  '.home.arpa',
+  '.localhost',
+  '.localdomain',
+] as const;
 
 /** Looks like any numeric IP literal (what a resolver or the OS could treat as an address). */
 function looksLikeIpLiteral(host: string): boolean {

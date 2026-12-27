@@ -189,6 +189,28 @@ describe('allowLocal: true — loopback local preview end-to-end', () => {
     expect(report.coverage).toBe('unreachable');
   });
 
+  it('checks http://localhost:<port>/ end-to-end under Node 24 autoSelectFamily', async () => {
+    const target = `http://localhost:${port}/blog/post`;
+    const report = await checkTarget(target, {
+      allowLocal: true,
+      profile: 'ci',
+      now: NOW,
+      fetcherDeps: {
+        sleep: async () => {},
+        resolver: async () => [
+          { address: '::1', family: 6 },
+          { address: '127.0.0.1', family: 4 },
+        ],
+      },
+    });
+    expect(report.coverage).toBe('partial');
+    expect(report.results.filter((r) => r.status === 'FAIL')).toEqual([]);
+    expect(byId(report, 1).status).toBe('PASS');
+    expect(report.robots.fetched).toBe(true);
+    expect(report.pages[0]?.fetched).toBe(true);
+    expect(report.pages[0]?.status).toBe(200);
+  });
+
   it('blocks a public-to-loopback redirect even when createFetcher has allowLocal true', async () => {
     const calls: string[] = [];
     const fetcher = createFetcher({

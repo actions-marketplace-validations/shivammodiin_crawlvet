@@ -234,6 +234,36 @@ describe('challenge / paywall classification', () => {
         '<html><head><title>Vercel Security Checkpoint</title></head><body>Security checkpoint</body></html>',
       ),
     ).toEqual({ challenged: true, vendor: 'vercel' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><head><title lang="en">Attention Required! | Cloudflare</title></head><body>__cf_chl</body></html>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'cloudflare' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><head><title>Just a moment…</title></head><body>__cf_chl</body></html>',
+      ),
+    ).toEqual({ challenged: true, vendor: 'cloudflare' });
+    expect(
+      detectChallenge(
+        200,
+        {},
+        '<html><head><titlefoo>Just a moment...</titlefoo></head><body>__cf_chl</body></html>',
+      ),
+    ).toEqual({ challenged: false });
+  });
+
+  it('scans malformed repeated <title tags linearly without ReDoS', () => {
+    const payload = '<title '.repeat(100_000);
+    const started = performance.now();
+    const det = detectChallenge(200, {}, payload);
+    const elapsed = performance.now() - started;
+    expect(det).toEqual({ challenged: false });
+    expect(elapsed).toBeLessThan(500);
   });
 
   it('does not flag ordinary 200 articles mentioning security vendors or captcha', () => {

@@ -67,14 +67,15 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'check_url',
     title: 'CrawlVet URL check',
     description:
-      'Use to audit a live public http(s) URL or domain for technical SEO, robots.txt AI bots, /llms.txt, and ads.txt. Read-only static HTTP (<=10 GETs, no JS, SSRF-blocked). Returns compact v3 JSON: status counts, 20 checks with evidence, 10-bot matrix, /llms.txt, and TTFB timing. UNKNOWN is never PASS.',
+      'Audit a public http(s) URL or domain for technical SEO, robots.txt AI bots, /llms.txt, and ads.txt. Read-only static HTTP (<=10 GETs, no JS, SSRF-blocked). Returns compact summary (CompactCheckReport; NOT accepted by diff_reports — use CLI crawlvet check --format json for full CheckReport v3 JSON). UNKNOWN is never PASS.',
     inputSchema: {
       type: 'object',
       properties: {
         url: {
           type: 'string',
+          maxLength: 2048,
           description:
-            'Public http(s) URL or domain. Loopback, private, link-local, metadata, and non-http(s) targets are rejected.',
+            'Public http(s) URL or domain (max 2048 chars). Non-public and non-http(s) targets are rejected.',
           examples: ['https://example.com', 'example.com'],
         },
         profile: {
@@ -99,22 +100,27 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'diff_reports',
     title: 'CrawlVet report diff',
     description:
-      'Use to compare two CrawlVet v3 CheckReport JSON objects (before vs after) offline without network calls. Returns REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED, or NOT_COMPARABLE transitions plus page and bot diffs.',
+      'Compare two full CrawlVet CheckReport v3 JSON files offline (from CLI crawlvet check --format json: schemaVersion "3", domain, 20-check results, pages, robots). Do NOT pass check_url compact outputs. Returns REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED, or NOT_COMPARABLE.',
     inputSchema: {
       type: 'object',
       properties: {
         before: {
           type: 'object',
-          description: 'Baseline CrawlVet v3 CheckReport JSON object.',
-          examples: [{ schemaVersion: '3', domain: 'example.com', results: [] }],
+          description: 'Full CrawlVet CheckReport v3 JSON object (not check_url output).',
+          examples: [
+            { schemaVersion: '3', domain: 'example.com', results: [], pages: [], robots: {} },
+          ],
         },
         after: {
           type: 'object',
-          description: 'Current CrawlVet v3 CheckReport JSON object.',
-          examples: [{ schemaVersion: '3', domain: 'example.com', results: [] }],
+          description: 'Full CrawlVet CheckReport v3 JSON object (not check_url output).',
+          examples: [
+            { schemaVersion: '3', domain: 'example.com', results: [], pages: [], robots: {} },
+          ],
         },
         label: {
           type: 'string',
+          maxLength: 200,
           description: 'Optional short tag recorded on the diff (max 200 chars).',
           examples: ['after-deploy'],
         },
@@ -144,8 +150,9 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         },
         paths: {
           type: 'array',
-          items: { type: 'string' },
-          description: 'Optional same-origin paths to test (max 50).',
+          maxItems: 50,
+          items: { type: 'string', maxLength: 1024 },
+          description: 'Optional same-origin paths to test (max 50 items, 1024 chars each).',
           examples: [['/', '/blog', '/docs']],
         },
       },
@@ -170,7 +177,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         content: {
           type: 'string',
           description: 'Raw ads.txt contents (UTF-8, max 128 KiB).',
-          examples: ['google.com, pub-4829173056182947, DIRECT, f08c47fec0942fa0\n'],
+          examples: ['google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n'],
         },
       },
       required: ['content'],
@@ -399,6 +406,9 @@ function validateCheckUrlArgs(
   const urlValue = parsed.record['url'];
   if (typeof urlValue !== 'string' || urlValue.trim() === '') {
     return { ok: false, message: 'url must be a non-empty string' };
+  }
+  if (urlValue.length > 2048) {
+    return { ok: false, message: 'url is too long (max 2048 characters)' };
   }
   let profile: CheckProfile = 'auto';
   const profileValue = parsed.record['profile'];

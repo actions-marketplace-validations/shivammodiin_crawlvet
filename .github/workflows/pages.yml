@@ -34,7 +34,7 @@ jobs:
 
       - name: Configure GitHub Pages
         id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Build workspace packages
         run: corepack pnpm build
@@ -54,7 +54,19 @@ jobs:
           if (!expected.startsWith('https://')) {
             throw new Error('Expected https SITE_BASE_URL, got: ' + expected);
           }
-          for (const file of ['site/dist/sitemap.xml', 'site/dist/robots.txt', 'site/dist/index.html']) {
+          const artifacts = [
+            'site/dist/sitemap.xml',
+            'site/dist/robots.txt',
+            'site/dist/index.html',
+            'site/dist/llms.txt',
+            'site/dist/index.md',
+            'site/dist/compare/index.md',
+            'site/dist/robots-txt-checker/index.md',
+            'site/dist/ads-txt-checker/index.md',
+            'site/dist/playbooks/index.md',
+            'site/dist/study/200-site-crawler-report/index.md',
+          ];
+          for (const file of artifacts) {
             if (!fs.existsSync(file)) {
               throw new Error('Missing generated Pages artifact: ' + file);
             }
@@ -66,11 +78,11 @@ jobs:
               throw new Error(file + ' contains stale crawlvet.dev URL');
             }
           }
-          console.log('verified Pages base URL in sitemap.xml, robots.txt and index.html: ' + expected);
+          console.log('verified Pages base URL in ' + artifacts.length + ' artifacts: ' + expected);
           "
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site/dist
 
@@ -87,4 +99,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

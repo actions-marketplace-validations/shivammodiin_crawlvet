@@ -320,7 +320,7 @@ async function runDiff() {
       `Invalid fail-on '${rawFailOn}' for mode 'diff'. Expected never, regression, any-change, fail or warn.`,
     );
   }
-  const label = actionInput('label', 'CV_LABEL');
+  const label = actionInput('label', 'CV_LABEL').replace(/\r\n?/g, '\n');
   const configPath = actionInput('config', 'CV_CONFIG');
   const annotations = boolInput('annotations', 'CV_ANNOTATIONS', 'true');
   const summary = boolInput('summary', 'CV_SUMMARY', 'true');

@@ -39,16 +39,25 @@ describe('user agent', () => {
     expect(buildUserAgent('https://crawlvet.example/bot')).toBe(
       'CrawlVet-check/1.0 (+https://crawlvet.example/bot)',
     );
+    expect(buildUserAgent('https://crawlvet.example/')).toBe(
+      'CrawlVet-check/1.0 (+https://crawlvet.example)',
+    );
     expect(buildUserAgent('http://crawlvet.example/bot')).toBe('CrawlVet-check/1.0');
     expect(buildUserAgent('https://localhost/bot')).toBe('CrawlVet-check/1.0');
     expect(buildUserAgent('https://127.0.0.1/bot')).toBe('CrawlVet-check/1.0');
     expect(buildUserAgent('https://crawlvet.example/bot?x=1')).toBe('CrawlVet-check/1.0');
     expect(buildUserAgent('mailto:someone@example.com')).toBe('CrawlVet-check/1.0');
+    expect(buildUserAgent('https://crawlvet.example/bot\r\nX-Injected: 1')).toBe(
+      'CrawlVet-check/1.0',
+    );
+    expect(buildUserAgent('https://crawlvet.example/bot\n')).toBe('CrawlVet-check/1.0');
+    expect(buildUserAgent('https://crawlvet.example/a)b')).toBe('CrawlVet-check/1.0');
   });
 
-  it('validates public contact URLs strictly (no creds, query, hash, local or IP hosts)', () => {
+  it('validates public contact URLs strictly (no creds, query, hash, local, IP, CRLF, parens, or non-443 ports)', () => {
     expect(isValidPublicContactUrl('https://crawlvet.example/bot')).toBe(true);
     expect(isValidPublicContactUrl('https://sub.crawlvet.example')).toBe(true);
+    expect(isValidPublicContactUrl('https://crawlvet.example:443/bot')).toBe(true);
     for (const bad of [
       'not a url',
       'http://crawlvet.example/bot',
@@ -59,6 +68,15 @@ describe('user agent', () => {
       'https://box.local/bot',
       'https://intranet/bot',
       'https://192.0.2.1/bot',
+      'https://crawlvet.example/\r\n',
+      'https://crawlvet.example/\n',
+      'https://crawlvet.example/\t',
+      'https://crawlvet.example/%0d%0a',
+      'https://crawlvet.example/%0A',
+      'https://crawlvet.example/a)b',
+      'https://crawlvet.example/(a)',
+      'https://crawlvet.example:8443/bot',
+      ' https://crawlvet.example/bot',
     ]) {
       expect(isValidPublicContactUrl(bad), bad).toBe(false);
     }

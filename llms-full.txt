@@ -99,7 +99,7 @@ Zero-dependency stdio JSON-RPC 2.0 server (`packages/mcp/dist/bin.js`). Local st
 | tool | parameters | network |
 | --- | --- | --- |
 | `check_url` | `url` req, `profile?` `auto\|saas\|publisher\|docs\|ci` | public `http(s)` only, max `10` GETs |
-| `diff_reports` | `before`, `after` req objects, `label?` `<=200` chars | none |
+| `diff_reports` | `before`, `after` req full `CheckReport` v3 objects (from CLI `--format json`, not `check_url` compact output), `label?` `<=200` chars | none |
 | `check_robots_ai` | `content` req `<=512 KiB`, `paths?` `<=50` strings | none |
 | `check_ads_txt` | `content` req `<=128 KiB` | none |
 | `get_fix_playbook` | `checkId` int `1..20` req | none |

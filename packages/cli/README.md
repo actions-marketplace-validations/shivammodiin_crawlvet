@@ -78,7 +78,7 @@ crawlvet init
 crawlvet init --profile publisher --out crawlvet.config.json --force
 ```
 
-Flags: `--profile auto|saas|publisher|docs|ci`, `--out <file>` (default `crawlvet.config.json`), `--force` (exits `2` if the file already exists without `--force`).
+Flags: `--profile auto|saas|publisher|docs|ci`, `--out <file>` (default `crawlvet.config.json`), `--force` (exits `2` if the file already exists without `--force`), `--quiet` (`-q`), `--no-color`.
 
 ### `crawlvet check <url-or-domain>`
 
@@ -92,7 +92,7 @@ crawlvet check https://example.com --format html --out report.html
 crawlvet check http://127.0.0.1:4321 --allow-local --explain --no-color
 ```
 
-Flags: `--profile auto|saas|publisher|docs|ci`, `--format pretty|html|json|markdown|sarif|github`, `--fail-on never|warn|fail`, `--config <file>`, `--out <file>`, `--contact <url>`, `--allow-local`, `--explain`, `--quiet`, `--no-color`.
+Flags: `--profile auto|saas|publisher|docs|ci`, `--format pretty|html|json|markdown|sarif|github`, `--fail-on never|warn|fail`, `--config <file>`, `--out <file>`, `--contact <url>`, `--allow-local`, `--explain`, `--quiet` (`-q`), `--no-color`.
 
 ### `crawlvet diff <before.json> <after.json>`
 
@@ -104,7 +104,7 @@ crawlvet diff before.json after.json --fail-on any-change --format github
 crawlvet diff before.json after.json --format html --out diff.html
 ```
 
-Flags: `--format pretty|html|json|markdown|github`, `--fail-on never|regression|any-change`, `--config <file>`, `--allow-target-mapping`, `--label <text>`, `--out <file>`, `--quiet`, `--no-color`.
+Flags: `--format pretty|html|json|markdown|github`, `--fail-on never|regression|any-change`, `--config <file>`, `--allow-target-mapping`, `--label <text>`, `--out <file>`, `--quiet` (`-q`), `--no-color`.
 
 `--fail-on regression` exits `3` for `REGRESSION` and `COVERAGE_LOST` entries. When `--config` is passed (or `./crawlvet.config.json` is auto-detected), `diff` honors `ignore[]` (preserving raw evidence and reporting the ignore reason), `policy.failOn`, and `policy.coverageLoss`. Markdown outputs escape pipes, line breaks, and markup safely for tables and job summaries.
 
@@ -117,7 +117,7 @@ crawlvet robots ./public/robots.txt --paths /,/blog,/docs
 crawlvet robots https://example.com/robots.txt --format json
 ```
 
-Flags: `--paths <list>`, `--format pretty|json|markdown`, `--allow-local`, `--out <file>`, `--quiet`, `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
+Flags: `--paths <list>`, `--format pretty|json|markdown`, `--allow-local`, `--out <file>`, `--quiet` (`-q`), `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
 
 ### `crawlvet ads <file|-> [...]`
 
@@ -127,7 +127,7 @@ Structural lint for `ads.txt`: `DIRECT`/`RESELLER`/directive counts and line-lev
 crawlvet ads ./public/ads.txt --format markdown
 ```
 
-Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet`, `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
+Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet` (`-q`), `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
 
 ### Stdin piping (POSIX and PowerShell)
 
@@ -156,7 +156,7 @@ crawlvet playbook 3
 crawlvet playbook all --format markdown --out fixes.md
 ```
 
-Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet`, `--no-color`.
+Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet` (`-q`), `--no-color`.
 
 ### `crawlvet batch --reports <dir>`
 
@@ -167,13 +167,13 @@ crawlvet batch --reports ./reports --format json
 crawlvet batch --reports ./reports --format csv --out summary.csv
 ```
 
-Flags: `--reports <dir>` (required), `--format json|csv`, `--out <file>`.
+Flags: `--reports <dir>` (required), `--format json|csv`, `--out <file>`, `--quiet` (`-q`).
 
 ### `crawlvet render <report.json>`
 
 Re-renders a saved `CheckReport` or `ReportDiff` JSON file without network access (used by the GitHub Action to produce HTML, SARIF, Markdown, and annotations from a single check run).
 
-Flags: `--format pretty|html|json|markdown|sarif|github`, `--explain`, `--out <file>`, `--quiet`, `--no-color`.
+Flags: `--format pretty|html|json|markdown|sarif|github`, `--explain`, `--out <file>`, `--quiet` (`-q`), `--no-color`.
 
 ## TypeScript SDK
 

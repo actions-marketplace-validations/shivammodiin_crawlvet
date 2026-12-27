@@ -60,6 +60,10 @@ describe('validateUrl (strict default: scheme/port/credentials/hostname rules)',
     bad('http://box.lan./');
     bad('http://thing.home.arpa/');
     bad('http://thing.home.arpa./');
+    bad('http://foo.localhost/');
+    bad('http://foo.localhost./');
+    bad('http://foo.localdomain/');
+    bad('http://foo.localdomain./');
   });
 
   it('rejects empty or malformed URLs', () => {
@@ -118,6 +122,8 @@ describe('validateUrl with explicit allowLocal (loopback ONLY)', () => {
     bad('ftp://localhost/', true);
     bad('http://user:pass@localhost/', true);
     bad('http://box.local/', true);
+    bad('http://foo.localhost/', true);
+    bad('http://foo.localdomain/', true);
     bad('http://example.com:8080/', true);
   });
 });

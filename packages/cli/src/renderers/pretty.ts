@@ -16,6 +16,7 @@ import {
   countStatuses,
   explainHintForId,
   reportCheckTotal,
+  sanitizeTerminalText,
 } from '../normalize.ts';
 
 export interface PrettyReportOptions {
@@ -83,16 +84,20 @@ function renderBotMatrix(
   const lines: string[] = [];
   for (const group of botGroups(entries)) {
     lines.push(`  ${colors.bold(group.label)}`);
-    const width = Math.max(...group.entries.map((entry) => entry.bot.length), 10);
+    const width = Math.max(
+      ...group.entries.map((entry) => sanitizeTerminalText(entry.bot).length),
+      10,
+    );
     for (const entry of group.entries) {
-      const padded = entry.bot.padEnd(width + 2, ' ');
+      const padded = sanitizeTerminalText(entry.bot).padEnd(width + 2, ' ');
       let detail: string;
       const usesPaths =
         entry.pathDecisions !== undefined && paths !== undefined && paths.length > 0;
       if (usesPaths && entry.pathDecisions !== undefined) {
         detail = paths
           .map(
-            (path) => `${path} ${formatDecision(entry.pathDecisions?.[path] ?? 'unknown', colors)}`,
+            (path) =>
+              `${sanitizeTerminalText(path)} ${formatDecision(entry.pathDecisions?.[path] ?? 'unknown', colors)}`,
           )
           .join('  ');
       } else {
@@ -147,9 +152,9 @@ function renderAttentionLines(report: CliReport, colors: Colors, explain: boolea
   for (const result of attention) {
     const paint = statusColor(colors, result.status);
     lines.push(
-      `  ${colors.bold(`#${result.id} ${result.key}`)}  ${paint(result.status)}  ${result.title}`,
+      `  ${colors.bold(`#${result.id} ${sanitizeTerminalText(result.key)}`)}  ${paint(result.status)}  ${sanitizeTerminalText(result.title)}`,
     );
-    lines.push(...wrapText(result.evidence, 100, '      '));
+    lines.push(...wrapText(sanitizeTerminalText(result.evidence), 100, '      '));
     if (explain) {
       const hint = explainHintForId(result.id);
       if (hint !== undefined) {
@@ -182,9 +187,10 @@ export function renderPrettyReport(report: CliReport, options: PrettyReportOptio
         ),
       );
       for (const result of unknowns) {
-        const reason = result.reason !== undefined ? `reason=${result.reason} ` : '';
+        const reason =
+          result.reason !== undefined ? `reason=${sanitizeTerminalText(result.reason)} ` : '';
         quietLines.push(
-          `  #${result.id} ${result.key}  ${colors.magenta('UNKNOWN')}  ${reason}- ${result.evidence}`,
+          `  #${result.id} ${sanitizeTerminalText(result.key)}  ${colors.magenta('UNKNOWN')}  ${reason}- ${sanitizeTerminalText(result.evidence)}`,
         );
       }
     }
@@ -194,10 +200,10 @@ export function renderPrettyReport(report: CliReport, options: PrettyReportOptio
   const total = reportCheckTotal(report.results);
   const lines: string[] = [];
 
-  const target = report.target === '' ? '(unknown target)' : report.target;
+  const target = report.target === '' ? '(unknown target)' : sanitizeTerminalText(report.target);
   lines.push(
     colors.bold(
-      `CrawlVet ${report.checkSetVersion} \u00b7 ${target} \u00b7 profile=${report.effectiveProfile} \u00b7 ` +
+      `CrawlVet ${sanitizeTerminalText(report.checkSetVersion)} \u00b7 ${target} \u00b7 profile=${sanitizeTerminalText(report.effectiveProfile)} \u00b7 ` +
         `Observed ${counts.observed}/${total} \u00b7 ${counts.attention} need attention \u00b7 ` +
         `${counts.unknown} could not check \u00b7 ${counts.notApplicable} N/A \u00b7 ` +
         `req ${report.requestsUsed}/${report.maxRequests}`,
@@ -224,14 +230,14 @@ export function renderPrettyReport(report: CliReport, options: PrettyReportOptio
     const llms = report.llmsTxt;
     const extras: string[] = [];
     if (llms.title !== undefined) {
-      extras.push(`"${llms.title}"`);
+      extras.push(`"${sanitizeTerminalText(llms.title)}"`);
     }
     if (llms.linkCount !== undefined) {
       extras.push(`${llms.linkCount} links`);
     }
     const suffix = extras.length > 0 ? ` (${extras.join(', ')})` : '';
     lines.push(colors.bold('/llms.txt'));
-    lines.push(`  Status: ${llms.status}${suffix}`);
+    lines.push(`  Status: ${sanitizeTerminalText(llms.status)}${suffix}`);
     lines.push('');
   }
 
@@ -247,9 +253,10 @@ export function renderPrettyReport(report: CliReport, options: PrettyReportOptio
     lines.push('  Nothing was skipped; UNKNOWN is never PASS.');
   } else {
     for (const result of unknowns) {
-      const reason = result.reason !== undefined ? `reason=${result.reason} ` : '';
+      const reason =
+        result.reason !== undefined ? `reason=${sanitizeTerminalText(result.reason)} ` : '';
       lines.push(
-        `  #${result.id} ${result.key}  ${colors.magenta('UNKNOWN')}  ${reason}- ${result.evidence}`,
+        `  #${result.id} ${sanitizeTerminalText(result.key)}  ${colors.magenta('UNKNOWN')}  ${reason}- ${sanitizeTerminalText(result.evidence)}`,
       );
     }
     lines.push('  UNKNOWN is never PASS.');
@@ -329,53 +336,55 @@ export function renderPrettyDiff(
     if (!diff.comparable) {
       quietLines.push(
         colors.magenta(
-          `Not comparable: ${diff.reason ?? 'UNKNOWN'} - reports cannot be compared check by check.`,
+          `Not comparable: ${sanitizeTerminalText(diff.reason ?? 'UNKNOWN')} - reports cannot be compared check by check.`,
         ),
       );
     }
     for (const entry of changed) {
       const paint = diffKindColor(entry.kind, colors);
-      const before = entry.before === '' ? '?' : entry.before;
-      const after = entry.after === '' ? '?' : entry.after;
+      const before = entry.before === '' ? '?' : sanitizeTerminalText(entry.before);
+      const after = entry.after === '' ? '?' : sanitizeTerminalText(entry.after);
       quietLines.push(
-        `${paint(`[${entry.kind}]`)} ${colors.bold(`#${entry.id} ${entry.key}`)}: ${before} \u2192 ${after}`,
+        `${paint(`[${entry.kind}]`)} ${colors.bold(`#${entry.id} ${sanitizeTerminalText(entry.key)}`)}: ${before} \u2192 ${after}`,
       );
       if (entry.message !== undefined) {
-        quietLines.push(...wrapText(entry.message, 100, '    '));
+        quietLines.push(...wrapText(sanitizeTerminalText(entry.message), 100, '    '));
       }
     }
     for (const entry of diff.pageChanges) {
       const paint = diffKindColor(entry.kind, colors);
       quietLines.push(
-        `  ${paint(`[${entry.kind}]`)} ${entry.url} ${colors.gray(`(${entry.field})`)}: ${entry.from} \u2192 ${entry.to}`,
+        `  ${paint(`[${entry.kind}]`)} ${sanitizeTerminalText(entry.url)} ${colors.gray(`(${sanitizeTerminalText(entry.field)})`)}: ${sanitizeTerminalText(entry.from)} \u2192 ${sanitizeTerminalText(entry.to)}`,
       );
       if (entry.message !== undefined) {
-        quietLines.push(...wrapText(entry.message, 100, '      '));
+        quietLines.push(...wrapText(sanitizeTerminalText(entry.message), 100, '      '));
       }
     }
     for (const entry of diff.botChanges) {
       const paint = diffKindColor(entry.kind, colors);
       quietLines.push(
-        `  ${paint(`[${entry.kind}]`)} ${entry.bot}: ${entry.from} \u2192 ${entry.to}`,
+        `  ${paint(`[${entry.kind}]`)} ${sanitizeTerminalText(entry.bot)}: ${sanitizeTerminalText(entry.from)} \u2192 ${sanitizeTerminalText(entry.to)}`,
       );
     }
     if (diff.policy !== undefined) {
       for (const item of diff.policy.ignoredFindings) {
         quietLines.push(
-          `  ${colors.gray('[IGNORED]')} #${item.checkId} (${item.originalStatus}): ${item.reason}`,
+          `  ${colors.gray('[IGNORED]')} #${item.checkId} (${sanitizeTerminalText(item.originalStatus)}): ${sanitizeTerminalText(item.reason)}`,
         );
         for (const ev of item.evidence) {
-          quietLines.push(...wrapText(`Evidence: ${ev}`, 100, '      '));
+          quietLines.push(...wrapText(`Evidence: ${sanitizeTerminalText(ev)}`, 100, '      '));
         }
       }
       for (const violation of diff.policy.expectationViolations) {
-        quietLines.push(`  ${colors.red('[EXPECTATION]')} ${violation.message}`);
+        quietLines.push(
+          `  ${colors.red('[EXPECTATION]')} ${sanitizeTerminalText(violation.message)}`,
+        );
       }
       for (const warning of diff.policy.coverageLossWarnings) {
-        quietLines.push(`  ${colors.yellow('[COVERAGE]')} ${warning}`);
+        quietLines.push(`  ${colors.yellow('[COVERAGE]')} ${sanitizeTerminalText(warning)}`);
       }
       for (const note of diff.policy.unverifiedExpectations) {
-        quietLines.push(`  ${colors.magenta('[UNVERIFIED]')} ${note}`);
+        quietLines.push(`  ${colors.magenta('[UNVERIFIED]')} ${sanitizeTerminalText(note)}`);
       }
     }
     return quietLines.length === 0 ? '' : `${quietLines.join('\n')}\n`;
@@ -384,25 +393,27 @@ export function renderPrettyDiff(
   const lines: string[] = [];
   const headingParts = ['CrawlVet diff'];
   if (diff.label !== undefined) {
-    headingParts.push(diff.label);
+    headingParts.push(sanitizeTerminalText(diff.label));
   }
   if (diff.domain !== undefined) {
-    headingParts.push(diff.domain);
+    headingParts.push(sanitizeTerminalText(diff.domain));
   } else if (diff.beforeTarget !== undefined || diff.afterTarget !== undefined) {
-    headingParts.push(`${diff.beforeTarget ?? 'before'} \u2192 ${diff.afterTarget ?? 'after'}`);
+    headingParts.push(
+      `${sanitizeTerminalText(diff.beforeTarget ?? 'before')} \u2192 ${sanitizeTerminalText(diff.afterTarget ?? 'after')}`,
+    );
   }
   lines.push(colors.bold(headingParts.join(' \u00b7 ')));
   if (diff.beforeCheckedAt !== undefined || diff.afterCheckedAt !== undefined) {
     lines.push(
       colors.gray(
-        `Before: ${diff.beforeCheckedAt ?? '?'} \u00b7 After: ${diff.afterCheckedAt ?? '?'}`,
+        `Before: ${sanitizeTerminalText(diff.beforeCheckedAt ?? '?')} \u00b7 After: ${sanitizeTerminalText(diff.afterCheckedAt ?? '?')}`,
       ),
     );
   }
   if (!diff.comparable) {
     lines.push(
       colors.magenta(
-        `Not comparable: ${diff.reason ?? 'UNKNOWN'} - reports cannot be compared check by check.`,
+        `Not comparable: ${sanitizeTerminalText(diff.reason ?? 'UNKNOWN')} - reports cannot be compared check by check.`,
       ),
     );
   }
@@ -419,13 +430,13 @@ export function renderPrettyDiff(
   } else {
     for (const entry of changed) {
       const paint = diffKindColor(entry.kind, colors);
-      const before = entry.before === '' ? '?' : entry.before;
-      const after = entry.after === '' ? '?' : entry.after;
+      const before = entry.before === '' ? '?' : sanitizeTerminalText(entry.before);
+      const after = entry.after === '' ? '?' : sanitizeTerminalText(entry.after);
       lines.push(
-        `${paint(`[${entry.kind}]`)} ${colors.bold(`#${entry.id} ${entry.key}`)}: ${before} \u2192 ${after}`,
+        `${paint(`[${entry.kind}]`)} ${colors.bold(`#${entry.id} ${sanitizeTerminalText(entry.key)}`)}: ${before} \u2192 ${after}`,
       );
       if (entry.message !== undefined) {
-        lines.push(...wrapText(entry.message, 100, '    '));
+        lines.push(...wrapText(sanitizeTerminalText(entry.message), 100, '    '));
       }
     }
   }
@@ -436,10 +447,10 @@ export function renderPrettyDiff(
     for (const entry of diff.pageChanges) {
       const paint = diffKindColor(entry.kind, colors);
       lines.push(
-        `  ${paint(`[${entry.kind}]`)} ${entry.url} ${colors.gray(`(${entry.field})`)}: ${entry.from} \u2192 ${entry.to}`,
+        `  ${paint(`[${entry.kind}]`)} ${sanitizeTerminalText(entry.url)} ${colors.gray(`(${sanitizeTerminalText(entry.field)})`)}: ${sanitizeTerminalText(entry.from)} \u2192 ${sanitizeTerminalText(entry.to)}`,
       );
       if (entry.message !== undefined) {
-        lines.push(...wrapText(entry.message, 100, '      '));
+        lines.push(...wrapText(sanitizeTerminalText(entry.message), 100, '      '));
       }
     }
   }
@@ -449,7 +460,9 @@ export function renderPrettyDiff(
     lines.push(colors.bold(`Bot changes (${diff.botChanges.length})`));
     for (const entry of diff.botChanges) {
       const paint = diffKindColor(entry.kind, colors);
-      lines.push(`  ${paint(`[${entry.kind}]`)} ${entry.bot}: ${entry.from} \u2192 ${entry.to}`);
+      lines.push(
+        `  ${paint(`[${entry.kind}]`)} ${sanitizeTerminalText(entry.bot)}: ${sanitizeTerminalText(entry.from)} \u2192 ${sanitizeTerminalText(entry.to)}`,
+      );
     }
   }
 
@@ -466,20 +479,20 @@ export function renderPrettyDiff(
       lines.push(colors.bold('Policy'));
       for (const item of ignoredFindings) {
         lines.push(
-          `  ${colors.gray('[IGNORED]')} #${item.checkId} (${item.originalStatus}): ${item.reason}`,
+          `  ${colors.gray('[IGNORED]')} #${item.checkId} (${sanitizeTerminalText(item.originalStatus)}): ${sanitizeTerminalText(item.reason)}`,
         );
         for (const ev of item.evidence) {
-          lines.push(...wrapText(`Evidence: ${ev}`, 100, '      '));
+          lines.push(...wrapText(`Evidence: ${sanitizeTerminalText(ev)}`, 100, '      '));
         }
       }
       for (const violation of expectationViolations) {
-        lines.push(`  ${colors.red('[EXPECTATION]')} ${violation.message}`);
+        lines.push(`  ${colors.red('[EXPECTATION]')} ${sanitizeTerminalText(violation.message)}`);
       }
       for (const warning of coverageLossWarnings) {
-        lines.push(`  ${colors.yellow('[COVERAGE]')} ${warning}`);
+        lines.push(`  ${colors.yellow('[COVERAGE]')} ${sanitizeTerminalText(warning)}`);
       }
       for (const note of unverifiedExpectations) {
-        lines.push(`  ${colors.magenta('[UNVERIFIED]')} ${note}`);
+        lines.push(`  ${colors.magenta('[UNVERIFIED]')} ${sanitizeTerminalText(note)}`);
       }
     }
   }
@@ -496,12 +509,12 @@ export function renderPrettyRobots(
     if (analysis.warnings.length === 0) {
       return '';
     }
-    return `${analysis.warnings.map((warning) => `  - ${warning}`).join('\n')}\n`;
+    return `${analysis.warnings.map((warning) => `  - ${sanitizeTerminalText(warning)}`).join('\n')}\n`;
   }
   const lines: string[] = [];
   lines.push(colors.bold('CrawlVet robots.txt analysis'));
   if (analysis.paths.length > 0) {
-    lines.push(`Paths: ${analysis.paths.join(', ')}`);
+    lines.push(`Paths: ${analysis.paths.map((p) => sanitizeTerminalText(p)).join(', ')}`);
   }
   lines.push('');
   lines.push(colors.bold(`Bot matrix (${analysis.bots.length})`));
@@ -517,14 +530,14 @@ export function renderPrettyRobots(
     lines.push('');
     lines.push(colors.bold(`Sitemaps (${analysis.sitemaps.length})`));
     for (const sitemap of analysis.sitemaps) {
-      lines.push(`  ${sitemap}`);
+      lines.push(`  ${sanitizeTerminalText(sitemap)}`);
     }
   }
   if (analysis.warnings.length > 0) {
     lines.push('');
     lines.push(colors.bold(`Warnings (${analysis.warnings.length})`));
     for (const warning of analysis.warnings) {
-      lines.push(`  - ${warning}`);
+      lines.push(`  - ${sanitizeTerminalText(warning)}`);
     }
   }
   return `${lines.join('\n')}\n`;
@@ -548,7 +561,7 @@ export function renderPrettyAds(
             : issue.severity === 'warning'
               ? colors.yellow
               : colors.gray;
-        return `  ${where}[${paint(issue.severity)}] ${issue.message}`;
+        return `  ${where}[${paint(issue.severity)}] ${sanitizeTerminalText(issue.message)}`;
       })
       .join('\n')}\n`;
   }
@@ -599,21 +612,21 @@ export function renderPrettyAds(
           : issue.severity === 'warning'
             ? colors.yellow
             : colors.gray;
-      lines.push(`  ${where}[${paint(issue.severity)}] ${issue.message}`);
+      lines.push(`  ${where}[${paint(issue.severity)}] ${sanitizeTerminalText(issue.message)}`);
     }
   }
   if (analysis.variables.length > 0) {
     lines.push('');
     lines.push(colors.bold(`Variables (${analysis.variables.length})`));
     for (const variable of analysis.variables) {
-      lines.push(`  ${variable}`);
+      lines.push(`  ${sanitizeTerminalText(variable)}`);
     }
   }
   if (analysis.sitemaps.length > 0) {
     lines.push('');
     lines.push(colors.bold(`Sitemaps (${analysis.sitemaps.length})`));
     for (const sitemap of analysis.sitemaps) {
-      lines.push(`  ${sitemap}`);
+      lines.push(`  ${sanitizeTerminalText(sitemap)}`);
     }
   }
   return `${lines.join('\n')}\n`;

@@ -56,8 +56,30 @@ function escapeUnescapedBackticks(text) {
   return out;
 }
 
+function escapeUnescapedBrackets(text) {
+  let out = '';
+  let backslashes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '\\') {
+      backslashes += 1;
+      out += ch;
+      continue;
+    }
+    if ((ch === '[' || ch === ']') && backslashes % 2 === 0) {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+    backslashes = 0;
+  }
+  return out;
+}
+
 function escapeUntrustedInline(text) {
-  return escapeHtmlAngles(escapeUnescapedBackticks(escapeUnescapedPipes(text)));
+  return escapeHtmlAngles(
+    escapeUnescapedBrackets(escapeUnescapedBackticks(escapeUnescapedPipes(text))),
+  );
 }
 
 function splitTableCells(line) {
@@ -94,7 +116,7 @@ function sanitizeTableCell(cell, cellIndex) {
   if (cellIndex === 2) {
     const keyMatch = LEADING_CODE_SPAN_KEY.exec(escapedAngles);
     if (keyMatch) {
-      return `${keyMatch[1]}${escapeUnescapedBackticks(keyMatch[2])}`;
+      return `${keyMatch[1]}${escapeUnescapedBrackets(escapeUnescapedBackticks(keyMatch[2]))}`;
     }
   }
   // Preserve outer single backticks emitted by codeSpan() in single-value cells.
@@ -107,7 +129,7 @@ function sanitizeTableCell(cell, cellIndex) {
     const inner = escapeUnescapedBackticks(trimmed.slice(1, -1));
     return `${prefix}\`${inner}\`${suffix}`;
   }
-  return escapeUnescapedBackticks(escapedAngles);
+  return escapeUnescapedBrackets(escapeUnescapedBackticks(escapedAngles));
 }
 
 function sanitizeSummaryLine(line) {
@@ -155,7 +177,7 @@ function sanitizeSummaryLine(line) {
     return cells.map((cell, index) => sanitizeTableCell(cell, index)).join('|');
   }
 
-  return escapeHtmlAngles(noCommand);
+  return escapeHtmlAngles(escapeUnescapedBrackets(noCommand));
 }
 
 export function sanitizeOutputValue(value) {

@@ -106,6 +106,33 @@ describe('extractHtml', () => {
     expect(r2.mayNeedJavaScript).toBe(false);
   });
 
+  it('detects app-shell divs linearly without ReDoS on unclosed tags', () => {
+    for (const marker of [
+      '<div id="root"></div>',
+      `<div class="x" id='__next'></div>`,
+      '<div id="app"></div>',
+      '<div id="__nuxt"></div>',
+    ]) {
+      expect(
+        extractHtml(`<html><body>${marker}</body></html>`, 'https://example.com/', {})
+          .mayNeedJavaScript,
+      ).toBe(true);
+    }
+    expect(
+      extractHtml(
+        '<html><body><div id="root-other"></div></body></html>',
+        'https://example.com/',
+        {},
+      ).mayNeedJavaScript,
+    ).toBe(false);
+
+    const started = performance.now();
+    const res = extractHtml('<div '.repeat(100_000), 'https://example.com/', {});
+    const elapsed = performance.now() - started;
+    expect(res.mayNeedJavaScript).toBe(false);
+    expect(elapsed).toBeLessThan(2_000);
+  });
+
   it('ignores invalid JSON-LD without throwing', () => {
     const r = extractHtml(
       '<script type="application/ld+json">{not valid json}</script>',

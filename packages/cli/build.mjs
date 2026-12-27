@@ -58,6 +58,9 @@ export function assertSdkDeclarations(filePath, content) {
   if (text.includes('/// <reference')) {
     throw new Error(`SDK declaration bundle contains /// <reference leak: ${filePath}`);
   }
+  if (/\burl:\s*URL\b/.test(text)) {
+    throw new Error(`SDK declaration bundle leaked global URL type reference: ${filePath}`);
+  }
   const requiredExports = [
     'checkUrl',
     'compareReports',
@@ -733,9 +736,27 @@ function bundleSdkDeclarations(entryPath, outFilePath) {
     exportLines.push(`export type {\n  ${typeExports.join(',\n  ')},\n};`);
   }
 
-  const output = normalizeLf(
-    `${header}\n\n${chunks.join('\n\n')}\n\n${exportLines.join('\n')}\n`,
-  ).replace(/(\btype RawResponse = \{[\s\S]*?\bbody:\s*)Buffer;/, '$1Uint8Array;');
+  const output = normalizeLf(`${header}\n\n${chunks.join('\n\n')}\n\n${exportLines.join('\n')}\n`)
+    .replace(/(\btype RawResponse = \{[\s\S]*?\bbody:\s*)Buffer;/, '$1Uint8Array;')
+    .replace(
+      /\btype Transport = \(url: URL, opts: TransportOptions\) => Promise<RawResponse>;/,
+      [
+        'interface SdkUrlLike {',
+        '    readonly href: string;',
+        '    readonly protocol: string;',
+        '    readonly host: string;',
+        '    readonly hostname: string;',
+        '    readonly port: string;',
+        '    readonly pathname: string;',
+        '    readonly search: string;',
+        '    readonly hash: string;',
+        '    readonly origin: string;',
+        '    toString(): string;',
+        '}',
+        '',
+        'type Transport = (url: SdkUrlLike, opts: TransportOptions) => Promise<RawResponse>;',
+      ].join('\n'),
+    );
   writeFileSync(outFilePath, output, 'utf8');
   assertSdkDeclarations(outFilePath, output);
   return output;

@@ -21,8 +21,6 @@
     "llms-txt",
     "ads-txt",
     "ai-crawlers",
-    "mcp-server",
-    "model-context-protocol",
     "github-action",
     "sarif",
     "ssrf-protection",
@@ -31,7 +29,8 @@
     "typescript",
     "ci-cd",
     "regression-testing",
-    "site-audit"
+    "site-audit",
+    "web-quality"
   ],
   "engines": {
     "node": ">=22.14.0"

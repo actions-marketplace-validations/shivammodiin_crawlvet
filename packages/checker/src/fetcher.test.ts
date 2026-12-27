@@ -614,6 +614,24 @@ describe('Content-Encoding decoding', () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toMatch(/encoding/i);
   });
+
+  it('rejects multiple comma-separated content-encodings with code decode', async () => {
+    const { fetcher } = newFetcher(
+      scriptedTransport(() =>
+        res({
+          status: 200,
+          headers: { 'content-type': 'text/html', 'content-encoding': 'gzip, gzip' },
+          body: gzipSync(gzipSync(Buffer.from('<html>hi</html>'))),
+        }),
+      ),
+    );
+    const r = await fetcher.fetch('https://example.com/', { kind: 'html' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.code).toBe('decode');
+      expect(r.reason).toMatch(/multiple content-encodings/i);
+    }
+  });
 });
 
 describe('allowLocal end-to-end over real loopback sockets', () => {
@@ -630,6 +648,21 @@ describe('allowLocal end-to-end over real loopback sockets', () => {
       if (req.url === '/redir-local') {
         res.writeHead(302, { location: '/page' });
         res.end();
+        return;
+      }
+      if (req.url === '/drip') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.flushHeaders();
+        let sent = 0;
+        const interval = setInterval(() => {
+          sent += 1;
+          res.write('x');
+          if (sent >= 12) {
+            clearInterval(interval);
+            res.end();
+          }
+        }, 50);
+        req.on('close', () => clearInterval(interval));
         return;
       }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -682,5 +715,43 @@ describe('allowLocal end-to-end over real loopback sockets', () => {
     const r = await fetcher.fetch(`http://127.0.0.1:${port}/redir-meta`, { kind: 'html' });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe('ssrf');
+  });
+
+  it('fetches http://localhost:<port>/ with autoSelectFamily ({ all: true }) lookup', async () => {
+    const fetcher = createFetcher({
+      allowLocal: true,
+      sleep: async () => {},
+      resolver: async () => [
+        { address: '::1', family: 6 },
+        { address: '127.0.0.1', family: 4 },
+      ],
+    });
+    const r = await fetcher.fetch(`http://localhost:${port}/page`, { kind: 'html' });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.status).toBe(200);
+      expect(r.text).toContain('local preview');
+    }
+  });
+
+  it('enforces a wall-clock timeout against a slow-drip response', async () => {
+    let first = true;
+    const fetcher = createFetcher({
+      allowLocal: true,
+      sleep: async () => {},
+      now: () => {
+        if (first) {
+          first = false;
+          return 0;
+        }
+        return 29_850;
+      },
+    });
+    const started = performance.now();
+    const r = await fetcher.fetch(`http://127.0.0.1:${port}/drip`, { kind: 'html' });
+    const elapsed = performance.now() - started;
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.code).toBe('timeout');
+    expect(elapsed).toBeLessThan(1_000);
   });
 });

@@ -10,8 +10,8 @@ CrawlVet is a pnpm workspace monorepo: pure core contracts and HTML/policy engin
 | `packages/checker/` | `@crawlvet/checker` — Checker v3 orchestration, SSRF-pinned fetcher, parsers (`robots.txt`, `ads.txt`, sitemap, HTML), `/llms.txt` classifier, batch summary. |
 | `packages/diff/` | `@crawlvet/diff` — pure before/after comparator (`ReportDiff` v1) with coverage-aware transitions and optional target mapping. |
 | `packages/playbooks/` | `@crawlvet/playbooks` — 20 fix playbooks with WordPress, Cloudflare, and generic steps, expected signals, and rollback hints. |
-| `packages/cli/` | `crawlvet@1.0.0` — CLI (`dist/bin.js`, `387.6 KB`), minimal typed SDK (`dist/sdk.js`, `269.0 KB`), renderers (`pretty`, `html`, `json`, `markdown`, `sarif`, `github`), Action runner (`action/run.mjs`). |
-| `packages/mcp/` | `crawlvet-mcp@1.0.0` — zero-dependency read-only stdio MCP server (`dist/bin.js`, `204.3 KB`) exposing 5 tools. |
+| `packages/cli/` | `crawlvet@1.0.0` — CLI (`dist/bin.js`, `417.3 KiB`), minimal typed SDK (`dist/sdk.js`, `276.6 KiB`; `dist/sdk.d.ts`, `34.9 KiB`), renderers (`pretty`, `html`, `json`, `markdown`, `sarif`, `github`), Action runner (`action/run.mjs`). |
+| `packages/mcp/` | `crawlvet-mcp@1.0.0` — zero-dependency read-only stdio MCP server (`dist/bin.js`, `212.7 KiB`) exposing 5 tools. |
 | `schemas/` | `report.v3.schema.json`, `diff.v1.schema.json`, and `config.v1.schema.json` (JSON Schema draft 2020-12, `additionalProperties: false`). |
 | `examples/` | `nextjs-pr-preview.yml`, `astro-static-preview.yml`, `scheduled-site-check.yml`. |
 | `action.yml` / `server.json` | Self-contained `node24` GitHub Action (`shivammodiin/crawlvet@v1`) and MCP Registry metadata (`io.github.shivammodiin/crawlvet`). |
@@ -24,7 +24,7 @@ CrawlVet is a pnpm workspace monorepo: pure core contracts and HTML/policy engin
 ```bash
 corepack pnpm lint        # Biome check (format + lint + import order)
 corepack pnpm typecheck   # TypeScript across every workspace package
-corepack pnpm test        # Vitest suite (43 test files / 596 tests; includes core purity test)
+corepack pnpm test        # Vitest suite (44 test files / 622 tests; includes core purity test)
 corepack pnpm build       # Build CLI (bin.js, sdk.js) and MCP (bin.js, index.js) bundles
 corepack pnpm build:action # Rebuild committed self-contained node24 Action bundle
 corepack pnpm site:build  # Regenerate site/dist with node site/build.mjs

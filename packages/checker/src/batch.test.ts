@@ -103,4 +103,13 @@ describe('batchSummaryToCsv', () => {
     expect(lines[1]).toContain('a.example.com');
     expect(csv.endsWith('\n')).toBe(true);
   });
+
+  it('neutralizes CSV formula injection prefixes in string cells', () => {
+    const summary = summarizeBatch([report("=CMD|' /C calc'!A0", {}, { target: '=SUM(1,1)' })], {
+      generatedAt: '2026-12-01T00:00:00.000Z',
+    });
+    const csv = batchSummaryToCsv(summary);
+    expect(csv).toContain(`"'=SUM(1,1)"`);
+    expect(csv).toContain(`,'=CMD|' /C calc'!A0,`);
+  });
 });

@@ -206,7 +206,31 @@ describe('MCP tools/list', () => {
     ]);
     const serialized = JSON.stringify(response);
     expect(serialized).not.toContain('allowLocal');
-    expect(serialized.length).toBeLessThan(6500);
+    expect(serialized).not.toContain('pub-4829173056182947');
+    expect(serialized).toContain('pub-0000000000000000');
+    expect(serialized).toContain('CompactCheckReport');
+    expect(serialized).toContain('NOT accepted by diff_reports');
+    expect(serialized.length).toBeLessThan(6000);
+
+    const checkUrlTool = result.tools.find((t) => t['name'] === 'check_url') as {
+      inputSchema: { properties: { url: Record<string, unknown> } };
+    };
+    expect(checkUrlTool.inputSchema.properties.url['maxLength']).toBe(2048);
+
+    const diffTool = result.tools.find((t) => t['name'] === 'diff_reports') as {
+      description: string;
+      inputSchema: { properties: { label: Record<string, unknown> } };
+    };
+    expect(diffTool.description).toContain('Do NOT pass check_url compact outputs');
+    expect(diffTool.inputSchema.properties.label['maxLength']).toBe(200);
+
+    const robotsTool = result.tools.find((t) => t['name'] === 'check_robots_ai') as {
+      inputSchema: {
+        properties: { paths: { maxItems?: number; items?: { maxLength?: number } } };
+      };
+    };
+    expect(robotsTool.inputSchema.properties.paths.maxItems).toBe(50);
+    expect(robotsTool.inputSchema.properties.paths.items?.maxLength).toBe(1024);
 
     for (const tool of result.tools) {
       const annotations = tool['annotations'] as Record<string, unknown>;
@@ -383,6 +407,30 @@ describe('MCP check_url', () => {
 
     const blank = await rpc('tools/call', { name: 'check_url', arguments: { url: '   ' } });
     expect(blank.error?.code).toBe(-32602);
+
+    const tooLong = await rpc('tools/call', {
+      name: 'check_url',
+      arguments: { url: `https://example.com/${'a'.repeat(2050)}` },
+    });
+    expect(tooLong.error?.code).toBe(-32602);
+
+    const tooLongLabel = await rpc('tools/call', {
+      name: 'diff_reports',
+      arguments: { before: makeReport(), after: makeReport(), label: 'x'.repeat(201) },
+    });
+    expect(tooLongLabel.error?.code).toBe(-32602);
+
+    const tooManyPaths = await rpc('tools/call', {
+      name: 'check_robots_ai',
+      arguments: { content: 'User-agent: *\nAllow: /\n', paths: Array(51).fill('/') },
+    });
+    expect(tooManyPaths.error?.code).toBe(-32602);
+
+    const tooLongPath = await rpc('tools/call', {
+      name: 'check_robots_ai',
+      arguments: { content: 'User-agent: *\nAllow: /\n', paths: [`/${'a'.repeat(1024)}`] },
+    });
+    expect(tooLongPath.error?.code).toBe(-32602);
   });
 
   it('turns a thrown checkTarget error into a compact isError result', async () => {
@@ -718,6 +766,32 @@ describe('MCP stdio transport', () => {
     }
     const ids = lines.map((line) => (JSON.parse(line) as JsonRpcResponse).id);
     expect(ids).toEqual([1, 2, 3]);
+  });
+
+  it('rejects oversized stdio lines with -32600 without accumulating unbounded memory and continues serving', async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const errorOutput = new PassThrough();
+    let stdoutText = '';
+    output.on('data', (chunk: Buffer) => {
+      stdoutText += chunk.toString('utf8');
+    });
+
+    const serverPromise = serveStdio({ input, output, errorOutput });
+    input.write(`${'a'.repeat(4 * 1024 * 1024 + 128)}\n`);
+    input.write('{"jsonrpc":"2.0","id":9,"method":"ping"}\n');
+    input.end();
+    await serverPromise;
+
+    const lines = stdoutText.trim().split('\n');
+    expect(lines).toHaveLength(2);
+    const errRes = JSON.parse(lines[0] ?? '{}') as JsonRpcResponse;
+    expect(errRes.id).toBeNull();
+    expect(errRes.error?.code).toBe(-32600);
+    expect(errRes.error?.message).toContain('4194304');
+    const pingRes = JSON.parse(lines[1] ?? '{}') as JsonRpcResponse;
+    expect(pingRes.id).toBe(9);
+    expect(pingRes.result).toEqual({});
   });
 });
 

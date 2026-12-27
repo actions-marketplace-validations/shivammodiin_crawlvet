@@ -3,11 +3,11 @@
  *
  * stdout carries protocol messages only. Diagnostics always go to stderr.
  */
-import readline from 'node:readline';
 import { callTool, defaultToolDeps, TOOL_DEFINITIONS, type ToolDeps } from './tools.ts';
 import { DEFAULT_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from './version.ts';
 
 export const JSONRPC_VERSION = '2.0' as const;
+export const MAX_LINE_BYTES = 4 * 1024 * 1024;
 
 export interface JsonRpcError {
   code: number;
@@ -144,6 +144,7 @@ export interface ServeStdioOptions {
   output?: NodeJS.WritableStream;
   errorOutput?: NodeJS.WritableStream;
   deps?: Partial<ToolDeps>;
+  maxLineBytes?: number;
 }
 
 export async function serveStdio(options: ServeStdioOptions = {}): Promise<void> {
@@ -151,11 +152,14 @@ export async function serveStdio(options: ServeStdioOptions = {}): Promise<void>
   const output = options.output ?? process.stdout;
   const errorOutput = options.errorOutput ?? process.stderr;
   const deps = options.deps;
+  const maxLineBytes = options.maxLineBytes ?? MAX_LINE_BYTES;
 
-  const lines = readline.createInterface({ input, crlfDelay: Infinity });
+  let chunks: Buffer[] = [];
+  let lineBytes = 0;
+  let droppingOversized = false;
   let queue: Promise<void> = Promise.resolve();
 
-  lines.on('line', (line) => {
+  const enqueueLine = (line: string): void => {
     queue = queue.then(async () => {
       try {
         const response = await handleLine(line, deps);
@@ -167,10 +171,78 @@ export async function serveStdio(options: ServeStdioOptions = {}): Promise<void>
         errorOutput.write(`crawlvet-mcp: request failed: ${message}\n`);
       }
     });
-  });
+  };
+
+  const enqueueOversizedError = (): void => {
+    const payload = JSON.stringify(
+      errorResponse(
+        null,
+        -32600,
+        `Invalid Request: line exceeds maximum size of ${maxLineBytes} bytes`,
+      ),
+    );
+    queue = queue.then(() => {
+      output.write(`${payload}\n`);
+    });
+  };
+
+  const flushCurrentLine = (): void => {
+    if (droppingOversized) {
+      droppingOversized = false;
+      chunks = [];
+      lineBytes = 0;
+      return;
+    }
+    if (lineBytes === 0) {
+      return;
+    }
+    const buf = chunks.length === 1 ? (chunks[0] as Buffer) : Buffer.concat(chunks, lineBytes);
+    chunks = [];
+    lineBytes = 0;
+    const trimmed =
+      buf.length > 0 && buf[buf.length - 1] === 0x0d ? buf.subarray(0, buf.length - 1) : buf;
+    enqueueLine(trimmed.toString('utf8'));
+  };
+
+  const consumeSegment = (segment: Buffer): void => {
+    if (droppingOversized || segment.length === 0) {
+      return;
+    }
+    if (lineBytes + segment.length > maxLineBytes) {
+      chunks = [];
+      lineBytes = 0;
+      droppingOversized = true;
+      enqueueOversizedError();
+      return;
+    }
+    chunks.push(segment);
+    lineBytes += segment.length;
+  };
 
   await new Promise<void>((resolve) => {
-    lines.once('close', () => {
+    const onData = (raw: Buffer | string): void => {
+      const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw, 'utf8');
+      let start = 0;
+      while (start < buf.length) {
+        const nl = buf.indexOf(0x0a, start);
+        if (nl === -1) {
+          consumeSegment(Buffer.from(buf.subarray(start)));
+          break;
+        }
+        consumeSegment(Buffer.from(buf.subarray(start, nl)));
+        flushCurrentLine();
+        start = nl + 1;
+      }
+    };
+    const onEnd = (): void => {
+      flushCurrentLine();
+      resolve();
+    };
+    input.on('data', onData);
+    input.once('end', onEnd);
+    input.once('error', (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      errorOutput.write(`crawlvet-mcp: input stream error: ${message}\n`);
       resolve();
     });
   });

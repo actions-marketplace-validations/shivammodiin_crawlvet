@@ -101,4 +101,37 @@ describe('analyzeRobotsTxt', () => {
     expect(r.warnings.some((w) => /before any user-agent/i.test(w))).toBe(true);
     expect(r.groups[0]?.rules).toEqual([{ allow: true, pattern: '/' }]);
   });
+
+  it('preserves longest-match and Allow-wins across repeated groups and evaluates 10k rules fast', () => {
+    const tie = analyzeRobotsTxt(
+      ['User-agent: *', 'Disallow: /a/b', 'User-agent: *', 'Allow: /a/b', 'Disallow: /a/b/c'].join(
+        '\n',
+      ),
+      ['/a/b', '/a/b/c', '/a/b/d'],
+    );
+    expect(tie.ok).toBe(true);
+    if (tie.ok) {
+      const bot = tie.bots.find((b) => b.bot === 'Googlebot');
+      expect(bot?.allowedPaths).toEqual({
+        '/a/b': true,
+        '/a/b/c': false,
+        '/a/b/d': true,
+      });
+    }
+
+    const lines = ['User-agent: *'];
+    for (let i = 0; i < 10_000; i += 1) {
+      lines.push(`Disallow: /*a*a*a*${i}`);
+    }
+    const paths = Array.from({ length: 50 }, (_, i) => `/item-${i}/page`);
+    const started = performance.now();
+    const r = analyzeRobotsTxt(lines.join('\n'), paths);
+    const elapsed = performance.now() - started;
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.bots).toHaveLength(10);
+      expect(r.bots[0]?.allowedPaths?.['/item-0/page']).toBe(true);
+    }
+    expect(elapsed).toBeLessThan(1_500);
+  });
 });

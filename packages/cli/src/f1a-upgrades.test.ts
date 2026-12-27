@@ -392,6 +392,9 @@ describe('markdown injection hardening', () => {
     expect(mdCell('a|b`c\\d\re\nf<script>alert(1)</script>')).toBe(
       'a\\|b\\`c\\\\d e f&lt;script&gt;alert(1)&lt;/script&gt;',
     );
+    expect(mdCell('![x](https://evil.example/p) [spoof](https://evil.example)')).toBe(
+      '!\\[x\\](https://evil.example/p) \\[spoof\\](https://evil.example)',
+    );
 
     const payload = 'evil|<script>alert(1)</script>`\r\n## injected';
     const reportMd = renderMarkdownReport({
@@ -474,5 +477,45 @@ describe('dist/sdk.d.ts bundle hygiene', () => {
     expect(/^\s*export\s+.*from\s+['"]/m.test(text)).toBe(false);
     expect(text.includes('/// <reference')).toBe(false);
     expect(text.includes('body: Buffer;')).toBe(false);
+    expect(/\burl:\s*URL\b/.test(text)).toBe(false);
+    expect(text).toContain('interface SdkUrlLike');
+    expect(text).toContain('Permit checks against loopback targets');
+  });
+});
+
+describe('check --config --format html policy summary & readTextSafe byte caps', () => {
+  it('embeds sec-policy in check HTML without mutating raw check statuses', async () => {
+    const dir = await makeTempDir();
+    const configPath = path.join(dir, 'crawlvet.config.json');
+    await writeFile(
+      configPath,
+      JSON.stringify({
+        version: 1,
+        ignore: [{ checkId: 8, reason: 'Planned ads.txt rollout next week.' }],
+        policy: { failOn: 'fail' },
+      }),
+    );
+    const report = makeReport({ 8: 'FAIL' }, { 8: ['ads.txt returned 404'] });
+    const htmlIo = captureIo({ cwd: dir });
+    const deps = {
+      checkTarget: async () => report,
+    };
+    const exit = await runCli(
+      ['check', 'https://example.com', '--config', configPath, '--format', 'html'],
+      { io: htmlIo.io, deps },
+    );
+    expect(exit).toBe(0);
+    expect(htmlIo.stdout()).toContain('<section aria-labelledby="sec-policy">');
+    expect(htmlIo.stdout()).toContain('id="sec-policy"');
+    expect(htmlIo.stdout()).toContain('Planned ads.txt rollout next week.');
+    expect(report.results.find((r) => r.id === 8)?.status).toBe('FAIL');
+  });
+
+  it('fails fast when a file exceeds maxBytes in readTextSafe', async () => {
+    const dir = await makeTempDir();
+    const bigFile = path.join(dir, 'big.txt');
+    await writeFile(bigFile, 'x'.repeat(2048));
+    await expect(readTextSafe(bigFile, 1024)).rejects.toThrow(/exceeds maximum allowed size/);
+    expect((await readTextSafe(bigFile, 2048)).length).toBe(2048);
   });
 });

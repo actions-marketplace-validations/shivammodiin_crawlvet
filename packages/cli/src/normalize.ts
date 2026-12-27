@@ -152,6 +152,98 @@ function stringifyDetail(value: unknown, depth = 0): string | undefined {
   return undefined;
 }
 
+/** Remove all C0/C1 control characters without regex control-char lint warnings. */
+export function stripControlChars(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      continue;
+    }
+    out += text[i];
+  }
+  return out;
+}
+
+/**
+ * Strip ANSI OSC/CSI escape sequences and C0/C1 control characters from untrusted
+ * terminal text while normalizing line endings to spaces.
+ */
+export function sanitizeTerminalText(text: string): string {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const code = text.charCodeAt(i);
+    if (code === 0x1b) {
+      const next = text.charCodeAt(i + 1);
+      if (next === 0x5d) {
+        // OSC sequence: ESC ] ... (BEL or ESC \)
+        i += 2;
+        while (i < text.length) {
+          const c = text.charCodeAt(i);
+          if (c === 0x07) {
+            i += 1;
+            break;
+          }
+          if (c === 0x1b && text.charCodeAt(i + 1) === 0x5c) {
+            i += 2;
+            break;
+          }
+          i += 1;
+        }
+        continue;
+      }
+      if (next === 0x5b) {
+        // CSI sequence: ESC [ parameter bytes (0x30-0x3f) intermediate (0x20-0x2f) final (0x40-0x7e)
+        i += 2;
+        while (i < text.length && text.charCodeAt(i) >= 0x30 && text.charCodeAt(i) <= 0x3f) {
+          i += 1;
+        }
+        while (i < text.length && text.charCodeAt(i) >= 0x20 && text.charCodeAt(i) <= 0x2f) {
+          i += 1;
+        }
+        if (i < text.length && text.charCodeAt(i) >= 0x40 && text.charCodeAt(i) <= 0x7e) {
+          i += 1;
+        }
+        continue;
+      }
+      if (next >= 0x40 && next <= 0x5f) {
+        i += 2;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+    if (code === 0x0d) {
+      if (text.charCodeAt(i + 1) === 0x0a) {
+        i += 2;
+      } else {
+        i += 1;
+      }
+      out += ' ';
+      continue;
+    }
+    if (code === 0x0a) {
+      out += ' ';
+      i += 1;
+      continue;
+    }
+    if (
+      code <= 0x08 ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      (code >= 0x7f && code <= 0x9f)
+    ) {
+      i += 1;
+      continue;
+    }
+    out += text[i];
+    i += 1;
+  }
+  return out;
+}
+
 /** Trim an evidence string to a readable maximum while keeping it single-line. */
 export function compactText(text: string, maxLength: number): string {
   const singleLine = text.replace(/\s+/g, ' ').trim();

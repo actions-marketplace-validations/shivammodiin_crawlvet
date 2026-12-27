@@ -190,11 +190,47 @@ function hasCookie(cookieHeader: string, needle: string): boolean {
   return cookieHeader.toLowerCase().includes(needle.toLowerCase());
 }
 
+const CF_CHALLENGE_TITLE_RE =
+  /^(?:just a moment(?:\.{3}|…)?|attention required!\s*\|\s*cloudflare)$/u;
+
+function hasCloudflareChallengeTitle(body: string): boolean {
+  const head = body.slice(0, 65_536).toLowerCase();
+  let from = 0;
+  while (from < head.length) {
+    const open = head.indexOf('<title', from);
+    if (open === -1) return false;
+    const nextChar = head[open + 6];
+    if (
+      nextChar !== '>' &&
+      nextChar !== '/' &&
+      nextChar !== ' ' &&
+      nextChar !== '\t' &&
+      nextChar !== '\n' &&
+      nextChar !== '\r' &&
+      nextChar !== '\f'
+    ) {
+      from = open + 6;
+      continue;
+    }
+    const openEnd = head.indexOf('>', open + 6);
+    if (openEnd === -1) return false;
+    if (head[openEnd - 1] === '/') {
+      from = openEnd + 1;
+      continue;
+    }
+    const close = head.indexOf('</title>', openEnd + 1);
+    if (close === -1) return false;
+    if (CF_CHALLENGE_TITLE_RE.test(head.slice(openEnd + 1, close).trim())) {
+      return true;
+    }
+    from = close + 8;
+  }
+  return false;
+}
+
 function detectHttp200Challenge(body: string): ChallengeDetection | null {
   const hasCfTitle =
-    /<title[^>]*>\s*(?:just a moment(?:\.{3}|…)?|attention required!\s*\|\s*cloudflare)\s*<\/title>/iu.test(
-      body,
-    ) || body.includes('checking your browser before accessing');
+    hasCloudflareChallengeTitle(body) || body.includes('checking your browser before accessing');
   const hasCfToken =
     body.includes('/cdn-cgi/challenge-platform') ||
     body.includes('__cf_chl') ||

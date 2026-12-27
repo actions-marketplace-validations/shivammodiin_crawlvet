@@ -7,8 +7,8 @@ import ipaddr from 'ipaddr.js';
  *
  * We deny by default: anything we cannot parse or positively clear is treated as blocked.
  * All IP parsing and CIDR range matching delegate to `ipaddr.js`, while explicit
- * tunnel/embedding extractors (`::/96`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`) unwrap
- * embedded IPv4 targets.
+ * tunnel/embedding extractors (`::/96`, NAT64 `64:ff9b::/96`) unwrap
+ * embedded IPv4 targets; deprecated 6to4 `2002::/16` (RFC 7526) is blocked unconditionally.
  */
 
 const BLOCKED_V4_CIDRS: readonly [ipaddr.IPv4, number][] = [
@@ -39,6 +39,7 @@ const BLOCKED_V6_CIDRS: readonly [ipaddr.IPv6, number][] = [
   ipaddr.parseCIDR('2001::/32') as [ipaddr.IPv6, number],
   ipaddr.parseCIDR('2001:10::/28') as [ipaddr.IPv6, number],
   ipaddr.parseCIDR('2001:20::/28') as [ipaddr.IPv6, number],
+  ipaddr.parseCIDR('2002::/16') as [ipaddr.IPv6, number],
   ipaddr.parseCIDR('64:ff9b:1::/48') as [ipaddr.IPv6, number],
   ipaddr.parseCIDR('100::/64') as [ipaddr.IPv6, number],
   ipaddr.parseCIDR('100:0:0:1::/64') as [ipaddr.IPv6, number],
@@ -66,10 +67,6 @@ function embeddedIPv4(addr: ipaddr.IPv6): ipaddr.IPv4 | null {
   // NAT64 `64:ff9b::/96` — the last 32 bits are the IPv4 destination.
   if (parts[0] === 0x64 && parts[1] === 0xff9b && parts.slice(2, 6).every((part) => part === 0)) {
     return ipv4FromWords(parts[6] ?? 0, parts[7] ?? 0);
-  }
-  // 6to4 `2002::/16` — bits 16..47 are the embedded IPv4 address.
-  if (parts[0] === 0x2002) {
-    return ipv4FromWords(parts[1] ?? 0, parts[2] ?? 0);
   }
   return null;
 }

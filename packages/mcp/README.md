@@ -64,14 +64,15 @@ Every tool declares `annotations: { readOnlyHint: true, destructiveHint: false, 
 
 | Tool | Required arguments | Optional arguments | Network | Purpose |
 | --- | --- | --- | --- | --- |
-| `check_url` | `url` | `profile` (`auto\|saas\|publisher\|docs\|ci`) | Yes, public hosts only | Polite v3 check (max 10 GET requests). Returns counts, 20 check statuses, 10-bot matrix, `/llms.txt` status, and timing. |
-| `diff_reports` | `before`, `after` (v3 report objects) | `label` (`<=200` chars) | No | Classifies each check as `REGRESSION`, `IMPROVEMENT`, `COVERAGE_LOST`, `COVERAGE_GAINED`, `UNCHANGED`, or `NOT_COMPARABLE`. |
-| `check_robots_ai` | `content` (up to `512 KiB`) | `paths` (up to `50` strings) | No | 10-bot `robots.txt` matrix (`search_ad`, `ai_search`, `ai_training`), per-path decisions, warnings, and sitemaps. |
+| `check_url` | `url` (max `2048` chars) | `profile` (`auto\|saas\|publisher\|docs\|ci`) | Yes, public hosts only | Polite v3 check (max 10 GET requests). Returns a compact summary (`CompactCheckReport`, omitting `schemaVersion`, `domain`, `results`, `pages`, `robots` for token budget). **Not** accepted by `diff_reports` — use CLI `crawlvet check --format json` for full `CheckReport` v3 JSON. |
+| `diff_reports` | `before`, `after` (full v3 `CheckReport` objects) | `label` (`<=200` chars) | No | Compares two full `CheckReport` v3 JSON files from `crawlvet check --format json` (do **not** pass `check_url` compact output). Classifies each check as `REGRESSION`, `IMPROVEMENT`, `COVERAGE_LOST`, `COVERAGE_GAINED`, `UNCHANGED`, or `NOT_COMPARABLE`. |
+| `check_robots_ai` | `content` (up to `512 KiB`) | `paths` (up to `50` strings, `<=1024` chars each) | No | 10-bot `robots.txt` matrix (`search_ad`, `ai_search`, `ai_training`), per-path decisions, warnings, and sitemaps. |
 | `check_ads_txt` | `content` (up to `128 KiB`) | — | No | `DIRECT`/`RESELLER`/directive counts and up to 30 capped structural issues (syntax lint only). |
 | `get_fix_playbook` | `checkId` (integer `1..20`) | — | No | Why the check matters, WordPress/Cloudflare/generic steps, expected re-check signal, and rollback hint. |
 
-### `diff_reports` error semantics
+### `diff_reports` input contract and error semantics
 
+- `check_url` returns `CompactCheckReport` to stay comfortably within token budgets; it omits `schemaVersion`, `domain`, `results`, `pages`, and `robots`. To diff two live checks, save full `CheckReport` v3 JSON with `crawlvet check <url> --format json --out before.json` / `after.json` and pass those objects to `diff_reports`.
 - Malformed report objects return `isError: true` with `{ ok: false, comparable: false, reason: 'INVALID_REPORT' }`.
 - Structurally valid but non-comparable diffs (for example target domain or check-set version mismatches) return `isError: false` with `comparable: false` (`NOT_COMPARABLE`).
 

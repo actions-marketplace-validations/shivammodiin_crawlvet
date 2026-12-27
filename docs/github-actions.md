@@ -44,7 +44,7 @@ Copy-paste workflows live in `examples/` (using `actions/upload-artifact@v7`):
 
 - [examples/nextjs-pr-preview.yml](../examples/nextjs-pr-preview.yml) — builds a Next.js app, serves on `127.0.0.1:3000`, runs `shivammodiin/crawlvet@v1` with `allow-local: 'true'`, stops the server, and uploads JSON + HTML artifacts.
 - [examples/astro-static-preview.yml](../examples/astro-static-preview.yml) — builds an Astro static site, serves on `127.0.0.1:4321`, checks with `allow-local: 'true'`, and uploads JSON + HTML artifacts.
-- [examples/scheduled-site-check.yml](../examples/scheduled-site-check.yml) — weekly live check, restores the previous report via `actions/cache/restore@v4`, diffs against the previous run (`baseline-path`), saves the new baseline, and uploads artifacts.
+- [examples/scheduled-site-check.yml](../examples/scheduled-site-check.yml) — weekly live check, restores the previous report via `actions/cache/restore@v5`, diffs against the previous run (`baseline-path`), saves the new baseline, and uploads artifacts.
 
 Always put `if: always()` on artifact upload and SARIF upload steps so exit code `3` does not hide the report.
 
@@ -70,7 +70,7 @@ steps:
       json-file: reports/crawlvet.json
 
   - if: always()
-    uses: github/codeql-action/upload-sarif@v3
+    uses: github/codeql-action/upload-sarif@v4
     with:
       sarif_file: reports/crawlvet.sarif
       category: crawlvet
