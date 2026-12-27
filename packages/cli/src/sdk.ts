@@ -18,6 +18,8 @@ import {
   type RobotsDirectiveConflict,
 } from '@crawlvet/checker';
 import {
+  type BotMatrixVisualInput,
+  type BotTraceSummary,
   type CanonicalRobotsToken,
   type CheckReportInput,
   type CheckStatus,
@@ -25,13 +27,17 @@ import {
   type ConfigValidationIssue,
   type ConfigValidationResult,
   type CoverageLossPolicy,
+  type CoverageMeterChartInput,
   type CrawlVetConfig,
   evaluatePolicy as coreEvaluatePolicy,
   renderCheckHtmlReport as coreRenderCheckHtmlReport,
   renderDiffHtmlReport as coreRenderDiffHtmlReport,
   renderHtmlReport as coreRenderHtmlReport,
+  renderPortfolioHtmlReport as coreRenderPortfolioHtmlReport,
+  renderReportCharts as coreRenderReportCharts,
   resolveEffectivePolicy as coreResolveEffectivePolicy,
   validateConfig as coreValidateConfig,
+  type DiffDeltaBadges,
   type EffectiveFailOn,
   type EffectivePolicy,
   type ExpectationViolation,
@@ -39,15 +45,27 @@ import {
   type HtmlReportPolicySummary,
   type IgnoredFinding,
   type IgnoreRule,
+  type LatencyBreakdownChartInput,
   type PolicyCheckReportInput,
   type PolicyDiffInput,
   type PolicyEvaluation,
   type PolicyEvaluationInput,
   type PolicyFailOn,
   type PolicyProfile,
+  type PortfolioHealthChartInput,
+  type PortfolioHealthChartRow,
+  type PortfolioHtmlReportOptions,
+  type PortfolioSummaryInput,
+  type PortfolioSummaryRowInput,
+  type ReportChartsBundle,
   type ReportDiffInput,
+  type ReportObservationMode,
+  type ReportRobotsTraceInput,
+  type ReportRobotsWinningRuleInput,
   type ReportViewModel,
   type RobotsExpectation,
+  type StatusDistribution,
+  type VerdictShiftChartInput,
   type ViewModelOptions,
 } from '@crawlvet/core';
 import {
@@ -258,6 +276,47 @@ export function renderDiffHtmlReport(diff: ReportDiffInput, options?: HtmlReport
 }
 
 /**
+ * Render all 4 pure, zero-JavaScript inline SVG executive charts (Verdict Shift,
+ * Honest Evidence Coverage Meter, Staged Latency Breakdown, and Grouped 10-Bot Access Matrix)
+ * from a prebuilt {@link ReportViewModel}.
+ *
+ * @param viewModel Prebuilt check or diff report view model.
+ * @param options Optional deterministic SVG `idPrefix` for embedding multiple chart bundles on one page.
+ * @returns Bundle of 4 polyglot XML/HTML5 inline `<svg>` strings.
+ * @example
+ * ```ts
+ * import { renderReportCharts } from 'crawlvet/sdk';
+ * const charts = renderReportCharts(viewModel);
+ * ```
+ */
+export function renderReportCharts(
+  viewModel: ReportViewModel,
+  options?: { readonly idPrefix?: string },
+): ReportChartsBundle {
+  return coreRenderReportCharts(viewModel, options);
+}
+
+/**
+ * Render a self-contained, zero-JavaScript HTML5 multi-site agency portfolio rollup
+ * dashboard from a CrawlVet batch summary.
+ *
+ * @param summary Aggregated portfolio summary (`summarizeBatch` output).
+ * @param options Optional custom `title`, executive `notes`, and raw v3 `reports` for drill-down cards.
+ * @returns Complete portable HTML5 portfolio document string with strict CSP and zero `<script>` tags.
+ * @example
+ * ```ts
+ * import { renderPortfolioHtmlReport } from 'crawlvet/sdk';
+ * const html = renderPortfolioHtmlReport(summary, { title: 'Monthly Client Rollup' });
+ * ```
+ */
+export function renderPortfolioHtmlReport(
+  summary: PortfolioSummaryInput,
+  options?: PortfolioHtmlReportOptions,
+): string {
+  return coreRenderPortfolioHtmlReport(summary, options);
+}
+
+/**
  * Look up the remediation playbook for a CrawlVet check ID (`1`–`20`).
  *
  * @param checkId Integer check ID between `1` and `20`.
@@ -287,6 +346,8 @@ export function getAllPlaybooks(): readonly FixPlaybook[] {
 }
 
 export type {
+  BotMatrixVisualInput,
+  BotTraceSummary,
   CanonicalRobotsToken,
   CheckDiffEntry,
   CheckDirectoryOptions,
@@ -300,8 +361,10 @@ export type {
   ConfigValidationIssue,
   ConfigValidationResult,
   CoverageLossPolicy,
+  CoverageMeterChartInput,
   CrawlVetConfig,
   DiffClass,
+  DiffDeltaBadges,
   EffectiveFailOn,
   EffectivePolicy,
   ExpectationViolation,
@@ -312,6 +375,7 @@ export type {
   HtmlReportPolicySummary,
   IgnoredFinding,
   IgnoreRule,
+  LatencyBreakdownChartInput,
   ObservationMode,
   PageDiffEntry,
   PolicyCheckReportInput,
@@ -320,14 +384,25 @@ export type {
   PolicyEvaluationInput,
   PolicyFailOn,
   PolicyProfile,
+  PortfolioHealthChartInput,
+  PortfolioHealthChartRow,
+  PortfolioHtmlReportOptions,
+  PortfolioSummaryInput,
+  PortfolioSummaryRowInput,
   RedirectHop,
+  ReportChartsBundle,
   ReportDiff,
   ReportDiffInput,
+  ReportObservationMode,
+  ReportRobotsTraceInput,
+  ReportRobotsWinningRuleInput,
   ReportViewModel,
   RobotsDecisionReason,
   RobotsDecisionTrace,
   RobotsDirectiveConflict,
   RobotsExpectation,
+  StatusDistribution,
+  VerdictShiftChartInput,
   ViewModelOptions,
 };
 export { CLI_VERSION };

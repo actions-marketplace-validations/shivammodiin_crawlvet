@@ -70,11 +70,15 @@ steps:
 
 ## Workflow examples
 
-Copy-paste workflows live in `examples/` (using `actions/upload-artifact@v7`):
+Copy-paste workflows and universal CI recipes live in `examples/`:
 
-- [examples/nextjs-pr-preview.yml](../examples/nextjs-pr-preview.yml) — builds a Next.js app, serves on `127.0.0.1:3000`, runs `shivammodiin/crawlvet@v1` with `allow-local: 'true'`, stops the server, and uploads JSON + HTML artifacts.
+- [examples/nextjs-pr-preview.yml](../examples/nextjs-pr-preview.yml) — builds a Next.js app, serves on `127.0.0.1:3000`, runs `shivammodiin/crawlvet@v1` with `allow-local: 'true'`, stops the server, and uploads JSON + 4-chart HTML artifacts.
 - [examples/astro-static-preview.yml](../examples/astro-static-preview.yml) — builds an Astro static site, serves on `127.0.0.1:4321`, checks with `allow-local: 'true'`, and uploads JSON + HTML artifacts.
 - [examples/scheduled-site-check.yml](../examples/scheduled-site-check.yml) — weekly live check, restores the previous report via `actions/cache/restore@v5`, diffs against the previous run (`baseline-path`), saves the new baseline, and uploads artifacts.
+- [examples/vercel-netlify-preview-diff.yml](../examples/vercel-netlify-preview-diff.yml) — `deployment_status` trigger diffing Production against Vercel or Netlify preview URLs (`allow-target-mapping: 'true'`, with fallback guidance for auth-protected previews).
+- [examples/gitlab-ci.yml](../examples/gitlab-ci.yml) — two `node:24-alpine` GitLab CI jobs: offline `./dist` auditing + Review App diff exposing a portable zero-JS HTML report.
+- [examples/lint-staged.json](../examples/lint-staged.json) — pre-commit `robots.txt` and `ads.txt` linting (`--fail-on issue` exits `3` before broken files are committed).
+- [examples/preview-test.spec.ts](../examples/preview-test.spec.ts) — Vitest / `node:test` preview regression test using `crawlvet/sdk`.
 
 Always put `if: always()` on artifact upload and SARIF upload steps so exit code `3` does not hide the report.
 

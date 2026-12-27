@@ -8,7 +8,8 @@ CrawlVet runs at most `10` read-only GET requests per live run (or `0` requests 
 
 ## Core documentation
 
-- [README](README.md): Overview, captured diff output, paid-vs-OSS comparison, workflow diagrams, 200-site study snapshot, 20-check matrix, and Deliberate Non-Goals.
+- [README](README.md): Plain-English overview (`git diff` for search, ad, and AI visibility), recorded walkthrough GIF, 6-scenario router, trust strip, paid-vs-OSS comparison, 200-site study snapshot, and Deliberate Non-Goals.
+- [6 End-to-End Scenarios](docs/scenarios.md): Step-by-step plain-English guides for Next.js/Astro PR gates, WordPress updates + Client Email, publisher `ads.txt`, AI crawlers + `/llms.txt`, Cloudflare WAF `UNKNOWN` cutovers, MCP coding agents, and multi-site agency `batch --format html` rollups.
 - [Architecture](ARCHITECTURE.md): Package dependency graph, `@crawlvet/core` active vs pure-contract split, 4-stage connect-time SSRF pipeline, 5×5 diff matrix, build bundles, and 10-minute guide to adding checks and playbooks.
 - [Roadmap & Good First Issues](docs/roadmap.md): 7 curated community tracks aligned with Deliberate Non-Goals and permanent Won't-Build boundaries.
 - [Full technical digest](llms-full.txt): Single-file reference for CLI grammar, config v1, exit codes, SDK exports, 6 MCP tools, Action inputs/outputs, and Dec 26, 2026 study numbers.
@@ -27,8 +28,8 @@ CrawlVet runs at most `10` read-only GET requests per live run (or `0` requests 
 
 ## Clean plain-Markdown twins (no HTML chrome)
 
-- [Home (Markdown)](https://shivammodiin.github.io/crawlvet/index.md): Direct-answer overview, 6 workflows, and 10 developer FAQs.
-- [Compare reports (Markdown)](https://shivammodiin.github.io/crawlvet/compare/index.md): 4 synthetic scenarios (incl. `wordpress-plugin-update`), Diff Explorer, BOM-safe JSON input, and transition classes.
+- [Home (Markdown)](https://shivammodiin.github.io/crawlvet/index.md): Plain-English overview, 1-click disaster simulator scenarios, 6 workflows, trust strip, 10-tool comparison, and 12 FAQs.
+- [Compare reports (Markdown)](https://shivammodiin.github.io/crawlvet/compare/index.md): Dual-mode 1-file/2-file workbench, 4 inline SVG charts, cross-host toggle, 4 client-side exports (incl. Plain-English Client Email), and 4 synthetic scenarios.
 - [robots.txt 10-bot debugger (Markdown)](https://shivammodiin.github.io/crawlvet/robots-txt-checker/index.md): Bot groups, winning-rule traces, `AdsBot-Google` special case, and CLI equivalents.
 - [ads.txt validator (Markdown)](https://shivammodiin.github.io/crawlvet/ads-txt-checker/index.md): IAB 1.1 syntax rules, clickable line jumps, config export, and scope caveats.
 - [Config & CI Builder (Markdown)](https://shivammodiin.github.io/crawlvet/config-builder/index.md): 4 starter presets, live `validateConfig()` guarantees, and Actions YAML generation.
@@ -47,14 +48,18 @@ CrawlVet runs at most `10` read-only GET requests per live run (or `0` requests 
 
 ## Workflow examples
 
-- [Next.js PR preview](examples/nextjs-pr-preview.yml): Loopback preview gate (`127.0.0.1:3000`) with JSON and portable HTML artifacts.
-- [Astro static preview](examples/astro-static-preview.yml): Loopback preview gate (`127.0.0.1:4321`) with JSON and portable HTML artifacts.
+- [Next.js PR preview](examples/nextjs-pr-preview.yml): Loopback preview gate (`127.0.0.1:3000`) with JSON and portable 4-chart HTML artifacts.
+- [Astro static preview](examples/astro-static-preview.yml): Loopback preview gate (`127.0.0.1:4321`) with JSON and portable 4-chart HTML artifacts.
 - [Scheduled site check](examples/scheduled-site-check.yml): Weekly live check with cached baseline diffing and artifacts.
+- [Vercel / Netlify preview diff](examples/vercel-netlify-preview-diff.yml): `deployment_status` preview diff against production (`allow-target-mapping: 'true'`).
+- [GitLab CI](examples/gitlab-ci.yml): `node:24-alpine` offline `./dist` check and Review App HTML diff artifact pipeline.
+- [Pre-commit lint-staged](examples/lint-staged.json): Local `robots.txt` and `ads.txt` commit guard (`--fail-on issue`).
+- [Vitest / Node SDK preview test](examples/preview-test.spec.ts): Automated build regression assertions using `crawlvet/sdk`.
 
 ## Static site and offline browser tools
 
-- [Live site](https://shivammodiin.github.io/crawlvet/): Zero-dependency static site (`og.png` `1200×630` Open Graph card) with sample HTML report ([examples/report.html](https://shivammodiin.github.io/crawlvet/examples/report.html)).
-- [Offline /compare/](https://shivammodiin.github.io/crawlvet/compare/): Local browser diff workbench with 4 synthetic scenarios, pure-DOM Diff Explorer, PR/Slack Markdown copy, and BOM-safe JSON reading.
+- [Live site](https://shivammodiin.github.io/crawlvet/): Zero-dependency static site (`og.png` `1200×630` Open Graph card) with interactive 1-click disaster simulator and 4-chart sample HTML report ([examples/report.html](https://shivammodiin.github.io/crawlvet/examples/report.html)).
+- [Offline /compare/](https://shivammodiin.github.io/crawlvet/compare/): Dual-mode browser workbench (1-file inspect or 2-file auto-sort diff) with 4 inline SVG charts, cross-host toggle, 4 exports (incl. Plain-English Client Email), 4 synthetic demos, and BOM-safe JSON reading.
 - [robots.txt 10-bot debugger](https://shivammodiin.github.io/crawlvet/robots-txt-checker/): Local browser debugger bundled directly from `@crawlvet/checker` with winning-line inspector and 4 presets.
 - [ads.txt validator](https://shivammodiin.github.io/crawlvet/ads-txt-checker/): Local structural linter with clickable line jumps and config export.
 - [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/): Local browser generator for `crawlvet.config.json` v1 and GitHub Actions YAML with live `@crawlvet/core` validation.

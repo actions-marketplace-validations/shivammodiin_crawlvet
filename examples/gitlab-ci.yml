@@ -1,0 +1,51 @@
+# CrawlVet GitLab CI Example
+#
+# Runs two fast, polite jobs on Node 24 without a headless browser:
+#   1. `crawlvet:build`       — audits your built static `./dist` directory offline (0 HTTP requests)
+#   2. `crawlvet:review-diff` — diffs Production vs a GitLab Review App and exposes a portable zero-JS HTML report
+
+stages:
+  - build
+  - verify
+
+variables:
+  PROD_URL: "https://example.com"
+
+crawlvet:build:
+  stage: verify
+  image: node:24-alpine
+  script:
+    - npx --yes crawlvet@1.0.0 check ./dist
+        --base-url "$PROD_URL"
+        --profile ci
+        --fail-on fail
+        --format html
+        --title "Build Audit — $CI_COMMIT_SHORT_SHA"
+        --out crawlvet-build.html
+  artifacts:
+    when: always
+    expire_in: 14 days
+    expose_as: "CrawlVet Offline Build Report"
+    paths:
+      - crawlvet-build.html
+
+crawlvet:review-diff:
+  stage: verify
+  image: node:24-alpine
+  rules:
+    - if: '$CI_ENVIRONMENT_URL'
+  script:
+    - npx --yes crawlvet@1.0.0 diff "$PROD_URL" "$CI_ENVIRONMENT_URL"
+        --allow-target-mapping
+        --label "mr-$CI_MERGE_REQUEST_IID"
+        --fail-on regression
+        --format html
+        --title "Prod vs Review App — MR !$CI_MERGE_REQUEST_IID"
+        --notes "Generated automatically in GitLab CI. UNKNOWN checks are never treated as PASS."
+        --out crawlvet-diff.html
+  artifacts:
+    when: always
+    expire_in: 14 days
+    expose_as: "CrawlVet Diff Report"
+    paths:
+      - crawlvet-diff.html

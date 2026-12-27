@@ -9,9 +9,9 @@ CrawlVet (`crawlvet@1.0.0`, `crawlvet-mcp@1.0.0`) is a polite, read-only, SSRF-s
 
 ## Choose the right interface
 
-- **CLI (`crawlvet`)**: shell access, `crawlvet init`, offline `check ./dist --base-url <url>`, live or mixed `diff`, `robots --explain`, `--title`/`--notes` HTML exports, `--config` (on both `check` and `diff`), `--format html|json|markdown|sarif|github|pretty`, BOM-safe file/stdin `-` reading, multi-file `robots`/`ads`, `batch`, `render`, or loopback previews (`--allow-local`).
+- **CLI (`crawlvet`)**: shell access, `crawlvet init`, offline `check ./dist --base-url <url>`, live or mixed `diff` (with `--explain`), `robots --explain --fail-on issue`, `ads --fail-on issue`, `--title`/`--notes` 4-chart zero-JS HTML exports, `--config` (on both `check` and `diff`), `--format html|json|markdown|sarif|github|pretty`, BOM-safe file/stdin `-` reading, multi-file `robots`/`ads`, agency portfolio `batch --format html|markdown|csv|json`, `render`, or loopback previews (`--allow-local`).
 - **MCP (`crawlvet-mcp`)**: local stdio MCP server (`io.github.shivammodiin/crawlvet`, `glama.json`) exposing **6** read-only tools — `check_url` (with ephemeral `snapshotId`), `diff_reports` (v3 JSON or `beforeSnapshotId`/`afterSnapshotId`), `diff_urls` (single-call SSRF-locked live diff), `check_robots_ai` (with `explain: true`), `check_ads_txt`, and `get_fix_playbook`. Compact JSON `<6,400` chars. Not one-click installable in hosted ChatGPT.
-- **Offline browser workbench & clean `.md` twins** (`https://shivammodiin.github.io/crawlvet/`): `/compare/` (4 synthetic scenarios + Diff Explorer + PR/Slack Markdown copy), `/robots-txt-checker/` (winning-line inspector), `/ads-txt-checker/`, `/config-builder/` (live `validateConfig()` + Actions YAML), `/playbooks/`, `/study/200-site-crawler-report/`, plus `.../index.md` twins linked from `llms.txt`.
+- **Offline browser workbench & clean `.md` twins** (`https://shivammodiin.github.io/crawlvet/`): dual-mode `/compare/` (1-file inspect or 2-file auto-sort diff, 4 inline SVG charts, cross-host toggle, 4 exports incl. Plain-English Client Email, 4 synthetic demos), `/robots-txt-checker/` (winning-line inspector), `/ads-txt-checker/`, `/config-builder/` (live `validateConfig()` + Actions YAML), `/playbooks/`, `/study/200-site-crawler-report/`, plus `.../index.md` twins linked from `llms.txt`. Step-by-step recipes: `docs/scenarios.md`.
 
 ## Common commands
 
@@ -27,7 +27,7 @@ cat robots.txt | npx crawlvet@1.0.0 robots - --paths /,/blog,/docs,/api --explai
 npx crawlvet@1.0.0 ads ./public/ads.txt --format json
 npx crawlvet@1.0.0 playbook 18 --format markdown
 npx crawlvet@1.0.0 render report.json --title "Executive Summary" --format html --out report.html
-npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
+npx crawlvet@1.0.0 batch --reports ./reports --format html --title "Monthly Portfolio" --fail-on fail --out portfolio.html
 ```
 
 ## Safe target rules

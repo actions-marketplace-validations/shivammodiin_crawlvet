@@ -79,6 +79,8 @@ export function assertSdkDeclarations(filePath, content) {
     'renderHtmlReport',
     'renderCheckHtmlReport',
     'renderDiffHtmlReport',
+    'renderPortfolioHtmlReport',
+    'renderReportCharts',
     'validateConfig',
     'resolveEffectivePolicy',
     'getPlaybook',

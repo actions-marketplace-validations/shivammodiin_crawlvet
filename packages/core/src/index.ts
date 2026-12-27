@@ -60,6 +60,22 @@ export {
 } from './dates.ts';
 export { finalityFor } from './finality.ts';
 export { type Flag, type FlagOptions, type FlagResult, flagChange } from './flag-change.ts';
+export {
+  type BotMatrixVisualInput,
+  CHART_STYLES,
+  type CoverageMeterChartInput,
+  type LatencyBreakdownChartInput,
+  type PortfolioHealthChartInput,
+  type PortfolioHealthChartRow,
+  type ReportChartsBundle,
+  renderBotMatrixVisual,
+  renderCoverageMeterChart,
+  renderLatencyBreakdownChart,
+  renderPortfolioHealthChart,
+  renderReportCharts,
+  renderVerdictShiftChart,
+  type VerdictShiftChartInput,
+} from './html-charts.ts';
 export { escapeAttr, escapeHtml, safeHref } from './html-escape.ts';
 export {
   type HtmlReportOptions,
@@ -113,8 +129,15 @@ export {
   validateConfig,
 } from './policy.ts';
 export {
+  type PortfolioHtmlReportOptions,
+  type PortfolioSummaryInput,
+  type PortfolioSummaryRowInput,
+  renderPortfolioHtmlReport,
+} from './portfolio-html-report.ts';
+export {
   type BotDiffInput,
   type BotMatrixRow,
+  type BotTraceSummary,
   buildCheckViewModel,
   buildDiffViewModel,
   type CheckReportInput,
@@ -122,6 +145,7 @@ export {
   type CoverageCauseTone,
   type CoverageLostItem,
   type DiffChangeInput,
+  type DiffDeltaBadges,
   type DiffSummaryInput,
   type LlmsTxtViewModel,
   type PageDiffInput,
@@ -135,12 +159,16 @@ export {
   type ReportDiffInput,
   type ReportItemViewModel,
   type ReportLlmsTxtInput,
+  type ReportObservationMode,
   type ReportPageInput,
   type ReportRobotsInput,
+  type ReportRobotsTraceInput,
+  type ReportRobotsWinningRuleInput,
   type ReportSummaryInput,
   type ReportTimingInput,
   type ReportUnknownReason,
   type ReportViewModel,
+  type StatusDistribution,
   type SummaryCounter,
   type SummaryTone,
   type TimingViewModel,

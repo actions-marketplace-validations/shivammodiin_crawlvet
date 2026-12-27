@@ -22,6 +22,8 @@ export type ReportUnknownReason =
 
 export type ReportCoverageState = 'complete' | 'partial' | 'blocked' | 'unreachable';
 export type ReportBotGroup = 'search_ad' | 'ai_search' | 'ai_training';
+/** Observation context under which a CrawlVet check report was collected. */
+export type ReportObservationMode = 'public' | 'local' | 'local-files' | (string & {});
 export type ReportDiffClass =
   | 'REGRESSION'
   | 'IMPROVEMENT'
@@ -85,6 +87,52 @@ export interface ReportPageInput {
   readonly timing?: ReportTimingInput;
 }
 
+/** Winning `Allow` or `Disallow` rule line from a parsed `robots.txt` file. */
+export interface ReportRobotsWinningRuleInput {
+  readonly directive: 'Allow' | 'Disallow';
+  readonly pattern: string;
+  readonly line: number;
+}
+
+/** Per-bot `robots.txt` decision trace emitted by the CrawlVet checker. */
+export interface ReportRobotsTraceInput {
+  readonly bot: string;
+  readonly path: string;
+  readonly allowed: boolean;
+  readonly matchedGroup: string | null;
+  readonly matchedGroupLine: number | null;
+  readonly winningRule: ReportRobotsWinningRuleInput | null;
+  readonly reason: string;
+}
+
+/** Concise `robots.txt` rule trace attached to a rendered {@link BotMatrixRow}. */
+export interface BotTraceSummary {
+  readonly matchedGroup: string | null;
+  readonly matchedGroupLine: number | null;
+  readonly winningRule: ReportRobotsWinningRuleInput | null;
+  readonly reason: string;
+}
+
+/** Counts across the 5 mutually exclusive CrawlVet check statuses. */
+export interface StatusDistribution {
+  readonly pass: number;
+  readonly warn: number;
+  readonly fail: number;
+  readonly unknown: number;
+  readonly notApplicable: number;
+  readonly total: number;
+}
+
+/** Net before/after diff transition counters displayed alongside visual verdict bars. */
+export interface DiffDeltaBadges {
+  readonly regressions: number;
+  readonly coverageLost: number;
+  readonly improvements: number;
+  readonly coverageGained: number;
+  readonly unchanged: number;
+  readonly notComparable: number;
+}
+
 export interface ReportRobotsInput {
   readonly fetched?: boolean;
   readonly status?: number;
@@ -93,6 +141,8 @@ export interface ReportRobotsInput {
   readonly googlebotAllowedHome?: boolean;
   readonly sitemaps?: readonly string[];
   readonly bots?: readonly ReportBotInput[];
+  readonly traces?: readonly ReportRobotsTraceInput[];
+  readonly warnings?: readonly string[];
 }
 
 export interface ReportLlmsTxtInput {
@@ -139,6 +189,8 @@ export interface CheckReportInput {
   readonly targetPath?: string;
   readonly profile: string;
   readonly effectiveProfile: string;
+  readonly observationMode?: ReportObservationMode;
+  readonly localMode?: boolean;
   readonly userAgent?: string;
   readonly requestsUsed: number;
   readonly maxRequests: number;
@@ -209,7 +261,10 @@ export interface ReportDiffInput {
   readonly requestsUsed?: number;
   readonly maxRequests?: number;
   readonly coverage?: ReportCoverageState;
+  readonly observationMode?: ReportObservationMode;
   readonly timing?: ReportTimingInput;
+  readonly beforeTiming?: ReportTimingInput;
+  readonly afterTiming?: ReportTimingInput;
   readonly llmsTxt?: ReportLlmsTxtInput;
   readonly bots?: readonly ReportBotInput[];
   readonly beforeReport?: CheckReportInput;
@@ -288,6 +343,9 @@ export interface BotMatrixRow {
   readonly allowedHome: boolean | null;
   readonly allowedPaths?: Readonly<Record<string, boolean | null>>;
   readonly changeLabel?: string;
+  readonly trace?: BotTraceSummary;
+  readonly beforeTrace?: BotTraceSummary;
+  readonly afterTrace?: BotTraceSummary;
 }
 
 export interface LlmsTxtViewModel {
@@ -326,6 +384,9 @@ export interface ReportViewModel {
   readonly afterCheckedAt?: string;
   readonly profile: string;
   readonly effectiveProfile: string;
+  readonly observationMode?: ReportObservationMode;
+  readonly beforeObservationMode?: ReportObservationMode;
+  readonly afterObservationMode?: ReportObservationMode;
   readonly requestsUsed?: number;
   readonly maxRequests?: number;
   readonly checkSetVersion?: string;
@@ -340,12 +401,16 @@ export interface ReportViewModel {
     readonly detail: string;
   };
   readonly summaryCounters: readonly SummaryCounter[];
+  readonly statusDistribution?: StatusDistribution;
+  readonly beforeStatusDistribution?: StatusDistribution;
+  readonly diffDeltas?: DiffDeltaBadges;
   readonly attentionItems: readonly ReportItemViewModel[];
   readonly coverageLostItems: readonly CoverageLostItem[];
   readonly botMatrix: readonly BotMatrixRow[];
   readonly llmsTxt?: LlmsTxtViewModel;
   readonly pageChanges: readonly PageDiffInput[];
   readonly timing?: TimingViewModel;
+  readonly beforeTiming?: TimingViewModel;
   readonly otherItems: {
     readonly improvements: readonly ReportItemViewModel[];
     readonly coverageGained: readonly ReportItemViewModel[];
@@ -684,18 +749,40 @@ function buildLlmsTxt(input?: ReportLlmsTxtInput): LlmsTxtViewModel | undefined 
   };
 }
 
-function buildCheckBotMatrix(bots?: readonly ReportBotInput[]): BotMatrixRow[] {
+function indexHomeTraces(traces?: readonly ReportRobotsTraceInput[]): Map<string, BotTraceSummary> {
+  const map = new Map<string, BotTraceSummary>();
+  for (const trace of traces ?? []) {
+    const key = trace.bot.trim().toLowerCase();
+    if (key === '') continue;
+    if (trace.path === '/' || !map.has(key)) {
+      map.set(key, {
+        matchedGroup: trace.matchedGroup,
+        matchedGroupLine: trace.matchedGroupLine,
+        winningRule: trace.winningRule,
+        reason: trace.reason,
+      });
+    }
+  }
+  return map;
+}
+
+function buildCheckBotMatrix(
+  bots?: readonly ReportBotInput[],
+  traces?: readonly ReportRobotsTraceInput[],
+): BotMatrixRow[] {
   const byLower = new Map<string, ReportBotInput>();
   for (const entry of bots ?? []) {
     const key = entry.bot.trim().toLowerCase();
     if (key !== '') byLower.set(key, entry);
   }
+  const traceMap = indexHomeTraces(traces);
   const rows: BotMatrixRow[] = [];
   const seen = new Set<string>();
   for (const meta of CANONICAL_BOTS) {
     const lower = meta.bot.toLowerCase();
     seen.add(lower);
     const input = byLower.get(lower);
+    const trace = traceMap.get(lower);
     rows.push({
       bot: input?.bot ?? meta.bot,
       group: input?.group ?? meta.group,
@@ -703,11 +790,13 @@ function buildCheckBotMatrix(bots?: readonly ReportBotInput[]): BotMatrixRow[] {
       semanticNote: meta.semanticNote,
       allowedHome: input ? input.allowedHome : null,
       ...(input?.allowedPaths ? { allowedPaths: input.allowedPaths } : {}),
+      ...(trace ? { trace } : {}),
     });
   }
   for (const [lower, input] of byLower) {
     if (seen.has(lower)) continue;
     const group = input.group ?? 'ai_training';
+    const trace = traceMap.get(lower);
     rows.push({
       bot: input.bot,
       group,
@@ -715,6 +804,7 @@ function buildCheckBotMatrix(bots?: readonly ReportBotInput[]): BotMatrixRow[] {
       semanticNote: 'Additional bot rule observed in robots.txt.',
       allowedHome: input.allowedHome,
       ...(input.allowedPaths ? { allowedPaths: input.allowedPaths } : {}),
+      ...(trace ? { trace } : {}),
     });
   }
   return rows;
@@ -725,6 +815,8 @@ function buildDiffBotMatrix(
   afterBots: readonly ReportBotInput[] | undefined,
   directBots: readonly ReportBotInput[] | undefined,
   botChanges: readonly BotDiffInput[],
+  beforeTraces?: readonly ReportRobotsTraceInput[],
+  afterTraces?: readonly ReportRobotsTraceInput[],
 ): BotMatrixRow[] {
   const beforeMap = new Map<string, ReportBotInput>();
   for (const entry of beforeBots ?? []) {
@@ -738,6 +830,8 @@ function buildDiffBotMatrix(
   for (const entry of botChanges) {
     changeMap.set(entry.bot.trim().toLowerCase(), entry);
   }
+  const beforeTraceMap = indexHomeTraces(beforeTraces);
+  const afterTraceMap = indexHomeTraces(afterTraces);
 
   const rows: BotMatrixRow[] = [];
   const seen = new Set<string>();
@@ -748,6 +842,8 @@ function buildDiffBotMatrix(
     const beforeEntry = beforeMap.get(lower);
     const afterEntry = afterMap.get(lower);
     const diffEntry = changeMap.get(lower);
+    const beforeTrace = beforeTraceMap.get(lower);
+    const afterTrace = afterTraceMap.get(lower);
     const group = afterEntry?.group ?? beforeEntry?.group ?? meta?.group ?? 'ai_training';
     const beforeAllowed = diffEntry
       ? diffEntry.from
@@ -769,6 +865,8 @@ function buildDiffBotMatrix(
       allowedHome: afterAllowed ?? null,
       ...(afterEntry?.allowedPaths ? { allowedPaths: afterEntry.allowedPaths } : {}),
       ...(diffEntry ? { changeLabel: diffEntry.classification } : {}),
+      ...(afterTrace ? { trace: afterTrace, afterTrace } : {}),
+      ...(beforeTrace ? { beforeTrace } : {}),
     });
   };
 
@@ -1207,18 +1305,32 @@ export function buildCheckViewModel(
   const timing = buildTiming(report.timing);
   const customTitle = normalizeCustomTitle(options?.title);
   const notes = normalizeReportNotes(options?.notes);
+  const resolvedObservationMode: ReportObservationMode | undefined =
+    report.observationMode ?? (report.localMode ? 'local' : undefined);
+  const statusDistribution: StatusDistribution = {
+    pass: passCount,
+    warn: warnCount,
+    fail: failCount,
+    unknown: effectiveUnknown,
+    notApplicable: naCount,
+    total: passCount + warnCount + failCount + effectiveUnknown + naCount,
+  };
 
   return {
     mode: 'check',
     title: `CrawlVet Check Report — ${report.domain}`,
     ...(customTitle !== undefined ? { customTitle } : {}),
     ...(notes !== undefined ? { notes } : {}),
-    subtitle: `Public static-HTTP diagnostic (${report.effectiveProfile} profile)`,
+    subtitle:
+      resolvedObservationMode === 'local-files'
+        ? `Offline local-files diagnostic (${report.effectiveProfile} profile)`
+        : `Public static-HTTP diagnostic (${report.effectiveProfile} profile)`,
     domain: report.domain,
     target: report.target,
     checkedAt: report.checkedAt,
     profile: report.profile,
     effectiveProfile: report.effectiveProfile,
+    ...(resolvedObservationMode !== undefined ? { observationMode: resolvedObservationMode } : {}),
     requestsUsed: report.requestsUsed,
     maxRequests: report.maxRequests,
     ...(report.checkSetVersion ? { checkSetVersion: report.checkSetVersion } : {}),
@@ -1227,9 +1339,10 @@ export function buildCheckViewModel(
     ...(options?.synthetic ? { synthetic: true } : {}),
     coverageBadge,
     summaryCounters,
+    statusDistribution,
     attentionItems,
     coverageLostItems,
-    botMatrix: buildCheckBotMatrix(report.robots?.bots),
+    botMatrix: buildCheckBotMatrix(report.robots?.bots, report.robots?.traces),
     ...(llmsTxt ? { llmsTxt } : {}),
     pageChanges: [],
     ...(timing ? { timing } : {}),
@@ -1507,11 +1620,80 @@ export function buildDiffViewModel(
   const requestsUsed = afterReport?.requestsUsed ?? diff.requestsUsed;
   const maxRequests = afterReport?.maxRequests ?? diff.maxRequests;
   const llmsTxt = buildLlmsTxt(afterReport?.llmsTxt ?? diff.llmsTxt);
-  const timing = buildTiming(afterReport?.timing ?? diff.timing);
+  const beforeTiming = buildTiming(beforeReport?.timing ?? diff.beforeTiming);
+  const timing = buildTiming(afterReport?.timing ?? diff.afterTiming ?? diff.timing);
   const label = options?.label ?? diff.label;
   const domain = diff.domain || afterReport?.domain || beforeReport?.domain || 'unknown';
   const customTitle = normalizeCustomTitle(options?.title);
   const notes = normalizeReportNotes(options?.notes);
+
+  const countFromReport = (rep: CheckReportInput | undefined): StatusDistribution | undefined => {
+    if (!rep) return undefined;
+    let pass = 0;
+    let warn = 0;
+    let fail = 0;
+    let unknown = 0;
+    let notApplicable = 0;
+    for (const r of rep.results) {
+      if (r.status === 'PASS') pass += 1;
+      else if (r.status === 'WARN') warn += 1;
+      else if (r.status === 'FAIL') fail += 1;
+      else if (r.status === 'UNKNOWN') unknown += 1;
+      else if (r.status === 'NOT_APPLICABLE') notApplicable += 1;
+    }
+    const effUnk = Math.max(unknown, rep.summary.unknown);
+    return {
+      pass,
+      warn,
+      fail,
+      unknown: effUnk,
+      notApplicable,
+      total: pass + warn + fail + effUnk + notApplicable,
+    };
+  };
+
+  const countFromDiffField = (field: 'from' | 'to'): StatusDistribution | undefined => {
+    if (diff.changes.length === 0) return undefined;
+    let pass = 0;
+    let warn = 0;
+    let fail = 0;
+    let unknown = 0;
+    let notApplicable = 0;
+    for (const ch of diff.changes) {
+      const s = ch[field];
+      if (s === 'PASS') pass += 1;
+      else if (s === 'WARN') warn += 1;
+      else if (s === 'FAIL') fail += 1;
+      else if (s === 'UNKNOWN') unknown += 1;
+      else if (s === 'NOT_APPLICABLE') notApplicable += 1;
+    }
+    return {
+      pass,
+      warn,
+      fail,
+      unknown,
+      notApplicable,
+      total: pass + warn + fail + unknown + notApplicable,
+    };
+  };
+
+  const beforeStatusDistribution = countFromReport(beforeReport) ?? countFromDiffField('from');
+  const statusDistribution = countFromReport(afterReport) ?? countFromDiffField('to');
+  const diffDeltas: DiffDeltaBadges = {
+    regressions: diff.summary.regressions,
+    coverageLost: diff.summary.coverageLost,
+    improvements: diff.summary.improvements,
+    coverageGained: diff.summary.coverageGained,
+    unchanged: diff.summary.unchanged,
+    notComparable: diff.summary.notComparable,
+  };
+  const beforeObservationMode: ReportObservationMode | undefined =
+    beforeReport?.observationMode ?? (beforeReport?.localMode ? 'local' : undefined);
+  const afterObservationMode: ReportObservationMode | undefined =
+    afterReport?.observationMode ??
+    (afterReport?.localMode ? 'local' : undefined) ??
+    diff.observationMode;
+  const observationMode = afterObservationMode ?? beforeObservationMode;
 
   return {
     mode: 'diff',
@@ -1519,7 +1701,9 @@ export function buildDiffViewModel(
     ...(customTitle !== undefined ? { customTitle } : {}),
     ...(notes !== undefined ? { notes } : {}),
     subtitle: diff.comparable
-      ? 'Before / after static-HTTP comparison'
+      ? observationMode === 'local-files'
+        ? 'Before / after offline local-files comparison'
+        : 'Before / after static-HTTP comparison'
       : `Before / after comparison refused (${diff.reason})`,
     domain,
     ...(afterReport?.target ? { target: afterReport.target } : {}),
@@ -1527,6 +1711,9 @@ export function buildDiffViewModel(
     afterCheckedAt: diff.afterCheckedAt,
     profile,
     effectiveProfile,
+    ...(observationMode !== undefined ? { observationMode } : {}),
+    ...(beforeObservationMode !== undefined ? { beforeObservationMode } : {}),
+    ...(afterObservationMode !== undefined ? { afterObservationMode } : {}),
     ...(requestsUsed !== undefined ? { requestsUsed } : {}),
     ...(maxRequests !== undefined ? { maxRequests } : {}),
     ...(afterReport?.checkSetVersion ? { checkSetVersion: afterReport.checkSetVersion } : {}),
@@ -1537,6 +1724,9 @@ export function buildDiffViewModel(
     comparableReason: diff.reason,
     coverageBadge,
     summaryCounters,
+    ...(statusDistribution !== undefined ? { statusDistribution } : {}),
+    ...(beforeStatusDistribution !== undefined ? { beforeStatusDistribution } : {}),
+    diffDeltas,
     attentionItems,
     coverageLostItems,
     botMatrix: buildDiffBotMatrix(
@@ -1544,10 +1734,13 @@ export function buildDiffViewModel(
       afterReport?.robots?.bots,
       diff.bots,
       diff.botChanges,
+      beforeReport?.robots?.traces,
+      afterReport?.robots?.traces,
     ),
     ...(llmsTxt ? { llmsTxt } : {}),
     pageChanges: diff.pageChanges,
     ...(timing ? { timing } : {}),
+    ...(beforeTiming ? { beforeTiming } : {}),
     otherItems: {
       improvements,
       coverageGained,

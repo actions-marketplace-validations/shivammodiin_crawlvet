@@ -37,7 +37,7 @@ npx crawlvet@1.0.0 diff https://staging.example.com https://example.com \
   --format html --out diff.html
 ```
 
-You can also inspect saved JSON reports offline in the browser at [Compare Workbench](https://shivammodiin.github.io/crawlvet/compare/) (4 instant demos + Diff Explorer, zero uploads) or generate configs visually at [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/).
+You can also inspect 1 report or diff 2 saved JSON reports offline in the browser at [Compare Workbench](https://shivammodiin.github.io/crawlvet/compare/) (4 inline SVG charts, 4 instant demos, cross-host toggle, Plain-English Client Email export, zero uploads) or generate configs visually at [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/). Step-by-step recipes: [docs/scenarios.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/scenarios.md).
 
 ## Configuration (`crawlvet.config.json`)
 
@@ -113,7 +113,7 @@ crawlvet diff before.json https://example.com --profile publisher --title "WP Up
 crawlvet diff ./dist-prev ./dist --format html --out build-diff.html
 ```
 
-Flags: `--format pretty|html|json|markdown|github`, `--fail-on never|regression|any-change`, `--profile auto|saas|publisher|docs|ci`, `--config <file>`, `--allow-target-mapping`, `--allow-local`, `--contact <url>`, `--save-before <file>`, `--save-after <file>`, `--label <text>`, `--title <text>`, `--notes <text>`, `--out <file>`, `--quiet` (`-q`), `--no-color`.
+Flags: `--format pretty|html|json|markdown|github`, `--fail-on never|regression|any-change`, `--profile auto|saas|publisher|docs|ci`, `--config <file>`, `--allow-target-mapping`, `--allow-local`, `--contact <url>`, `--save-before <file>`, `--save-after <file>`, `--label <text>`, `--title <text>`, `--notes <text>`, `--explain`, `--out <file>`, `--quiet` (`-q`), `--no-color`.
 
 `--fail-on regression` exits `3` for `REGRESSION` and `COVERAGE_LOST` entries. When `--config` is passed (or `./crawlvet.config.json` is auto-detected), `diff` honors `ignore[]` (preserving raw evidence and reporting the ignore reason), `policy.failOn`, and `policy.coverageLoss`.
 
@@ -126,7 +126,7 @@ crawlvet robots ./public/robots.txt --paths /,/blog,/docs,/api --explain
 crawlvet robots https://example.com/robots.txt --explain --format json
 ```
 
-Flags: `--paths <list>`, `--explain`, `--format pretty|json|markdown`, `--allow-local`, `--out <file>`, `--quiet` (`-q`), `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
+Flags: `--paths <list>`, `--explain`, `--fail-on never|issue`, `--format pretty|json|markdown`, `--allow-local`, `--out <file>`, `--quiet` (`-q`), `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
 
 ### `crawlvet ads <file|-> [...]`
 
@@ -134,9 +134,10 @@ Structural lint for `ads.txt`: `DIRECT`/`RESELLER`/directive counts and line-lev
 
 ```bash
 crawlvet ads ./public/ads.txt --format markdown
+crawlvet ads ./public/ads.txt --fail-on issue
 ```
 
-Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet` (`-q`), `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
+Flags: `--format pretty|json|markdown`, `--fail-on never|issue`, `--out <file>`, `--quiet` (`-q`), `--no-color`. Pass `-` alone to read from stdin, or pass multiple file paths.
 
 ### Stdin piping (POSIX and PowerShell)
 
@@ -169,14 +170,15 @@ Flags: `--format pretty|json|markdown`, `--out <file>`, `--quiet` (`-q`), `--no-
 
 ### `crawlvet batch --reports <dir>`
 
-Aggregates every valid v3 `CheckReport` JSON file in a directory. Invalid files are skipped and counted on stderr.
+Aggregates every valid v3 `CheckReport` JSON file in a directory into a portfolio JSON, CSV, Markdown digest, or standalone zero-JS agency HTML dashboard (`--format html`, inline SVG coverage chart + per-site drill-down). Invalid files are skipped and counted on stderr.
 
 ```bash
-crawlvet batch --reports ./reports --format json
+crawlvet batch --reports ./reports --format html --title "Monthly Portfolio" --fail-on fail --out portfolio.html
+crawlvet batch --reports ./reports --format markdown --out portfolio.md
 crawlvet batch --reports ./reports --format csv --out summary.csv
 ```
 
-Flags: `--reports <dir>` (required), `--format json|csv`, `--out <file>`, `--quiet` (`-q`).
+Flags: `--reports <dir>` (required), `--format json|csv|html|markdown`, `--sort attention|domain|fail|unknown|checked-at`, `--fail-on never|warn|fail`, `--title <text>`, `--notes <text>`, `--out <file>`, `--quiet` (`-q`).
 
 ### `crawlvet render <report.json>`
 
@@ -186,7 +188,7 @@ Flags: `--format pretty|html|json|markdown|sarif|github`, `--explain`, `--title 
 
 ## TypeScript SDK
 
-`crawlvet` is ESM-only: set `"type": "module"` in your `package.json` (or use `.mjs`/`.mts`). It ships self-contained TypeScript declarations at `dist/sdk.d.ts` (zero `TS7016`, zero internal `@crawlvet/*` references) and exports the same checker, diff, policy, and HTML report engines used by the CLI:
+`crawlvet` is ESM-only: set `"type": "module"` in your `package.json` (or use `.mjs`/`.mts`). Import from `'crawlvet'` or `'crawlvet/sdk'` — both ship self-contained TypeScript declarations at `dist/sdk.d.ts` (zero `TS7016`, zero internal `@crawlvet/*` references) and export `checkUrl`, `checkDirectory`, `compareReports`, `validateConfig`, `resolveEffectivePolicy`, `evaluatePolicy`, `renderHtmlReport`, `renderCheckHtmlReport`, `renderDiffHtmlReport`, `renderReportCharts`, `renderPortfolioHtmlReport`, `getPlaybook`, `getAllPlaybooks`, and `CLI_VERSION`:
 
 ```ts
 import {
@@ -241,10 +243,15 @@ console.log({
 - Offline Compare Workbench (4 synthetic scenarios + Diff Explorer): [shivammodiin.github.io/crawlvet/compare/](https://shivammodiin.github.io/crawlvet/compare/)
 - Config & CI Builder: [shivammodiin.github.io/crawlvet/config-builder/](https://shivammodiin.github.io/crawlvet/config-builder/)
 - GitHub Action docs: [docs/github-actions.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/github-actions.md) (self-contained `node24` action: `shivammodiin/crawlvet@v1` with optional `comment-on-pr`)
-- Workflow examples:
+- Workflow & toolchain examples:
+  - [docs/scenarios.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/scenarios.md)
   - [nextjs-pr-preview.yml](https://github.com/shivammodiin/crawlvet/blob/main/examples/nextjs-pr-preview.yml)
   - [astro-static-preview.yml](https://github.com/shivammodiin/crawlvet/blob/main/examples/astro-static-preview.yml)
   - [scheduled-site-check.yml](https://github.com/shivammodiin/crawlvet/blob/main/examples/scheduled-site-check.yml)
+  - [vercel-netlify-preview-diff.yml](https://github.com/shivammodiin/crawlvet/blob/main/examples/vercel-netlify-preview-diff.yml)
+  - [gitlab-ci.yml](https://github.com/shivammodiin/crawlvet/blob/main/examples/gitlab-ci.yml)
+  - [lint-staged.json](https://github.com/shivammodiin/crawlvet/blob/main/examples/lint-staged.json)
+  - [preview-test.spec.ts](https://github.com/shivammodiin/crawlvet/blob/main/examples/preview-test.spec.ts)
 - MCP server: [`crawlvet-mcp`](https://www.npmjs.com/package/crawlvet-mcp) exposes 6 read-only tools over stdio.
 
 ## License

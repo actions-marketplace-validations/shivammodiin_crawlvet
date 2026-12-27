@@ -40,6 +40,7 @@ import {
   type ReportDiffInput,
   renderCheckHtmlReport,
   renderDiffHtmlReport,
+  renderPortfolioHtmlReport,
   resolveEffectivePolicy,
   validateConfig,
 } from '@crawlvet/core';
@@ -53,6 +54,7 @@ import {
 import {
   type AdsCommand,
   type BatchCommand,
+  type BatchSort,
   type CheckCommand,
   type DiffCommand,
   type InitCommand,
@@ -319,6 +321,7 @@ Options:
   --base-url <url>                            Public base URL for local directory targets
   --save-before <file> / --save-after <file>  Save captured before/after CheckReport v3 JSON
   --title <text> / --notes <text>             Custom report title (1..160) & notes (1..2000)
+  --explain                                   Inline why, expected signal and rollback in pretty mode
   --out <file>                                Write output to file instead of stdout
   --quiet | -q                                Suppress chatter and loopback stderr hint
   --no-color                                  Disable ANSI colors
@@ -332,13 +335,14 @@ Use '-' to read robots.txt from stdin (cannot be combined with other arguments).
 Options:
   --paths /,/blog,/docs                        Comma-separated paths to simulate (default: /)
   --format pretty|json|markdown                Output format (default: pretty)
+  --fail-on never|issue                        Exit 3 if search/ad bots are blocked or warnings exist
   --explain                                    Show per-bot winning directive, line, and reason
   --allow-local                                Permit loopback http(s) URLs
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Show only warnings in pretty mode
   --no-color                                   Disable ANSI colors
 
-Exit codes: 0 ok · 1 runtime/fetch error · 2 usage/empty stdin
+Exit codes: 0 ok · 1 runtime/fetch error · 2 usage/empty stdin · 3 --fail-on issue triggered
 `,
   ads: `Usage: crawlvet ads <file|-> [...] [options]
 
@@ -346,11 +350,12 @@ Use '-' to read ads.txt from stdin (cannot be combined with other arguments).
 
 Options:
   --format pretty|json|markdown                Output format (default: pretty)
+  --fail-on never|issue                        Exit 3 if syntax errors, warnings, or placeholders exist
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Show only issues in pretty mode
   --no-color                                   Disable ANSI colors
 
-Exit codes: 0 ok · 1 runtime/read error · 2 usage/empty stdin
+Exit codes: 0 ok · 1 runtime/read error · 2 usage/empty stdin · 3 --fail-on issue triggered
 `,
   playbook: `Usage: crawlvet playbook [id|all] [options]
 
@@ -366,11 +371,15 @@ Exit codes: 0 ok · 1 runtime · 2 unknown playbook/invalid usage
 
 Options:
   --reports <dir>                              Directory containing v3 CheckReport JSON files (required)
-  --format json|csv                            Output format (default: json)
+  --format json|csv|html|markdown              Output format (default: json)
+  --sort attention|domain|fail|unknown|checked-at
+                                               Row order (default: attention for html/md, domain for json/csv)
+  --fail-on never|warn|fail                    Exit 3 if any site has FAIL or WARN/FAIL (default: never)
+  --title <text> / --notes <text>              Custom portfolio title (1..160) & notes (1..2000)
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Accepted for consistency (never alters JSON/CSV stdout)
 
-Exit codes: 0 ok · 1 runtime/unreadable directory · 2 invalid usage
+Exit codes: 0 ok · 1 runtime/unreadable directory · 2 invalid usage · 3 --fail-on threshold triggered
 `,
   render: `Usage: crawlvet render <report.json> [options]
 
@@ -943,7 +952,7 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
     case 'pretty':
     default: {
       const colors = createColors(resolveColor(cmd, io));
-      output = renderPrettyDiff(diff, { colors, quiet: cmd.quiet });
+      output = renderPrettyDiff(diff, { colors, quiet: cmd.quiet, explain: cmd.explain });
       break;
     }
   }
@@ -1079,6 +1088,23 @@ async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<
     }
   }
   await emitOutput(io, output, cmd.out);
+  if (cmd.failOn === 'issue') {
+    const coreBots = new Set(['googlebot', 'adsbot-google', 'mediapartners-google']);
+    const hasIssue = entries.some(({ analysis }) => {
+      if (analysis.warnings.length > 0) return true;
+      return analysis.bots.some((bot) => {
+        if (!coreBots.has(bot.bot.trim().toLowerCase())) return false;
+        if (bot.decision === 'block') return true;
+        if (bot.pathDecisions !== undefined) {
+          return Object.values(bot.pathDecisions).some((decision) => decision === 'block');
+        }
+        return false;
+      });
+    });
+    if (hasIssue) {
+      return 3;
+    }
+  }
   return 0;
 }
 
@@ -1165,6 +1191,17 @@ async function runAds(cmd: AdsCommand, io: CliIo, deps: CliDeps): Promise<number
     }
   }
   await emitOutput(io, output, cmd.out);
+  if (cmd.failOn === 'issue') {
+    const hasIssue = entries.some(
+      ({ analysis }) =>
+        analysis.issues.length > 0 ||
+        (analysis.invalidLines !== undefined && analysis.invalidLines > 0) ||
+        (analysis.problems !== undefined && analysis.problems > 0),
+    );
+    if (hasIssue) {
+      return 3;
+    }
+  }
   return 0;
 }
 
@@ -1223,6 +1260,79 @@ async function runPlaybook(cmd: PlaybookCommand, io: CliIo, deps: CliDeps): Prom
   return 0;
 }
 
+function sortBatchRows<
+  T extends {
+    domain: string;
+    target: string;
+    fail: number;
+    warn: number;
+    unknown: number;
+    checkedAt: string;
+  },
+>(rows: readonly T[], sort: BatchSort): T[] {
+  const copy = [...rows];
+  copy.sort((a, b) => {
+    switch (sort) {
+      case 'attention':
+        return (
+          b.fail - a.fail ||
+          b.unknown - a.unknown ||
+          b.warn - a.warn ||
+          a.domain.localeCompare(b.domain) ||
+          a.target.localeCompare(b.target)
+        );
+      case 'fail':
+        return b.fail - a.fail || b.warn - a.warn || a.domain.localeCompare(b.domain);
+      case 'unknown':
+        return b.unknown - a.unknown || b.fail - a.fail || a.domain.localeCompare(b.domain);
+      case 'checked-at':
+        return b.checkedAt.localeCompare(a.checkedAt) || a.domain.localeCompare(b.domain);
+      case 'domain':
+      default:
+        return a.domain.localeCompare(b.domain) || a.target.localeCompare(b.target);
+    }
+  });
+  return copy;
+}
+
+function escapeBatchMdCell(value: string | number): string {
+  return sanitizeTerminalText(String(value)).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+}
+
+function renderBatchMarkdown(
+  summary: ReturnType<CliDeps['summarizeBatch']>,
+  options: { title?: string; notes?: string },
+): string {
+  const heading = options.title
+    ? sanitizeTerminalText(options.title)
+    : 'CrawlVet Portfolio Summary';
+  const lines: string[] = [
+    `# ${heading}`,
+    '',
+    `- **Sites audited:** ${summary.reportCount}`,
+    `- **Portfolio coverage:** \`${summary.coverage}\` (UNKNOWN is never PASS)`,
+    `- **Totals:** ${summary.totals.fail} fail · ${summary.totals.warn} warn · ${summary.totals.unknown} unknown · ${summary.totals.pass} pass · ${summary.totals.notApplicable} N/A · ${summary.totals.requestsUsed} requests`,
+  ];
+  if (options.notes) {
+    lines.push('', sanitizeTerminalText(options.notes));
+  }
+  lines.push('');
+  if (summary.rows.length === 0) {
+    lines.push('_No valid CrawlVet v3 reports found._');
+  } else {
+    lines.push(
+      '| Domain | Profile | Coverage | Fail | Warn | Unknown | Pass | N/A | Req | Checked At |',
+      '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
+    );
+    for (const row of summary.rows) {
+      lines.push(
+        `| ${escapeBatchMdCell(row.domain)} | ${escapeBatchMdCell(row.effectiveProfile)} | ${escapeBatchMdCell(row.coverage)} | ${row.fail} | ${row.warn} | ${row.unknown} | ${row.pass} | ${row.notApplicable} | ${row.requestsUsed} | ${escapeBatchMdCell(row.checkedAt)} |`,
+      );
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 async function runBatch(cmd: BatchCommand, io: CliIo, deps: CliDeps): Promise<number> {
   let entries: CliDirEntry[];
   try {
@@ -1263,15 +1373,43 @@ async function runBatch(cmd: BatchCommand, io: CliIo, deps: CliDeps): Promise<nu
     io.stderr(`crawlvet: skipped ${skipped} invalid report file(s) in ${cmd.reportsDir}\n`);
   }
 
-  const summary = deps.summarizeBatch(valid);
+  const rawSummary = deps.summarizeBatch(valid);
+  const effectiveSort: BatchSort =
+    cmd.sort ?? (cmd.format === 'html' || cmd.format === 'markdown' ? 'attention' : 'domain');
+  const summary = Array.isArray(rawSummary.rows)
+    ? {
+        ...rawSummary,
+        rows: sortBatchRows(rawSummary.rows, effectiveSort),
+      }
+    : rawSummary;
+
   let output: string;
   if (cmd.format === 'csv') {
     const csv = deps.batchSummaryToCsv(summary);
     output = csv.endsWith('\n') ? csv : `${csv}\n`;
+  } else if (cmd.format === 'html') {
+    output = renderPortfolioHtmlReport(summary, {
+      reports: valid as unknown as readonly CheckReportInput[],
+      ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+      ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
+    });
+  } else if (cmd.format === 'markdown') {
+    output = renderBatchMarkdown(summary, {
+      ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+      ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
+    });
   } else {
     output = formatJson(summary);
   }
   await emitOutput(io, output, cmd.out);
+  const totalFail = summary.totals?.fail ?? 0;
+  const totalWarn = summary.totals?.warn ?? 0;
+  if (cmd.failOn === 'fail' && totalFail > 0) {
+    return 3;
+  }
+  if (cmd.failOn === 'warn' && (totalFail > 0 || totalWarn > 0)) {
+    return 3;
+  }
   return 0;
 }
 

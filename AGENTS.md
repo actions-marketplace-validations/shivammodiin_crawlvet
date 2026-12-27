@@ -8,16 +8,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for package dependencies, SSRF stages, di
 
 | Path | Purpose |
 | --- | --- |
-| `packages/core/` | `@crawlvet/core` — pure check registry (`v3`, 20 checks), policy validator/evaluator, portable zero-JS HTML report renderer (`--title`/`--notes`), report view model, escape/date/claim helpers. Zero I/O. |
+| `packages/core/` | `@crawlvet/core` — pure check registry (`v3`, 20 checks), policy validator/evaluator, 4 WCAG 2.2 AA inline SVG executive charts (`html-charts.ts`), portable zero-JS HTML report & agency portfolio rollup renderers (`--title`/`--notes`), report view model, escape/date/claim helpers. Zero I/O. |
 | `packages/checker/` | `@crawlvet/checker` — Checker v3 orchestration, SSRF-pinned fetcher, offline `./dist` local-files checker, parsers (`robots.txt` with winning-rule traces, `ads.txt`, sitemap, HTML), `/llms.txt` classifier, batch summary. |
 | `packages/diff/` | `@crawlvet/diff` — pure before/after comparator (`ReportDiff` v1) with coverage-aware transitions and optional target mapping. |
 | `packages/playbooks/` | `@crawlvet/playbooks` — 20 fix playbooks with WordPress, Cloudflare, and generic steps, expected signals, and rollback hints. |
 | `packages/cli/` | `crawlvet@1.0.0` — CLI (`dist/bin.js`), minimal typed SDK (`dist/sdk.js`, `dist/sdk.d.ts`), renderers (`pretty`, `html`, `json`, `markdown`, `sarif`, `github`), Action runner (`action/run.mjs` + committed `action/dist/run.mjs`). |
 | `packages/mcp/` | `crawlvet-mcp@1.0.0` — zero-dependency read-only stdio MCP server (`dist/bin.js`) exposing 6 tools (`check_url` with ephemeral `snapshotId`, `diff_reports`, `diff_urls`, `check_robots_ai` with `explain`, `check_ads_txt`, `get_fix_playbook`). |
 | `schemas/` | `report.v3.schema.json`, `diff.v1.schema.json`, and `config.v1.schema.json` (JSON Schema draft 2020-12, `additionalProperties: false`). |
-| `examples/` | `nextjs-pr-preview.yml`, `astro-static-preview.yml`, `scheduled-site-check.yml`. |
+| `examples/` | `nextjs-pr-preview.yml`, `astro-static-preview.yml`, `scheduled-site-check.yml`, `vercel-netlify-preview-diff.yml`, `gitlab-ci.yml`, `lint-staged.json`, `preview-test.spec.ts`. |
 | `action.yml` / `server.json` | Self-contained `node24` GitHub Action (`shivammodiin/crawlvet@v1`) and MCP Registry metadata (`io.github.shivammodiin/crawlvet`). |
-| `docs/` | Concise docs (`quickstart.md`, `compare-deployments.md`, `configuration.md`, `github-actions.md`, `wordpress-maintenance.md`, `robots-and-ai-crawlers.md`, `checks.md`, `mcp.md`, `sdk.md`, `troubleshooting.md`, `methodology.md`, `roadmap.md`, SVG/PNG assets in `docs/assets/`). |
+| `docs/` | Concise docs (`scenarios.md`, `quickstart.md`, `compare-deployments.md`, `configuration.md`, `github-actions.md`, `wordpress-maintenance.md`, `robots-and-ai-crawlers.md`, `checks.md`, `mcp.md`, `sdk.md`, `troubleshooting.md`, `methodology.md`, `roadmap.md`, walkthrough `demo.gif` & SVG/PNG assets in `docs/assets/`). |
 | `site/` | Zero-dependency static site generator (`site/build.mjs`), browser entries (`compare-entry.ts`, `robots-tool-entry.ts`, `config-builder-entry.ts`), assets, CSV study datasets, 7 routes + 7 `.md` twins (`/`, `/compare/`, `/robots-txt-checker/`, `/ads-txt-checker/`, `/config-builder/`, `/playbooks/`, `/study/200-site-crawler-report/`), sample `site/public/examples/report.html`, and generated `site/dist/`. |
 | `ARCHITECTURE.md`, `llms.txt`, `llms-full.txt`, `SKILL.md` | Architecture reference, agent/docs discovery index, full technical digest, and workflow skill (discovery pack mirrored into `site/dist/` on build). |
 

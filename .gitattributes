@@ -14,5 +14,6 @@
 *.txt text eol=lf
 *.cff text eol=lf
 *.png binary
+*.gif binary
 packages/cli/action/dist/** linguist-generated=true
 site/public/examples/** linguist-generated=true

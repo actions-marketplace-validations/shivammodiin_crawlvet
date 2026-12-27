@@ -20,9 +20,9 @@ CrawlVet stays intentionally small, polite, SSRF-safe, and deterministic. Contri
 - **Scope:** Author crisp, offline `example.test` JSON fixture pairs illustrating real migration traps (for example: HTTP→HTTPS redirect loops, trailing-slash canonical drift, or AI-bot `robots.txt` wildcard overrides).
 - **Key paths:** `site/src/demo-fixtures.ts`, `site/src/compare-entry.ts`.
 
-### 5. Non-GitHub CI provider templates
-- **Scope:** Document and verify minimal-permission templates for GitLab CI, Buildkite, CircleCI, and Woodpecker CI invoking `npx crawlvet@1.0.0 diff` with exit-code-3 gating and portable HTML artifact publishing.
-- **Key paths:** `docs/github-actions.md` (or dedicated CI recipes guide), `docs/compare-deployments.md`.
+### 5. Additional non-GitHub CI provider templates
+- **Scope:** Alongside shipped `examples/gitlab-ci.yml`, `examples/vercel-netlify-preview-diff.yml`, `examples/lint-staged.json`, and `examples/preview-test.spec.ts`, add minimal-permission templates for Buildkite, CircleCI, Azure Pipelines, and Woodpecker CI invoking `npx crawlvet@1.0.0 diff` with exit-code-3 gating and portable HTML artifact publishing.
+- **Key paths:** `examples/`, `docs/github-actions.md`, `docs/compare-deployments.md`.
 
 ### 6. SARIF 2.1.0 & Diff Explorer accessibility polish
 - **Scope:** Improve keyboard navigation, screen-reader summaries, and high-contrast focus states across the `/compare/` Diff Explorer, `/robots-txt-checker/` winning-rule inspector, and SARIF `help.markdown` formatting while keeping zero external assets.

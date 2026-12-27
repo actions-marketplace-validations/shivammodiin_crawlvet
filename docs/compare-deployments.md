@@ -46,7 +46,7 @@ npx crawlvet@1.0.0 diff before.json after.json \
   --out diff.html
 ```
 
-Supported live/mixed `diff` flags: `--profile`, `--allow-local`, `--contact`, `--save-before`, `--save-after`, `--allow-target-mapping`, `--config`, `--label`, `--title`, `--notes`, `--fail-on`, `--format`, `--out`, `--quiet`, `--no-color`.
+Supported live/mixed `diff` flags: `--profile`, `--allow-local`, `--contact`, `--save-before`, `--save-after`, `--allow-target-mapping`, `--config`, `--label`, `--title`, `--notes`, `--explain`, `--fail-on`, `--format`, `--out`, `--quiet`, `--no-color`.
 
 Re-render any saved report or diff offline with `crawlvet render`:
 
@@ -80,13 +80,14 @@ npx crawlvet@1.0.0 diff prod.json staging.json \
 
 Review `host-canonicalization` and `canonical-host` findings carefully when mapping across hostnames, since staging hosts often differ intentionally.
 
-## Offline browser `/compare/` workbench
+## Offline browser `/compare/` workbench (dual-mode + 4 inline SVG charts)
 
 For visual inspection without installing Node or uploading data anywhere, open the offline browser workbench at [`https://shivammodiin.github.io/crawlvet/compare/`](https://shivammodiin.github.io/crawlvet/compare/) (clean plain-Markdown twin: [`/compare/index.md`](https://shivammodiin.github.io/crawlvet/compare/index.md)).
 
-- Drop `before.json` and `after.json` (UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM supported) or pick one of **4** instant embedded synthetic demos (`#example=accidental-noindex`, `#example=wordpress-plugin-update`, `#example=coverage-lost`, `#example=clean-release`).
-- Filter checks, page changes, and bot changes interactively in the pure-DOM **Diff Explorer** (with direct links to `/playbooks/#check-<id>`).
-- Copy an escaped **Markdown summary (PR / Slack / Email)** or download the sandboxed zero-JS portable HTML report locally.
+- **Dual Mode:** drop **1 `report.json`** to inspect a single site snapshot with all 4 inline SVG charts, OR drop **2 JSON files** together to auto-sort older → Before / newer → After (`Swap Before ↔ After` included; UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM supported).
+- **4 Zero-JS Executive SVG Charts** (also embedded directly inside `--format html` portable reports): Verdict Shift Bar, Honest Evidence Coverage Meter (never a fake `0–100` score), Staged Latency Breakdown (`DNS`/`TCP`/`TLS` vs Post-TLS Wait, or `"Local build — network timing N/A"`), and Grouped 10-Bot Access Shift Matrix with winning `robots.txt` line traces.
+- **1-Click Cross-Host Toggle:** when domains differ, click **"Compare different hosts anyway (e.g. prod vs staging)"** directly in the notice banner.
+- **4 Pure Client-Side Exports (0 uploads):** Download Portable HTML, Download Diff/Report JSON, Copy PR/Slack Markdown, and **Copy Plain-English Client Email**, plus 4 instant synthetic demos (`#example=accidental-noindex`, `#example=wordpress-plugin-update`, `#example=coverage-lost`, `#example=clean-release`).
 
 When `--config` is passed (or `./crawlvet.config.json` is auto-detected), `crawlvet diff` honors `ignore[]` (preserving raw evidence and ignore reasons), `policy.failOn`, and `policy.coverageLoss`. Markdown tables escape pipes, line breaks, and markup safely.
 

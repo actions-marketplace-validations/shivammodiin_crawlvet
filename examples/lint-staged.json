@@ -1,0 +1,4 @@
+{
+  "**/robots.txt": ["npx --yes crawlvet@1.0.0 robots --paths /,/blog,/docs --fail-on issue"],
+  "**/ads.txt": ["npx --yes crawlvet@1.0.0 ads --fail-on issue"]
+}

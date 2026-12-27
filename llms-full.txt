@@ -11,11 +11,11 @@ Repository: `https://github.com/shivammodiin/crawlvet` · Pages: `https://shivam
 ```text
 crawlvet init [--profile auto|saas|publisher|docs|ci] [--out crawlvet.config.json] [--force]
 crawlvet check <url-or-domain-or-dir> [--base-url <https-url>] [--profile auto|saas|publisher|docs|ci] [--format pretty|html|json|markdown|sarif|github] [--fail-on never|warn|fail] [--config <file>] [--title <text>] [--notes <text>] [--out <file>] [--contact <https-url>] [--allow-local] [--explain] [--quiet|-q] [--no-color]
-crawlvet diff <before> <after> [--profile auto|saas|publisher|docs|ci] [--format pretty|html|json|markdown|github] [--fail-on never|regression|any-change] [--config <file>] [--label <text>] [--title <text>] [--notes <text>] [--allow-target-mapping] [--allow-local] [--contact <https-url>] [--save-before <file>] [--save-after <file>] [--out <file>] [--quiet|-q] [--no-color]
-crawlvet robots <file-or-url|-> [...] [--paths /,/blog] [--explain] [--format pretty|json|markdown] [--allow-local] [--out <file>] [--quiet|-q] [--no-color]
-crawlvet ads <file|-> [...] [--format pretty|json|markdown] [--out <file>] [--quiet|-q] [--no-color]
+crawlvet diff <before> <after> [--profile auto|saas|publisher|docs|ci] [--format pretty|html|json|markdown|github] [--fail-on never|regression|any-change] [--config <file>] [--label <text>] [--title <text>] [--notes <text>] [--allow-target-mapping] [--allow-local] [--explain] [--contact <https-url>] [--save-before <file>] [--save-after <file>] [--out <file>] [--quiet|-q] [--no-color]
+crawlvet robots <file-or-url|-> [...] [--paths /,/blog] [--explain] [--fail-on never|issue] [--format pretty|json|markdown] [--allow-local] [--out <file>] [--quiet|-q] [--no-color]
+crawlvet ads <file|-> [...] [--fail-on never|issue] [--format pretty|json|markdown] [--out <file>] [--quiet|-q] [--no-color]
 crawlvet playbook [id|key|all] [--format pretty|json|markdown] [--out <file>] [--quiet|-q] [--no-color]
-crawlvet batch --reports <dir> [--format json|csv] [--out <file>] [--quiet|-q]
+crawlvet batch --reports <dir> [--format json|csv|html|markdown] [--sort attention|domain|fail|unknown|checked-at] [--fail-on never|warn|fail] [--title <text>] [--notes <text>] [--out <file>] [--quiet|-q]
 crawlvet render <report.json> [--format pretty|html|json|markdown|sarif|github] [--title <text>] [--notes <text>] [--explain] [--out <file>] [--quiet|-q] [--no-color]
 crawlvet help [command] | --help | -h | --version | -v
 ```
@@ -31,7 +31,7 @@ Notes:
 - Markdown table rendering escapes pipes, line breaks, and markup safely across reports, diffs, PR comments, and `$GITHUB_STEP_SUMMARY`.
 - `robots` and `ads` accept stdin (`-`) or multiple positional arguments (never mixed together).
 - `--allow-target-mapping` permits diffing reports from different targets/domains.
-- `--format html` emits a self-contained portable HTML report (strict CSP `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';`, `0` `<script>`, `0` external requests; sample `site/public/examples/report.html` is `39,978` bytes).
+- `--format html` emits a self-contained portable HTML report featuring 4 pure inline SVG executive charts (Verdict Shift, Honest Coverage Meter, Staged Latency Breakdown, Grouped 10-Bot Access Matrix; strict CSP `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';`, `0` `<script>`, `0` external requests; sample `site/public/examples/report.html` is `66,059` bytes). `crawlvet batch --format html` emits a multi-site agency portfolio HTML dashboard.
 - `--quiet` / `-q` suppresses passing/chatter output in `pretty` mode without altering JSON/CSV stdout, and suppresses the localhost `--allow-local` hint on `stderr`.
 - Running `crawlvet check http://127.0.0.1:3000` without `--allow-local` keeps Checker v3 JSON/HTML/SARIF/Markdown pure on `stdout` (`UNKNOWN` / `ssrf`) and prints a one-line `stderr` hint suggesting `--allow-local` (suppressed by `--quiet` / `-q`).
 - Exit codes: `0` clean / below threshold (`UNKNOWN` and `NOT_APPLICABLE` never fail) · `1` runtime error · `2` invalid CLI usage or config · `3` policy threshold or expectation triggered.
@@ -95,7 +95,7 @@ Key v3 rules: WAF/paywall/budget/robots/JS-only → `UNKNOWN` with `unknownReaso
 - `schemas/report.v3.schema.json`: `CheckReport` v3 (`schemaVersion: "3"`, `checkSetVersion: "v3"`, `maxRequests: 10`, `results[20]`).
 - `schemas/diff.v1.schema.json`: `ReportDiff` v1 (`REGRESSION`, `IMPROVEMENT`, `COVERAGE_LOST`, `COVERAGE_GAINED`, `UNCHANGED`, `NOT_COMPARABLE`).
 - `schemas/config.v1.schema.json`: `CrawlVetConfig` v1.
-- SDK (`crawlvet`, `packages/cli/dist/sdk.js` + self-contained `packages/cli/dist/sdk.d.ts`, zero `TS7016`, zero `@crawlvet/*` refs): `checkUrl`, `compareReports`, `validateConfig`, `resolveEffectivePolicy`, `evaluatePolicy`, `renderCheckHtmlReport`, `renderDiffHtmlReport`, polymorphic `renderHtmlReport(input, options?)` (`CheckReport | ReportDiff | ReportViewModel`), `getPlaybook`, `getAllPlaybooks`, `CLI_VERSION`.
+- SDK (`crawlvet` and `crawlvet/sdk`, `packages/cli/dist/sdk.js` + self-contained `packages/cli/dist/sdk.d.ts`, zero `TS7016`, zero `@crawlvet/*` refs): `checkUrl`, `checkDirectory`, `compareReports`, `validateConfig`, `resolveEffectivePolicy`, `evaluatePolicy`, `renderCheckHtmlReport`, `renderDiffHtmlReport`, polymorphic `renderHtmlReport(input, options?)` (`CheckReport | ReportDiff | ReportViewModel`), `renderReportCharts`, `renderPortfolioHtmlReport`, `getPlaybook`, `getAllPlaybooks`, `CLI_VERSION`.
 
 ## MCP server (`crawlvet-mcp@1.0.0`, `server.json`: `io.github.shivammodiin/crawlvet`, `glama.json`)
 
@@ -118,16 +118,16 @@ Error semantics (`diff_reports`): malformed report objects return `isError: true
 JavaScript action (`runs.using: 'node24'`, `main: 'packages/cli/action/dist/run.mjs'`) executing the minified committed self-contained Action bundle (zero `node_modules`, zero install step) with hardened `$GITHUB_STEP_SUMMARY` escaping.
 Inputs: `mode`, `target`, `base-url`, `baseline-path` (deprecated alias `before`), `after`, `config`, `profile`, `fail-on` (default `fail`), `allow-local`, `allow-target-mapping`, `contact`, `label`, `title`, `notes`, `comment-on-pr` (default `'false'`, preserves `contents: read`), `comment-id`, `json-file`, `html-file`, `sarif-file`, `annotations`, `summary`, `node-version` (default `'24'`, deprecated and ignored).
 Outputs: `status`, `fail-count`, `warn-count`, `regression-count`, `report-json-path`, `report-html-path`, `pr-comment-url` (+ compat `exit-code`, `report-path`, `sarif-path`).
-Examples (`actions/upload-artifact@v7`): `examples/nextjs-pr-preview.yml`, `examples/astro-static-preview.yml`, `examples/scheduled-site-check.yml`.
+Examples: `examples/nextjs-pr-preview.yml`, `examples/astro-static-preview.yml`, `examples/scheduled-site-check.yml`, `examples/vercel-netlify-preview-diff.yml`, `examples/gitlab-ci.yml`, `examples/lint-staged.json`, `examples/preview-test.spec.ts`. Guides: `docs/scenarios.md`.
 
 ## Offline browser tools & Markdown twins (`https://shivammodiin.github.io/crawlvet/`)
 
 Open Graph card: `/og.png` (`1200×630` PNG). Citation metadata: `CITATION.cff` (`CFF 1.2.0`).
-- `/compare/` (`index.md`): offline JSON diff workbench with 4 synthetic scenarios (`#example=accidental-noindex`, `#example=wordpress-plugin-update`, `#example=coverage-lost`, `#example=clean-release`), pure-DOM Diff Explorer, PR/Slack Markdown copy, and BOM-safe UTF-8/UTF-16 JSON reading.
+- `/compare/` (`index.md`): dual-mode offline JSON workbench (1-file inspect or 2-file multi-drop auto-sort + Swap + cross-host prod-vs-staging toggle), 4 inline SVG charts, 4 synthetic scenarios (`#example=accidental-noindex`, `#example=wordpress-plugin-update`, `#example=coverage-lost`, `#example=clean-release`), pure-DOM Diff Explorer, 4 client-side exports (Portable HTML, Diff/Report JSON, PR/Slack Markdown, Plain-English Client Email), and BOM-safe UTF-8/UTF-16 JSON reading.
 - `/robots-txt-checker/` (`index.md`): bundled directly from `@crawlvet/checker` `analyzeRobotsTxt`, winning-rule inspector, line jump, 4 presets, and `expect.robots` config export.
 - `/ads-txt-checker/` (`index.md`): BOM-safe structural linter, clickable `Line N` jumps, active line highlight strip, and `expect.adsTxt.requiredLines` config export.
 - `/config-builder/` (`index.md`): interactive `config.v1` + GitHub Actions YAML + CLI builder validated live with `@crawlvet/core` (`validateConfig`, 4 presets).
-- `/playbooks/` (`index.md`), `/study/200-site-crawler-report/` (`index.md`), `/index.md`, `/examples/report.html` (`39,978` bytes, `0` `<script>`).
+- `/playbooks/` (`index.md`), `/study/200-site-crawler-report/` (`index.md`), `/index.md`, `/examples/report.html` (`66,059` bytes, `0` `<script>`).
 
 ## 200-site aggregate study (Tranco `ZZ79G`, December 26, 2026)
 

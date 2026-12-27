@@ -15,8 +15,17 @@ export type DiffFormat = (typeof DIFF_FORMATS)[number];
 export const SIMPLE_FORMATS = ['pretty', 'json', 'markdown'] as const;
 export type SimpleFormat = (typeof SIMPLE_FORMATS)[number];
 
-export const BATCH_FORMATS = ['json', 'csv'] as const;
+export const BATCH_FORMATS = ['json', 'csv', 'html', 'markdown'] as const;
 export type BatchFormat = (typeof BATCH_FORMATS)[number];
+
+export const BATCH_SORT_OPTIONS = ['attention', 'domain', 'fail', 'unknown', 'checked-at'] as const;
+export type BatchSort = (typeof BATCH_SORT_OPTIONS)[number];
+
+export const BATCH_FAIL_ON = ['never', 'warn', 'fail'] as const;
+export type BatchFailOn = (typeof BATCH_FAIL_ON)[number];
+
+export const LINT_FAIL_ON = ['never', 'issue'] as const;
+export type LintFailOn = (typeof LINT_FAIL_ON)[number];
 
 export const CHECK_FAIL_ON = ['warn', 'fail', 'never'] as const;
 export type CheckFailOn = (typeof CHECK_FAIL_ON)[number];
@@ -61,6 +70,7 @@ export interface DiffCommand {
   notes?: string;
   allowLocal: boolean;
   allowTargetMapping: boolean;
+  explain: boolean;
   out?: string;
   noColor: boolean;
   quiet: boolean;
@@ -72,6 +82,7 @@ export interface RobotsCommand {
   sources: string[];
   paths: string[];
   format: SimpleFormat;
+  failOn: LintFailOn;
   allowLocal: boolean;
   explain: boolean;
   out?: string;
@@ -84,6 +95,7 @@ export interface AdsCommand {
   file: string;
   files: string[];
   format: SimpleFormat;
+  failOn: LintFailOn;
   out?: string;
   noColor: boolean;
   quiet: boolean;
@@ -102,6 +114,10 @@ export interface BatchCommand {
   kind: 'batch';
   reportsDir: string;
   format: BatchFormat;
+  sort?: BatchSort;
+  failOn: BatchFailOn;
+  title?: string;
+  notes?: string;
   out?: string;
   quiet: boolean;
 }
@@ -463,7 +479,7 @@ function parseDiff(tokens: string[]): ParseResult {
       'notes',
       'out',
     ],
-    booleans: ['allow-local', 'no-color', 'quiet', 'allow-target-mapping'],
+    booleans: ['allow-local', 'explain', 'no-color', 'quiet', 'allow-target-mapping'],
     shortBooleans: { q: 'quiet' },
   };
   const raw = parseRaw(tokens, spec, 'diff');
@@ -547,6 +563,7 @@ function parseDiff(tokens: string[]): ParseResult {
       ...(notes.value !== undefined ? { notes: notes.value } : {}),
       allowLocal: raw.booleans.has('allow-local'),
       allowTargetMapping: raw.booleans.has('allow-target-mapping'),
+      explain: raw.booleans.has('explain'),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
       quiet: raw.booleans.has('quiet'),
@@ -556,7 +573,7 @@ function parseDiff(tokens: string[]): ParseResult {
 
 function parseRobots(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['paths', 'format', 'out'],
+    values: ['paths', 'format', 'fail-on', 'out'],
     booleans: ['allow-local', 'explain', 'no-color', 'quiet'],
     shortBooleans: { q: 'quiet' },
   };
@@ -593,6 +610,10 @@ function parseRobots(tokens: string[]): ParseResult {
   if (!format.ok) {
     return format;
   }
+  const failOn = requireOneOf('fail-on', raw.values.get('fail-on'), LINT_FAIL_ON, 'never');
+  if (!failOn.ok) {
+    return failOn;
+  }
   const pathsRaw = raw.values.get('paths');
   const paths = pathsRaw === undefined ? ['/'] : normalizePathList(pathsRaw);
   if (paths.length === 0) {
@@ -606,6 +627,7 @@ function parseRobots(tokens: string[]): ParseResult {
       sources: raw.positionals,
       paths,
       format: format.value,
+      failOn: failOn.value,
       allowLocal: raw.booleans.has('allow-local'),
       explain: raw.booleans.has('explain'),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
@@ -617,7 +639,7 @@ function parseRobots(tokens: string[]): ParseResult {
 
 function parseAds(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['format', 'out'],
+    values: ['format', 'fail-on', 'out'],
     booleans: ['no-color', 'quiet'],
     shortBooleans: { q: 'quiet' },
   };
@@ -648,6 +670,10 @@ function parseAds(tokens: string[]): ParseResult {
   if (!format.ok) {
     return format;
   }
+  const failOn = requireOneOf('fail-on', raw.values.get('fail-on'), LINT_FAIL_ON, 'never');
+  if (!failOn.ok) {
+    return failOn;
+  }
   return {
     ok: true,
     command: {
@@ -655,6 +681,7 @@ function parseAds(tokens: string[]): ParseResult {
       file,
       files: raw.positionals,
       format: format.value,
+      failOn: failOn.value,
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
       quiet: raw.booleans.has('quiet'),
@@ -697,7 +724,7 @@ function parsePlaybook(tokens: string[]): ParseResult {
 
 function parseBatch(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['reports', 'format', 'out'],
+    values: ['reports', 'format', 'sort', 'fail-on', 'title', 'notes', 'out'],
     booleans: ['quiet'],
     shortBooleans: { q: 'quiet' },
   };
@@ -719,12 +746,37 @@ function parseBatch(tokens: string[]): ParseResult {
   if (!format.ok) {
     return format;
   }
+  const sortRaw = raw.values.get('sort');
+  let sort: BatchSort | undefined;
+  if (sortRaw !== undefined) {
+    const parsedSort = requireOneOf('sort', sortRaw, BATCH_SORT_OPTIONS, 'attention');
+    if (!parsedSort.ok) {
+      return parsedSort;
+    }
+    sort = parsedSort.value;
+  }
+  const failOn = requireOneOf('fail-on', raw.values.get('fail-on'), BATCH_FAIL_ON, 'never');
+  if (!failOn.ok) {
+    return failOn;
+  }
+  const title = validateMetaFlag('title', raw.values.get('title'), MAX_TITLE_CHARS, false);
+  if (!title.ok) {
+    return title;
+  }
+  const notes = validateMetaFlag('notes', raw.values.get('notes'), MAX_NOTES_CHARS, true);
+  if (!notes.ok) {
+    return notes;
+  }
   return {
     ok: true,
     command: {
       kind: 'batch',
       reportsDir,
       format: format.value,
+      ...(sort !== undefined ? { sort } : {}),
+      failOn: failOn.value,
+      ...(title.value !== undefined ? { title: title.value } : {}),
+      ...(notes.value !== undefined ? { notes: notes.value } : {}),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       quiet: raw.booleans.has('quiet'),
     },

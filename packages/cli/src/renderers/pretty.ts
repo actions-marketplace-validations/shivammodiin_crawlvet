@@ -321,9 +321,10 @@ function diffKindOrder(kind: string): number {
 
 export function renderPrettyDiff(
   diff: CliDiff,
-  options: { colors?: Colors; quiet?: boolean } = {},
+  options: { colors?: Colors; quiet?: boolean; explain?: boolean } = {},
 ): string {
   const colors = defaultColors(options.colors);
+  const explain = options.explain === true;
   const changed = diff.entries
     .filter((entry) => entry.kind !== 'UNCHANGED')
     .slice()
@@ -331,6 +332,22 @@ export function renderPrettyDiff(
       const order = diffKindOrder(a.kind) - diffKindOrder(b.kind);
       return order !== 0 ? order : a.id - b.id;
     });
+
+  const appendDiffExplain = (target: string[], entryId: number, kind: string): void => {
+    if (!explain || (kind !== 'REGRESSION' && kind !== 'COVERAGE_LOST')) {
+      return;
+    }
+    const hint = explainHintForId(entryId);
+    if (hint === undefined) {
+      return;
+    }
+    target.push(`    ${colors.cyan('Why:')}`);
+    target.push(...wrapText(hint.why, 100, '      '));
+    target.push(`    ${colors.cyan('Expected signal:')}`);
+    target.push(...wrapText(hint.expectedSignal, 100, '      '));
+    target.push(`    ${colors.cyan('Rollback:')}`);
+    target.push(...wrapText(hint.rollback, 100, '      '));
+  };
 
   if (options.quiet === true) {
     const quietLines: string[] = [];
@@ -351,6 +368,7 @@ export function renderPrettyDiff(
       if (entry.message !== undefined) {
         quietLines.push(...wrapText(sanitizeTerminalText(entry.message), 100, '    '));
       }
+      appendDiffExplain(quietLines, entry.id, entry.kind);
     }
     for (const entry of diff.pageChanges) {
       const paint = diffKindColor(entry.kind, colors);
@@ -439,6 +457,7 @@ export function renderPrettyDiff(
       if (entry.message !== undefined) {
         lines.push(...wrapText(sanitizeTerminalText(entry.message), 100, '    '));
       }
+      appendDiffExplain(lines, entry.id, entry.kind);
     }
   }
 

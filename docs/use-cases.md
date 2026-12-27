@@ -2,6 +2,7 @@
 
 Task-specific guides live in focused documents:
 
+- **6 end-to-end real-world scenarios (Start Here):** [docs/scenarios.md](scenarios.md)
 - **Quick CLI usage, `./dist` offline checks & flags:** [docs/quickstart.md](quickstart.md)
 - **Before/after deployment diffs (JSON, URLs, mixed, build dirs) & offline `/compare/`:** [docs/compare-deployments.md](compare-deployments.md)
 - **Declarative CI policy (`crawlvet.config.json`) & `/config-builder/`:** [docs/configuration.md](configuration.md)

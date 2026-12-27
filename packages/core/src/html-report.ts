@@ -4,6 +4,7 @@
  * responsive light/dark CSS, print rules for A4/US Letter, and accessible native disclosures.
  */
 
+import { CHART_STYLES, renderReportCharts } from './html-charts.ts';
 import { escapeAttr, escapeHtml as escapeRawHtml, safeHref } from './html-escape.ts';
 import type { ExpectationViolation, IgnoredFinding } from './policy.ts';
 import {
@@ -93,7 +94,8 @@ tr:last-child td{border-bottom:0}
 .muted{color:var(--muted)}
 .empty{border:1px dashed var(--border);border-radius:8px;padding:10px 12px;color:var(--muted);font-size:.88rem;background:var(--surface)}
 .foot{border-top:1px solid var(--border);padding-top:10px;margin-top:20px;font-size:.8rem;color:var(--muted)}
-@media print{@page{margin:12mm}:root{--bg:#FFFFFF;--ink:#17212B;--muted:#4A5A6B;--surface:#F6F8FA;--surface2:#EEF2F6;--border:#D7DEE6;--accent:#0F4C81;--pass-fg:#14532D;--pass-bg:#ECFDF3;--pass-bd:#86EFAC;--warn-fg:#7C2D12;--warn-bg:#FFF7ED;--warn-bd:#FDBA74;--fail-fg:#7F1D1D;--fail-bg:#FEF2F2;--fail-bd:#FCA5A5;--unk-fg:#3B2F63;--unk-bg:#F5F3FF;--unk-bd:#C4B5FD;--na-fg:#334155;--na-bg:#F1F5F9;--na-bd:#CBD5E1;--synth-fg:#713F12;--synth-bg:#FEF9C3;--synth-bd:#EAB308}body{padding:0;font-size:10pt}.card,.cov-box,.notes-box,tr,.stat,.verdict{break-inside:avoid;page-break-inside:avoid}.table-wrap{overflow:visible}table{min-width:0;font-size:8.5pt}details[data-print-open]::details-content{display:block;content-visibility:visible}details[data-print-open]>.det-body{display:block}}`;
+@media print{@page{margin:12mm}:root{--bg:#FFFFFF;--ink:#17212B;--muted:#4A5A6B;--surface:#F6F8FA;--surface2:#EEF2F6;--border:#D7DEE6;--accent:#0F4C81;--pass-fg:#14532D;--pass-bg:#ECFDF3;--pass-bd:#86EFAC;--warn-fg:#7C2D12;--warn-bg:#FFF7ED;--warn-bd:#FDBA74;--fail-fg:#7F1D1D;--fail-bg:#FEF2F2;--fail-bd:#FCA5A5;--unk-fg:#3B2F63;--unk-bg:#F5F3FF;--unk-bd:#C4B5FD;--na-fg:#334155;--na-bg:#F1F5F9;--na-bd:#CBD5E1;--synth-fg:#713F12;--synth-bg:#FEF9C3;--synth-bd:#EAB308}body{padding:0;font-size:10pt}.card,.cov-box,.notes-box,tr,.stat,.verdict{break-inside:avoid;page-break-inside:avoid}.table-wrap{overflow:visible}table{min-width:0;font-size:8.5pt}details[data-print-open]::details-content{display:block;content-visibility:visible}details[data-print-open]>.det-body{display:block}}
+${CHART_STYLES}`;
 
 function renderSafeUrlOrCode(raw: string): string {
   const safe = safeHref(raw);
@@ -448,6 +450,8 @@ function renderViewModelDocument(
     viewModel.notes && viewModel.notes.length > 0
       ? `<section id="sec-notes" aria-labelledby="sec-notes-heading"><div class="notes-box"><h2 id="sec-notes-heading">Report Notes</h2>${viewModel.notes.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join('')}</div></section>`
       : '';
+  const charts = renderReportCharts(viewModel);
+  const visualsSectionHtml = `<section aria-labelledby="sec-visuals"><h2 id="sec-visuals">Visual Comparison &amp; Evidence Charts</h2><div class="cv-chart-grid"><div class="cv-chart-card"><h3>${viewModel.mode === 'diff' ? 'Before vs After Verdict Shift' : 'Check Verdict Breakdown'}</h3><p class="cv-chart-sub">Observed status mix across all checks${viewModel.mode === 'diff' ? ' with net transition deltas' : ''}.</p>${charts.verdictShiftSvg}</div><div class="cv-chart-card"><h3>Honest Evidence Coverage</h3><p class="cv-chart-sub">Verified checks vs unobserved (UNKNOWN) — never a fake 0–100 score.</p>${charts.coverageMeterSvg}</div></div><div class="cv-chart-card"><h3>Staged Latency Breakdown (ms)</h3><p class="cv-chart-sub">DNS, TCP, and TLS handshake vs post-TLS response wait.</p>${charts.latencyBreakdownSvg}</div></section>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -470,9 +474,10 @@ function renderViewModelDocument(
 </header>
 ${notesSectionHtml}
 <section aria-labelledby="sec-summary"><h2 id="sec-summary">Summary</h2><div class="grid">${countersHtml}</div></section>
+${visualsSectionHtml}
 <section aria-labelledby="sec-attention"><h2 id="sec-attention">${viewModel.mode === 'diff' ? 'Attention — Regressions &amp; Active Issues' : 'Attention — FAIL &amp; WARN Checks'}</h2>${attentionHtml}</section>
 ${coverageSectionHtml}
-<section aria-labelledby="sec-bots"><h2 id="sec-bots">Bot Access Matrix (robots.txt)</h2>${renderBotMatrix(viewModel.botMatrix, viewModel.mode)}${llmsHtml}${pageChangesHtml}</section>
+<section aria-labelledby="sec-bots"><h2 id="sec-bots">Bot Access Matrix (robots.txt)</h2><div class="cv-chart-card cv-chart-spaced"><h3>Grouped 10-Bot Access Matrix</h3><p class="cv-chart-sub">Search, Ads (ignores wildcard User-agent: *), and AI crawler rules with winning line traces.</p>${charts.botMatrixSvg}</div>${renderBotMatrix(viewModel.botMatrix, viewModel.mode)}${llmsHtml}${pageChangesHtml}</section>
 ${policySectionHtml}
 <section aria-labelledby="sec-details"><h2 id="sec-details">Additional Details</h2>${detailsSections}</section>
 <footer class="foot">Self-contained CrawlVet portable report &middot; zero JavaScript &middot; zero external requests &middot; zero telemetry.</footer>

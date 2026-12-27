@@ -39,17 +39,17 @@ Checker self-audit from the December 26, 2026 aggregate study: `38.94%–45.37%`
 
 ### CLI & SDK
 
-- Added `crawlvet` 1.0.0: `init`, `check` (URL, domain, or offline `./dist` with `--base-url`), `diff` (JSON, two URLs, mixed JSON + URL, or two build dirs with `--save-before` / `--save-after`), `robots` (with `--explain` winning-rule line traces), `ads`, `playbook`, `batch`, `render`, `help` and `--version`.
+- Added `crawlvet` 1.0.0: `init`, `check` (URL, domain, or offline `./dist` with `--base-url`), `diff` (JSON, two URLs, mixed JSON + URL, or two build dirs with `--save-before` / `--save-after` and `--explain`), `robots` (with `--explain` winning-rule line traces and opt-in `--fail-on issue`), `ads` (with opt-in `--fail-on issue`), `playbook`, `batch` (`--format json|csv|html|markdown`, `--sort`, `--fail-on`, `--title`/`--notes`), `render`, `help` and `--version`.
 - Deterministic exit codes: `0` clean/below threshold, `1` runtime error, `2` usage/config error, `3` `--fail-on` / config policy threshold triggered.
-- Output formats: pretty terminal (with `--explain`), portable zero-JS HTML (`--format html`, plus `--title` and `--notes` agency/client branding), JSON, Markdown, SARIF 2.1.0 and GitHub Actions annotations.
+- Output formats: pretty terminal (with `--explain`), portable zero-JS HTML (`--format html` featuring 4 pure inline SVG comparison graphs plus `--title` and `--notes` agency/client branding), multi-site agency portfolio HTML (`batch --format html`), JSON, Markdown, SARIF 2.1.0 and GitHub Actions annotations.
 - BOM-safe UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM decoding across all file and stdin (`-`) readers, plus multi-file positional input for `robots` and `ads`.
-- Typed ESM SDK (`dist/sdk.js` + self-contained `dist/sdk.d.ts`, zero `TS7016`, polymorphic `renderHtmlReport`).
+- Typed ESM SDK (`crawlvet` and `crawlvet/sdk`, `dist/sdk.js` + self-contained `dist/sdk.d.ts`, zero `TS7016`, polymorphic `renderHtmlReport`, `renderReportCharts`, `renderPortfolioHtmlReport`).
 
 ### SARIF and GitHub Action
 
 - SARIF 2.1.0 output with rules `CV001`–`CV020`, playbook help text, coverage summaries and only `WARN`/`FAIL` results.
 - Self-contained `node24` GitHub Action (`action.yml` + committed `packages/cli/action/dist/run.mjs`) supporting `check` and `diff` modes, `base-url`, `config`, `fail-on` thresholds, `allow-local`, `allow-target-mapping`, `title`, `notes`, opt-in `comment-on-pr` (default `'false'`, preserves `contents: read`) with `comment-id` and `pr-comment-url` output, portable HTML/SARIF/JSON artifacts, workflow annotations, and hardened `$GITHUB_STEP_SUMMARY` escaping.
-- Added three copy-paste workflows in `examples/` (`actions/upload-artifact@v7`, `actions/cache@v5` in scheduled check): `nextjs-pr-preview.yml`, `astro-static-preview.yml`, and `scheduled-site-check.yml`.
+- Added seven copy-paste workflows and toolchain recipes in `examples/`: `nextjs-pr-preview.yml`, `astro-static-preview.yml`, `scheduled-site-check.yml`, `vercel-netlify-preview-diff.yml`, `gitlab-ci.yml`, `lint-staged.json`, and `preview-test.spec.ts`.
 
 ### MCP server
 
@@ -61,11 +61,11 @@ Checker self-audit from the December 26, 2026 aggregate study: `38.94%–45.37%`
 
 - Added strict JSON Schemas (draft 2020-12): `schemas/report.v3.schema.json`, `schemas/diff.v1.schema.json`, and `schemas/config.v1.schema.json` (with optional `"$schema"` autocomplete) using `additionalProperties: false`.
 - Added registry and citation metadata: `server.json` (`io.github.shivammodiin/crawlvet`), `glama.json`, and `CITATION.cff` (`CFF 1.2.0`).
-- Added canonical documentation: `README.md`, `ARCHITECTURE.md`, `docs/roadmap.md`, `docs/quickstart.md`, `docs/compare-deployments.md`, `docs/configuration.md`, `docs/checks.md`, `docs/github-actions.md`, `docs/mcp.md`, `docs/sdk.md`, `docs/wordpress-maintenance.md`, `docs/robots-and-ai-crawlers.md`, `docs/troubleshooting.md`, `docs/methodology.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `LICENSE` (MIT, CrawlVet Contributors).
+- Added canonical documentation: `README.md` (with looping walkthrough `docs/assets/demo.gif`, 6-scenario router, trust strip, and 10-tool comparison), `docs/scenarios.md`, `ARCHITECTURE.md`, `docs/roadmap.md`, `docs/quickstart.md`, `docs/compare-deployments.md`, `docs/configuration.md`, `docs/checks.md`, `docs/github-actions.md`, `docs/mcp.md`, `docs/sdk.md`, `docs/wordpress-maintenance.md`, `docs/robots-and-ai-crawlers.md`, `docs/troubleshooting.md`, `docs/methodology.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `LICENSE` (MIT, CrawlVet Contributors).
 - Added AI-agent discovery pack: `llms.txt`, `llms-full.txt`, and `SKILL.md` (with build-time HTTPS link rewriting and self-checks in `site/build.mjs`).
 - Flagship zero-dependency static site (`site/build.mjs` → `site/dist/`, 7 HTML routes + 7 clean plain-Markdown `.md` twins, WCAG 2.2 AA):
-  - Landing page with 57-word direct-answer lede, 6-tab persona switcher, 6 empirical proof cards, fair paid-vs-OSS comparison table, and 10-question AEO FAQ + linked JSON-LD.
-  - Offline `/compare/` workbench with 4 synthetic demos (including `wordpress-plugin-update`), pure-DOM Diff Explorer, 1-click PR/Slack Markdown copy, and BOM-safe JSON upload.
+  - Landing page with 51-word plain-English direct-answer lede, above-the-fold interactive 1-click disaster mini-simulator, 3-step plain-English flow, 6-scenario workflow selector, 6-badge trust verification strip, 6 empirical proof cards, 10-tool fair comparison table, and 12-question AEO FAQ + linked JSON-LD.
+  - Dual-mode offline `/compare/` workbench (single-file inspection OR two-file multi-drop auto-sort + Swap + 1-click cross-host staging-vs-prod toggle), 4 zero-JS inline SVG comparison graphs, 4 synthetic demos (including `wordpress-plugin-update`), pure-DOM Diff Explorer with expandable fix playbooks, 4 client-side exports (Portable HTML, Diff/Report JSON, PR/Slack Markdown, Plain-English Client Email), and BOM-safe JSON upload.
   - `/robots-txt-checker/` bundled directly from `@crawlvet/checker` `analyzeRobotsTxt` with winning-rule inspector, line jump, 4 presets, and `expect.robots` config export.
   - `/ads-txt-checker/` with UTF-8 BOM stripping, clickable `Line N` jump + active line strip, and `expect.adsTxt.requiredLines` config export.
   - New `/config-builder/` route with 4 starter presets, live `@crawlvet/core` `validateConfig()`, and copy/download tabs for `crawlvet.config.json`, `.github/workflows/crawlvet.yml`, and CLI commands.

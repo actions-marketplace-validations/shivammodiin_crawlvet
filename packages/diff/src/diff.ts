@@ -183,6 +183,24 @@ export interface DiffableBot {
   readonly allowedPaths?: Readonly<Record<string, boolean | null>>;
 }
 
+/** Winning `Allow` or `Disallow` rule line in a diffable `robots.txt` trace. */
+export interface DiffableRobotsWinningRule {
+  readonly directive: 'Allow' | 'Disallow';
+  readonly pattern: string;
+  readonly line: number;
+}
+
+/** Per-bot `robots.txt` decision trace preserved on diffable check reports. */
+export interface DiffableRobotsTrace {
+  readonly bot: string;
+  readonly path: string;
+  readonly allowed: boolean;
+  readonly matchedGroup: string | null;
+  readonly matchedGroupLine: number | null;
+  readonly winningRule: DiffableRobotsWinningRule | null;
+  readonly reason: string;
+}
+
 export interface DiffableRobots {
   readonly fetched?: boolean;
   readonly status?: number;
@@ -191,6 +209,8 @@ export interface DiffableRobots {
   readonly googlebotAllowedHome?: boolean;
   readonly sitemaps?: readonly string[];
   readonly bots?: readonly DiffableBot[];
+  readonly traces?: readonly DiffableRobotsTrace[];
+  readonly warnings?: readonly string[];
 }
 
 export interface DiffableAdsTxt {

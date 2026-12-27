@@ -42,17 +42,20 @@ npx crawlvet@1.0.0 playbook 17 --format markdown  # sitemap XML validity and 404
 
 Each playbook provides WordPress, Cloudflare, and generic steps, an expected re-check signal, a verification window (`T+3`, `T+7`, or `T+14` days), and a rollback hint.
 
-## Agency batch summary
+## Agency portfolio HTML dashboard & batch summary
 
-For multiple client sites, capture one v3 JSON file per site and produce a portfolio CSV:
+For multiple client sites, capture one v3 JSON file per site and generate ONE self-contained zero-JS portfolio HTML dashboard (`0` `<script>`, inline SVG health/coverage chart, worst-first triage table, per-site disclosures) — or export Markdown/CSV:
 
 ```bash
 mkdir -p reports
 for host in site-a.example site-b.example site-c.example; do
   npx crawlvet@1.0.0 check "https://$host" --format json --out "reports/$host.json"
 done
+npx crawlvet@1.0.0 batch --reports ./reports --format html --title "Monthly Client Portfolio" --fail-on fail --out portfolio.html
 npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
 ```
+
+Need to send a non-technical update email to an individual client? Drop `before.json` and `after.json` into [`/compare/`](https://shivammodiin.github.io/crawlvet/compare/) (`0` uploads) and click **Copy Plain-English Client Email**.
 
 Note: if a WordPress host sits behind a WAF that challenges non-JS clients, CrawlVet reports affected checks as `UNKNOWN` (`reason=waf`). Do not disable firewall rules globally; review `unknownReason` and decide whether to run checks from an allowed origin/CI runner or verify by hand.
 

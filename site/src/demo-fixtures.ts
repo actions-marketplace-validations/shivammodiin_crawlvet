@@ -14,6 +14,7 @@ import type {
   CheckReportLike,
   DiffableBot,
   DiffableCheckResult,
+  DiffableRobotsTrace,
 } from '../../packages/diff/src/index.ts';
 
 export const EXAMPLE_ID = 'accidental-noindex';
@@ -71,6 +72,103 @@ function buildBots(googlebotAllowedHome: boolean): DiffableBot[] {
     { bot: 'GPTBot', group: 'ai_training', allowedHome: false },
     { bot: 'ClaudeBot', group: 'ai_training', allowedHome: true },
     { bot: 'CCBot', group: 'ai_training', allowedHome: false },
+  ];
+}
+
+function buildTraces(googlebotAllowedHome: boolean): DiffableRobotsTrace[] {
+  return [
+    {
+      bot: 'Googlebot',
+      path: '/',
+      allowed: googlebotAllowedHome,
+      matchedGroup: googlebotAllowedHome ? '*' : 'Googlebot',
+      matchedGroupLine: googlebotAllowedHome ? 1 : 4,
+      winningRule: googlebotAllowedHome
+        ? { directive: 'Allow', pattern: '/', line: 2 }
+        : { directive: 'Disallow', pattern: '/', line: 5 },
+      reason: 'matched_rule',
+    },
+    {
+      bot: 'AdsBot-Google',
+      path: '/',
+      allowed: true,
+      matchedGroup: null,
+      matchedGroupLine: null,
+      winningRule: null,
+      reason: 'special_bot_ignores_wildcard',
+    },
+    {
+      bot: 'Mediapartners-Google',
+      path: '/',
+      allowed: true,
+      matchedGroup: null,
+      matchedGroupLine: null,
+      winningRule: null,
+      reason: 'special_bot_ignores_wildcard',
+    },
+    {
+      bot: 'OAI-SearchBot',
+      path: '/',
+      allowed: true,
+      matchedGroup: '*',
+      matchedGroupLine: 1,
+      winningRule: { directive: 'Allow', pattern: '/', line: 2 },
+      reason: 'matched_rule',
+    },
+    {
+      bot: 'ChatGPT-User',
+      path: '/',
+      allowed: true,
+      matchedGroup: '*',
+      matchedGroupLine: 1,
+      winningRule: { directive: 'Allow', pattern: '/', line: 2 },
+      reason: 'matched_rule',
+    },
+    {
+      bot: 'PerplexityBot',
+      path: '/',
+      allowed: true,
+      matchedGroup: '*',
+      matchedGroupLine: 1,
+      winningRule: { directive: 'Allow', pattern: '/', line: 2 },
+      reason: 'matched_rule',
+    },
+    {
+      bot: 'Google-Extended',
+      path: '/',
+      allowed: false,
+      matchedGroup: 'Google-Extended',
+      matchedGroupLine: 8,
+      winningRule: { directive: 'Disallow', pattern: '/', line: 9 },
+      reason: 'matched_rule',
+    },
+    {
+      bot: 'GPTBot',
+      path: '/',
+      allowed: false,
+      matchedGroup: 'GPTBot',
+      matchedGroupLine: 11,
+      winningRule: { directive: 'Disallow', pattern: '/', line: 12 },
+      reason: 'matched_rule',
+    },
+    {
+      bot: 'ClaudeBot',
+      path: '/',
+      allowed: true,
+      matchedGroup: '*',
+      matchedGroupLine: 1,
+      winningRule: { directive: 'Allow', pattern: '/', line: 2 },
+      reason: 'matched_rule',
+    },
+    {
+      bot: 'CCBot',
+      path: '/',
+      allowed: false,
+      matchedGroup: 'CCBot',
+      matchedGroupLine: 14,
+      winningRule: { directive: 'Disallow', pattern: '/', line: 15 },
+      reason: 'matched_rule',
+    },
   ];
 }
 
@@ -254,6 +352,7 @@ export const BEFORE_REPORT: CheckReportLike = {
     googlebotAllowedHome: true,
     sitemaps: ['https://example.test/sitemap.xml'],
     bots: buildBots(true),
+    traces: buildTraces(true),
   },
   adsTxt: {
     fetched: true,
@@ -484,6 +583,7 @@ export const AFTER_REPORT: CheckReportLike = {
     googlebotAllowedHome: false,
     sitemaps: ['https://example.test/sitemap.xml'],
     bots: buildBots(false),
+    traces: buildTraces(false),
   },
   adsTxt: {
     fetched: true,
@@ -662,6 +762,7 @@ export const COVERAGE_LOST_BEFORE: CheckReportLike = {
     googlebotAllowedHome: true,
     sitemaps: ['https://example.test/sitemap.xml'],
     bots: buildBots(true),
+    traces: buildTraces(true),
   },
   adsTxt: { fetched: true, present: true, status: 200, recordCount: 2, issueCount: 0 },
   llmsTxt: {
@@ -1218,6 +1319,7 @@ export const WORDPRESS_UPDATE_BEFORE: CheckReportLike = {
     googlebotAllowedHome: true,
     sitemaps: ['https://example.test/sitemap.xml'],
     bots: buildBots(true),
+    traces: buildTraces(true),
   },
   adsTxt: {
     fetched: true,
@@ -1418,6 +1520,7 @@ export const WORDPRESS_UPDATE_AFTER: CheckReportLike = {
     googlebotAllowedHome: true,
     sitemaps: ['https://example.test/sitemap.xml'],
     bots: buildBots(true),
+    traces: buildTraces(true),
   },
   adsTxt: {
     fetched: true,

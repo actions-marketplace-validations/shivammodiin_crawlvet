@@ -9,6 +9,8 @@ export {
   type DiffableCheckResult,
   type DiffablePage,
   type DiffableRobots,
+  type DiffableRobotsTrace,
+  type DiffableRobotsWinningRule,
   type DiffClass,
   isValidCheckReport,
   type PageDiffEntry,

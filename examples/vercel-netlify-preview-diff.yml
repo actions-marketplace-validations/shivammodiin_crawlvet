@@ -1,0 +1,53 @@
+# CrawlVet Vercel / Netlify Preview Deployment Diff
+#
+# Triggers automatically when Vercel or Netlify posts a successful preview `deployment_status`.
+# Compares live Production against the preview URL using `--allow-target-mapping` and fails on
+# accidental noindex, canonical host drift, robots.txt bot blocks, ads.txt wipes, or coverage loss.
+#
+# NOTE on auth-protected previews (Vercel Deployment Protection / Netlify password protection):
+# Password- or SSO-protected preview URLs return HTTP 401/403 to unauthenticated static HTTP fetches,
+# which CrawlVet honestly records as UNKNOWN / COVERAGE_LOST (never fake PASS). If your previews
+# require login, audit your local build output (`./out` or `./dist`) offline instead — see
+# `examples/astro-static-preview.yml` or `examples/nextjs-pr-preview.yml`.
+
+name: CrawlVet Preview Diff
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-diff:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment.environment != 'Production' &&
+      github.event.deployment_status.target_url != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (optional crawlvet.config.json)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Diff Production vs Preview URL
+        uses: shivammodiin/crawlvet@v1
+        with:
+          mode: diff
+          before: https://example.com
+          after: ${{ github.event.deployment_status.target_url }}
+          allow-target-mapping: 'true'
+          label: preview-${{ github.sha }}
+          fail-on: regression
+          title: Production vs Preview Deployment
+          notes: Read-only static HTTP diff triggered on deployment_status.
+          html-file: crawlvet-preview-diff.html
+
+      - name: Upload portable HTML diff report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crawlvet-preview-diff
+          path: crawlvet-preview-diff.html
+          retention-days: 14
