@@ -8,7 +8,7 @@ Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit 
 
 ```json
 {
-  "$schema": "https://crawlvet.dev/schemas/config.v1.schema.json",
+  "$schema": "./node_modules/crawlvet/schemas/config.v1.schema.json",
   "version": 1,
   "profile": "publisher",
   "criticalPaths": ["/", "/pricing", "/docs/getting-started"],
@@ -50,6 +50,7 @@ Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit 
 
 | Field | Contract |
 | --- | --- |
+| `$schema` | Optional string (`1–512` chars), ignored at runtime. Set to `"./node_modules/crawlvet/schemas/config.v1.schema.json"` for IDE autocomplete and validation. |
 | `version` | Required constant `1`. |
 | `profile` | Optional: `auto`, `saas`, `publisher`, `docs`, or `ci`. Note: `ci` defaults `failOn` to `fail` when neither CLI nor config sets it. |
 | `criticalPaths` | Optional array of `1–3` unique same-origin paths starting with `/` (no `//`, schemes, whitespace, backslashes, or control characters). |
@@ -74,6 +75,6 @@ A config file can **never**:
 - exceed `MAX_REQUESTS_PER_RUN = 10`;
 - inject cookies, custom spoofing headers, or proxies.
 
-Note: omit `$schema` if your editor validates with `additionalProperties: false` strictly against the local schema file, or use `schemas/config.v1.schema.json` directly in your IDE config (since the schema itself sets `additionalProperties: false` on the root object).
+A valid optional `"$schema"` string (`1–512` chars) is accepted for editor autocomplete and ignored at runtime; any other unknown key or malformed `$schema` value exits `2`.
 
 Next: [GitHub Actions](github-actions.md) · [Troubleshooting](troubleshooting.md)

@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "pnpm -r --if-present run build",
+    "build:action": "node packages/cli/action/build.mjs",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "vitest run",
     "lint": "biome check .",

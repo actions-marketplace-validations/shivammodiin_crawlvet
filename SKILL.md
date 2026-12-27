@@ -31,9 +31,9 @@ npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
 ## Safe target rules
 
 1. Public `http(s)` URLs and domains run with strict SSRF checks and connect-time IP pinning.
-2. Loopback targets (`localhost`, `127.0.0.1`, `[::1]`) require explicit `--allow-local` on the CLI only; private, link-local, metadata, and reserved ranges stay blocked.
+2. Loopback targets (`localhost`, `127.0.0.1`, `[::1]`) require explicit `--allow-local` on the CLI only; private, link-local, metadata, and reserved ranges stay blocked. Without `--allow-local`, `crawlvet check http://127.0.0.1:3000` keeps `stdout` pure (`UNKNOWN`/`ssrf`) and prints a one-line `stderr` hint (suppressed by `--quiet` / `-q`).
 3. `allowLocal` / `allow_local` is permanently forbidden in `crawlvet-mcp` (rejected with JSON-RPC `-32602`). Never ask MCP to check localhost.
-4. `crawlvet.config.json` (`schemas/config.v1.schema.json`) cannot enable `allowLocal`, weaken SSRF, bypass `robots.txt`, or raise the 10-request cap (forbidden keys exit `2`).
+4. `crawlvet.config.json` (`schemas/config.v1.schema.json`) accepts optional `"$schema"` (`1–512` chars, ignored at runtime) for editor autocomplete, and cannot enable `allowLocal`, weaken SSRF, bypass `robots.txt`, or raise the 10-request cap (unknown/forbidden keys exit `2`).
 5. Never bypass WAFs/CAPTCHA, spoof crawlers, or increase request volume.
 
 ## Exit codes and honest status interpretation
@@ -50,7 +50,7 @@ npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
 
 1. Save `before.json` (`check --format json --out before.json`).
 2. Apply one change and re-check to `after.json` with the same profile.
-3. Run `diff before.json after.json --fail-on regression --label <change>` (or MCP `diff_reports`).
+3. Run `diff before.json after.json --fail-on regression --label <change>` (or MCP `diff_reports`, where malformed inputs return `isError: true` + `INVALID_REPORT` while valid `NOT_COMPARABLE` diffs return `isError: false`).
 4. For every `WARN`/`FAIL`, fetch `crawlvet playbook <id>` (or MCP `get_fix_playbook`) and quote its expected signal, verification window, and rollback step.
 
 ## Never claim

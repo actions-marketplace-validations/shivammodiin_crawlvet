@@ -1,5 +1,7 @@
 # Publishes `crawlvet` and `crawlvet-mcp` to npm using OIDC Trusted Publishing
 # (id-token: write + provenance attestation). No static registry token is used.
+# Requires npm >= 11.5.1 for OIDC Trusted Publishing (use >= 11.15.0 if staging
+# manually with `npm stage publish`).
 name: Release
 
 on:
@@ -25,15 +27,15 @@ jobs:
       contents: read
     steps:
       - name: Check out release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
           persist-credentials: false
 
-      - name: Set up Node.js 22.14.0
-        uses: actions/setup-node@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: '22.14.0'
+          node-version: '24'
 
       - name: Enable Corepack and install dependencies
         run: |
@@ -101,7 +103,7 @@ jobs:
           (cd packages/mcp && npm pack --dry-run)
 
       - name: Upload dry-run pack verification artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-verify-${{ github.run_number }}
           path: |
@@ -120,13 +122,13 @@ jobs:
       id-token: write
     steps:
       - name: Check out release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
           persist-credentials: false
 
       - name: Set up Node.js 24 (no cache; bundles npm >= 11.5.1 for OIDC)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
 
@@ -138,7 +140,8 @@ jobs:
           node -e "
             const [maj, min, pat] = process.argv[1].split('.').map((n) => Number.parseInt(n, 10));
             const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
-            if (!ok) throw new Error('npm >= 11.5.1 required for OIDC Trusted Publishing, got ' + process.argv[1]);
+            if (!ok) throw new Error('npm >= 11.5.1 required for OIDC Trusted Publishing (use >= 11.15.0 for manual npm stage publish), got ' + process.argv[1]);
+            console.log('verified npm ' + process.argv[1] + ' for OIDC Trusted Publishing');
           " "$VERIFIED_NPM"
 
       - name: Enable Corepack, install cleanly (no cache), build and pack tarballs
@@ -150,8 +153,99 @@ jobs:
           (cd packages/cli && corepack pnpm pack --pack-destination ../../.release-packs)
           (cd packages/mcp && corepack pnpm pack --pack-destination ../../.release-packs)
 
-      - name: Publish crawlvet via OIDC provenance
-        run: npm publish .release-packs/crawlvet-*.tgz --provenance --access public
+      - name: Verify packed tarballs before publishing
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: |
+          node -e "
+          const { execFileSync } = require('node:child_process');
+          const fs = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+          const tag = (process.env.RELEASE_TAG || '').replace(/^v/, '');
+          const server = JSON.parse(fs.readFileSync('server.json', 'utf8'));
+          const packsDir = path.resolve('.release-packs');
+          const checks = [
+            { pkgName: 'crawlvet', pattern: /^crawlvet-\d/ },
+            { pkgName: 'crawlvet-mcp', pattern: /^crawlvet-mcp-\d/ },
+          ];
+          const entries = fs.readdirSync(packsDir);
+          const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'crawlvet-pack-verify-'));
+          try {
+            for (const { pkgName, pattern } of checks) {
+              const matches = entries.filter((name) => pattern.test(name) && name.endsWith('.tgz'));
+              if (matches.length !== 1) {
+                throw new Error('Expected exactly 1 tarball for ' + pkgName + ', found: ' + matches.join(', '));
+              }
+              const tarball = path.join(packsDir, matches[0]);
+              const dest = path.join(tmpRoot, pkgName);
+              fs.mkdirSync(dest, { recursive: true });
+              execFileSync('tar', ['-xzf', tarball, '-C', dest]);
+              const pkgJsonPath = path.join(dest, 'package', 'package.json');
+              const rawPkg = fs.readFileSync(pkgJsonPath, 'utf8');
+              if (rawPkg.includes('workspace:') || rawPkg.includes('catalog:')) {
+                throw new Error(matches[0] + ' package.json contains workspace: or catalog: protocol specifier');
+              }
+              const pkg = JSON.parse(rawPkg);
+              if (pkg.name !== pkgName || pkg.version !== tag || server.version !== tag) {
+                throw new Error('Version mismatch in ' + matches[0] + ': name=' + pkg.name + ' version=' + pkg.version + ' tag=' + tag + ' server=' + server.version);
+              }
+              const binPath = path.join(dest, 'package', 'dist', 'bin.js');
+              if (!fs.existsSync(binPath)) {
+                throw new Error(matches[0] + ' missing dist/bin.js');
+              }
+              const binBuf = fs.readFileSync(binPath);
+              const crCount = binBuf.filter((byte) => byte === 0x0d).length;
+              if (crCount !== 0) {
+                throw new Error(matches[0] + ' dist/bin.js contains ' + crCount + ' CR bytes');
+              }
+              const binText = binBuf.toString('utf8');
+              if (!binText.startsWith('#!/usr/bin/env node\n')) {
+                throw new Error(matches[0] + ' dist/bin.js must start with #!/usr/bin/env node\\n');
+              }
+              console.log('verified tarball ' + matches[0] + ' (0 workspace:/catalog:, LF shebang, 0 CR bytes)');
+            }
+          } finally {
+            fs.rmSync(tmpRoot, { recursive: true, force: true });
+          }
+          "
 
-      - name: Publish crawlvet-mcp via OIDC provenance
-        run: npm publish .release-packs/crawlvet-mcp-*.tgz --provenance --access public
+      - name: Publish crawlvet via OIDC provenance (idempotent)
+        env:
+          PKG_NAME: crawlvet
+        run: |
+          VERSION=$(node -p "require('./packages/cli/package.json').version")
+          TARBALL=".release-packs/crawlvet-${VERSION}.tgz"
+          set +e
+          VIEW_OUT=$(npm view "${PKG_NAME}@${VERSION}" version 2>&1)
+          VIEW_STATUS=$?
+          set -e
+          if [ "$VIEW_STATUS" -eq 0 ] && [ "$(printf '%s' "$VIEW_OUT" | tr -d '[:space:]')" = "$VERSION" ]; then
+            echo "Notice: ${PKG_NAME}@${VERSION} is already published on npm; skipping publish to avoid collision."
+            exit 0
+          fi
+          if [ "$VIEW_STATUS" -ne 0 ] && ! printf '%s' "$VIEW_OUT" | grep -qE 'E404|404 Not Found'; then
+            echo "Failed checking registry state for ${PKG_NAME}@${VERSION}: ${VIEW_OUT}" >&2
+            exit "$VIEW_STATUS"
+          fi
+          npm publish "$TARBALL" --provenance --access public
+
+      - name: Publish crawlvet-mcp via OIDC provenance (idempotent)
+        env:
+          PKG_NAME: crawlvet-mcp
+        run: |
+          VERSION=$(node -p "require('./packages/mcp/package.json').version")
+          TARBALL=".release-packs/crawlvet-mcp-${VERSION}.tgz"
+          set +e
+          VIEW_OUT=$(npm view "${PKG_NAME}@${VERSION}" version 2>&1)
+          VIEW_STATUS=$?
+          set -e
+          if [ "$VIEW_STATUS" -eq 0 ] && [ "$(printf '%s' "$VIEW_OUT" | tr -d '[:space:]')" = "$VERSION" ]; then
+            echo "Notice: ${PKG_NAME}@${VERSION} is already published on npm; skipping publish to avoid collision."
+            exit 0
+          fi
+          if [ "$VIEW_STATUS" -ne 0 ] && ! printf '%s' "$VIEW_OUT" | grep -qE 'E404|404 Not Found'; then
+            echo "Failed checking registry state for ${PKG_NAME}@${VERSION}: ${VIEW_OUT}" >&2
+            exit "$VIEW_STATUS"
+          fi
+          npm publish "$TARBALL" --provenance --access public

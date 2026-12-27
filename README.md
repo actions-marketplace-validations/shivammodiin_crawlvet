@@ -64,6 +64,14 @@ Bot changes (1)
 
 </details>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/report-preview-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/report-preview-light.png">
+  <img alt="CrawlVet portable zero-JS HTML diff report showing regressions, coverage loss, and the 10-bot matrix" src="docs/assets/report-preview-light.png" width="1440">
+</picture>
+
+Portable zero-JS HTML diff report ([sample](site/public/examples/report.html) · [try offline in `/compare/`](https://shivammodiin.github.io/crawlvet/compare/)).
+
 > CrawlVet reads raw HTTP responses without JavaScript execution, cookies, or browser rendering. Client-side ad scripts, analytics tags, and WAF challenges report `UNKNOWN` with an explicit reason rather than a synthetic `PASS` or `FAIL`.
 
 ---
@@ -257,4 +265,4 @@ Domains: **A** Monetization & Ad Stack · **B** Crawl & Indexing · **C** Securi
 | [llms.txt](llms.txt) · [llms-full.txt](llms-full.txt) · [SKILL.md](SKILL.md) | Agent/docs discovery index, full technical digest, and workflow skill |
 | [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) | Contribution rules, SSRF threat model, release history |
 
-MIT License · Node `>=22.14.0` (npm `>=11.5.1` for OIDC Trusted Publishing) · `43` test files / `587` passing tests at Gate 2 · [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet)
+MIT License · Node `>=22.14.0` (npm `>=11.5.1` for OIDC Trusted Publishing; `>=11.15.0` for `npm stage publish`) · `43` test files / `596` passing tests · [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet)

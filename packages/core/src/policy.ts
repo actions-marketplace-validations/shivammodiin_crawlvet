@@ -272,6 +272,7 @@ export interface PolicyDiffInput {
 export type PolicyEvaluationInput = PolicyCheckReportInput | PolicyDiffInput;
 
 const ROOT_ALLOWED_KEYS = new Set([
+  '$schema',
   'version',
   'profile',
   'criticalPaths',
@@ -563,6 +564,31 @@ export function validateConfig(input: unknown): ConfigValidationResult {
   }
 
   checkAllowedKeys(input, '$', ROOT_ALLOWED_KEYS, issues);
+
+  // Optional editor/validator "$schema" pointer: validate shape and ignore in normalized output.
+  if (Object.hasOwn(input, '$schema') && input.$schema !== undefined) {
+    if (typeof input.$schema !== 'string') {
+      issues.push(
+        makeIssue('INVALID_TYPE', '$.$schema', 'Expected "$schema" to be a string (exit code 2).'),
+      );
+    } else if (input.$schema.length < 1 || input.$schema.length > MAX_PATH_LENGTH) {
+      issues.push(
+        makeIssue(
+          'INVALID_LENGTH',
+          '$.$schema',
+          `Expected "$schema" to be 1..${MAX_PATH_LENGTH} characters (exit code 2).`,
+        ),
+      );
+    } else if (input.$schema.trim().length === 0 || hasControlChar(input.$schema)) {
+      issues.push(
+        makeIssue(
+          'INVALID_VALUE',
+          '$.$schema',
+          'Invalid "$schema": must be a non-empty string without control characters (exit code 2).',
+        ),
+      );
+    }
+  }
 
   if (!Object.hasOwn(input, 'version')) {
     issues.push(

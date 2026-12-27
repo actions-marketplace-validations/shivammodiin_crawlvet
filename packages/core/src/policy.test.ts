@@ -56,6 +56,7 @@ describe('schemas/config.v1.schema.json', () => {
     expect(raw.additionalProperties).toBe(false);
 
     const props = raw.properties as Record<string, Record<string, unknown>>;
+    expect(props.$schema).toEqual({ type: 'string', minLength: 1, maxLength: 512 });
     const expectSchema = props.expect;
     expect(expectSchema?.additionalProperties).toBe(false);
     const expectProps = expectSchema?.properties as Record<string, Record<string, unknown>>;
@@ -164,6 +165,31 @@ describe('validateConfig', () => {
     if (res.ok) {
       expect(res.config).toEqual({ version: 1 });
     }
+  });
+
+  it('accepts and ignores valid optional $schema while rejecting invalid $schema and unknown keys', () => {
+    const valid = validateConfig({
+      $schema: './node_modules/crawlvet/schemas/config.v1.schema.json',
+      version: 1,
+    });
+    expect(valid.ok).toBe(true);
+    expect(valid.exitCode).toBe(0);
+    if (valid.ok) {
+      expect(valid.config).toEqual({ version: 1 });
+      expect('$schema' in valid.config).toBe(false);
+    }
+
+    for (const badSchema of ['', '   ', 123, 'a'.repeat(513), 'bad\nschema']) {
+      const res = validateConfig({ $schema: badSchema, version: 1 });
+      expect(res.ok, String(badSchema)).toBe(false);
+      expect(res.exitCode, String(badSchema)).toBe(2);
+      expect(res.issues[0]?.path).toBe('$.$schema');
+    }
+
+    const unknown = validateConfig({ version: 1, unknownKey: true });
+    expect(unknown.ok).toBe(false);
+    expect(unknown.exitCode).toBe(2);
+    expect(unknown.issues[0]?.code).toBe('UNKNOWN_KEY');
   });
 
   it('accepts a full valid config with all supported sections', () => {

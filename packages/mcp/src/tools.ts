@@ -444,6 +444,9 @@ function runDiffReports(args: unknown, deps: ToolDeps): ToolCallOutcome {
   }
   try {
     const diff = deps.compareReports(before, after, label !== undefined ? { label } : undefined);
+    if (!diff.comparable && diff.reason === 'INVALID_REPORT') {
+      return toolErrorPayload({ ok: false, comparable: false, reason: 'INVALID_REPORT' });
+    }
     return okResult(compactReportDiff(diff));
   } catch (error) {
     return toolError(`Diff failed: ${errorMessage(error)}`, 'DIFF_FAILED');

@@ -18,14 +18,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Set up Node.js 22.14.0
-        uses: actions/setup-node@v4
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
         with:
-          node-version: '22.14.0'
+          node-version: '24'
 
       - name: Enable Corepack and install dependencies
         run: |
@@ -41,8 +41,33 @@ jobs:
 
       - name: Build static site
         env:
-          SITE_BASE_URL: ${{ steps.pages.outputs.base_url }}
+          SITE_BASE_URL: ${{ steps.pages.outputs.base_url || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
         run: corepack pnpm site:build
+
+      - name: Assert built Pages URLs match SITE_BASE_URL
+        env:
+          SITE_BASE_URL: ${{ steps.pages.outputs.base_url || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
+        run: |
+          node -e "
+          const fs = require('node:fs');
+          const expected = (process.env.SITE_BASE_URL || '').trim().replace(/\/+$/, '');
+          if (!expected.startsWith('https://')) {
+            throw new Error('Expected https SITE_BASE_URL, got: ' + expected);
+          }
+          for (const file of ['site/dist/sitemap.xml', 'site/dist/robots.txt', 'site/dist/index.html']) {
+            if (!fs.existsSync(file)) {
+              throw new Error('Missing generated Pages artifact: ' + file);
+            }
+            const text = fs.readFileSync(file, 'utf8');
+            if (!text.includes(expected)) {
+              throw new Error(file + ' does not contain SITE_BASE_URL (' + expected + ')');
+            }
+            if (text.includes('crawlvet.dev')) {
+              throw new Error(file + ' contains stale crawlvet.dev URL');
+            }
+          }
+          console.log('verified Pages base URL in sitemap.xml, robots.txt and index.html: ' + expected);
+          "
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

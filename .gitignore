@@ -1,5 +1,7 @@
 node_modules/
 dist/
+!packages/cli/action/dist/
+!packages/cli/action/dist/run.mjs
 site/dist/
 packages/cli/schemas/
 coverage/

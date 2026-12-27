@@ -1,27 +1,43 @@
-#!/usr/bin/env node
 /**
- * Composite GitHub Action runner for CrawlVet.
+ * Self-contained Node 24 GitHub Action runner for CrawlVet.
  *
- * Resolves the CLI in this order:
- *   1. CRAWLVET_CLI override (optional, for local testing)
- *   2. packages/cli/dist/bin.js inside the action checkout (built local repo)
- *   3. packages/cli/src/bin.ts inside the action checkout (repo with dependencies)
- *   4. npx --yes crawlvet@1 (published package fallback)
+ * Bundled into packages/cli/action/dist/run.mjs with zero runtime npm deps
+ * required at execution time. Invokes the CrawlVet CLI in-process via runCli().
  *
  * Runs the network check at most once (JSON output), then renders portable HTML,
  * optional SARIF, Markdown summary and GitHub annotations locally from the saved
  * report — even when --fail-on exits with code 3.
  */
-import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { runCli } from '../src/cli.ts';
 
 const env = process.env;
 
-function input(name, fallback = '') {
+function actionInput(actionName, cvEnvName, fallback = '') {
+  const exactKey = `INPUT_${actionName.replace(/ /g, '_').toUpperCase()}`;
+  const underscoreKey = `INPUT_${actionName.replace(/[- ]/g, '_').toUpperCase()}`;
+  for (const key of [exactKey, underscoreKey, cvEnvName]) {
+    if (!key) {
+      continue;
+    }
+    const value = env[key];
+    if (typeof value === 'string' && value.trim() !== '') {
+      return value.trim();
+    }
+  }
+  return fallback;
+}
+
+function envValue(name, fallback = '') {
   const value = env[name];
-  return typeof value === 'string' ? value.trim() : fallback;
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback;
+}
+
+function boolInput(actionName, cvEnvName, fallback) {
+  const value = actionInput(actionName, cvEnvName, fallback).toLowerCase();
+  return value === 'true' || value === '1' || value === 'yes';
 }
 
 function statusFromExitCode(exitCode) {
@@ -71,7 +87,7 @@ function appendSummary(markdown) {
   appendFileSync(summaryPath, text, 'utf8');
 }
 
-function fail(message, code = 2) {
+function emitFailure(message, code = 2) {
   process.stderr.write(`crawlvet action: ${message}\n`);
   writeOutputs({
     status: statusFromExitCode(code),
@@ -84,7 +100,7 @@ function fail(message, code = 2) {
     'report-path': '',
     'sarif-path': '',
   });
-  process.exit(code);
+  return code;
 }
 
 function ensureParent(filePath) {
@@ -124,78 +140,37 @@ function readSummaryCounts(jsonPath, mode) {
   return counts;
 }
 
-function resolveCli() {
-  const override = input('CRAWLVET_CLI');
-  if (override !== '') {
-    if (existsSync(override) && /\.(?:[cm]?js|ts)$/i.test(override)) {
-      return { command: process.execPath, prefix: [override], source: 'override' };
-    }
-    const parts = override.split(/\s+/).filter(Boolean);
-    return { command: parts[0], prefix: parts.slice(1), source: 'override' };
-  }
-  const actionPath = input('CV_ACTION_PATH') || input('GITHUB_ACTION_PATH');
-  if (actionPath !== '') {
-    const dist = path.join(actionPath, 'packages', 'cli', 'dist', 'bin.js');
-    if (existsSync(dist)) {
-      return { command: process.execPath, prefix: [dist], source: 'local-dist' };
-    }
-    const src = path.join(actionPath, 'packages', 'cli', 'src', 'bin.ts');
-    const installed =
-      existsSync(path.join(actionPath, 'node_modules')) ||
-      existsSync(path.join(actionPath, 'packages', 'cli', 'node_modules'));
-    if (existsSync(src) && installed) {
-      return { command: process.execPath, prefix: [src], source: 'local-src' };
-    }
-  }
-  if (process.platform === 'win32') {
-    const npxScript = path.join(
-      path.dirname(process.execPath),
-      'node_modules',
-      'npm',
-      'bin',
-      'npx-cli.js',
-    );
-    if (existsSync(npxScript)) {
-      return {
-        command: process.execPath,
-        prefix: [npxScript, '--yes', 'crawlvet@1'],
-        source: 'npx',
-      };
-    }
-  }
-  return {
-    command: 'npx',
-    prefix: ['--yes', 'crawlvet@1'],
-    source: 'npx',
-  };
-}
-
-function runCli(cli, args) {
-  const result = spawnSync(cli.command, [...cli.prefix, ...args], {
-    encoding: 'utf8',
-    env: { ...process.env, NO_COLOR: '1' },
-    maxBuffer: 32 * 1024 * 1024,
+async function invokeCli(args) {
+  let stdout = '';
+  const status = await runCli(args, {
+    io: {
+      env: { ...env, NO_COLOR: '1' },
+      isTty: false,
+      stdout(text) {
+        stdout += text;
+      },
+      stderr(text) {
+        process.stderr.write(text);
+      },
+    },
   });
-  if (result.error) {
-    throw result.error;
-  }
-  if (result.stderr && result.stderr.trim() !== '') {
-    process.stderr.write(result.stderr);
-  }
-  return { status: result.status === null ? 1 : result.status, stdout: result.stdout ?? '' };
+  return { status, stdout };
 }
 
-function boolInput(name, fallback) {
-  const value = input(name, fallback).toLowerCase();
-  return value === 'true' || value === '1' || value === 'yes';
-}
-
-function renderSideEffects(cli, jsonPath, htmlPath, options) {
+async function renderSideEffects(jsonPath, htmlPath, options) {
   let writtenHtmlPath = '';
   let writtenSarifPath = '';
 
   ensureParent(htmlPath);
-  const htmlResult = runCli(cli, ['render', jsonPath, '--format', 'html', '--out', htmlPath]);
+  const htmlResult = await invokeCli([
+    'render',
+    jsonPath,
+    '--format',
+    'html',
+    '--out',
+    htmlPath,
+    '--no-color',
+  ]);
   if (htmlResult.status === 0 && existsSync(htmlPath)) {
     writtenHtmlPath = htmlPath;
   } else {
@@ -203,7 +178,7 @@ function renderSideEffects(cli, jsonPath, htmlPath, options) {
   }
 
   if (options.annotations) {
-    const rendered = runCli(cli, ['render', jsonPath, '--format', 'github', '--no-color']);
+    const rendered = await invokeCli(['render', jsonPath, '--format', 'github', '--no-color']);
     if (rendered.stdout !== '') {
       process.stdout.write(rendered.stdout);
     }
@@ -214,13 +189,14 @@ function renderSideEffects(cli, jsonPath, htmlPath, options) {
 
   if (options.sarifFile !== '') {
     ensureParent(options.sarifFile);
-    const rendered = runCli(cli, [
+    const rendered = await invokeCli([
       'render',
       jsonPath,
       '--format',
       'sarif',
       '--out',
       options.sarifFile,
+      '--no-color',
     ]);
     if (rendered.status === 0 && existsSync(options.sarifFile)) {
       writtenSarifPath = options.sarifFile;
@@ -230,7 +206,7 @@ function renderSideEffects(cli, jsonPath, htmlPath, options) {
   }
 
   if (options.summary) {
-    const rendered = runCli(cli, ['render', jsonPath, '--format', 'markdown', '--no-color']);
+    const rendered = await invokeCli(['render', jsonPath, '--format', 'markdown', '--no-color']);
     if (rendered.status === 0) {
       appendSummary(rendered.stdout);
     } else {
@@ -241,35 +217,37 @@ function renderSideEffects(cli, jsonPath, htmlPath, options) {
   return { writtenHtmlPath, writtenSarifPath };
 }
 
-function runCheck(cli) {
-  const target = input('CV_TARGET');
+async function runCheck() {
+  const target = actionInput('target', 'CV_TARGET');
   if (target === '') {
-    fail("Input 'target' is required when mode is 'check'.");
+    return emitFailure("Input 'target' is required when mode is 'check'.");
   }
-  const profile = input('CV_PROFILE', 'auto') || 'auto';
+  const profile = actionInput('profile', 'CV_PROFILE', 'auto');
   const profiles = ['auto', 'saas', 'publisher', 'docs', 'ci'];
   if (!profiles.includes(profile)) {
-    fail(`Invalid profile '${profile}'. Expected one of: ${profiles.join(', ')}.`);
+    return emitFailure(`Invalid profile '${profile}'. Expected one of: ${profiles.join(', ')}.`);
   }
-  const rawFailOn = (input('CV_FAIL_ON', 'fail') || 'fail').toLowerCase();
+  const rawFailOn = actionInput('fail-on', 'CV_FAIL_ON', 'fail').toLowerCase();
   let failOn = 'never';
   if (rawFailOn === 'never' || rawFailOn === 'none') {
     failOn = 'never';
   } else if (rawFailOn === 'warn' || rawFailOn === 'fail') {
     failOn = rawFailOn;
   } else {
-    fail(`Invalid fail-on '${rawFailOn}' for mode 'check'. Expected never, warn or fail.`);
+    return emitFailure(
+      `Invalid fail-on '${rawFailOn}' for mode 'check'. Expected never, warn or fail.`,
+    );
   }
-  const configPath = input('CV_CONFIG');
-  const allowLocal = boolInput('CV_ALLOW_LOCAL', 'false');
-  const annotations = boolInput('CV_ANNOTATIONS', 'true');
-  const summary = boolInput('CV_SUMMARY', 'true');
-  const contact = input('CV_CONTACT');
-  const sarifFile = input('CV_SARIF_FILE');
-  const jsonFileInput = input('CV_JSON_FILE');
-  const htmlFileInput = input('CV_HTML_FILE');
+  const configPath = actionInput('config', 'CV_CONFIG');
+  const allowLocal = boolInput('allow-local', 'CV_ALLOW_LOCAL', 'false');
+  const annotations = boolInput('annotations', 'CV_ANNOTATIONS', 'true');
+  const summary = boolInput('summary', 'CV_SUMMARY', 'true');
+  const contact = actionInput('contact', 'CV_CONTACT');
+  const sarifFile = actionInput('sarif-file', 'CV_SARIF_FILE');
+  const jsonFileInput = actionInput('json-file', 'CV_JSON_FILE');
+  const htmlFileInput = actionInput('html-file', 'CV_HTML_FILE');
 
-  const workDir = input('RUNNER_TEMP') || tmpdir();
+  const workDir = envValue('RUNNER_TEMP', tmpdir());
   const reportJsonPath =
     jsonFileInput !== '' ? jsonFileInput : path.join(workDir, 'crawlvet-report.json');
   const reportHtmlPath =
@@ -285,13 +263,12 @@ function runCheck(cli) {
     reportJsonPath,
     '--profile',
     profile,
+    '--fail-on',
+    failOn,
     '--no-color',
   ];
   if (configPath !== '') {
     checkArgs.push('--config', configPath);
-  }
-  if (failOn !== 'never') {
-    checkArgs.push('--fail-on', failOn);
   }
   if (allowLocal) {
     checkArgs.push('--allow-local');
@@ -300,7 +277,7 @@ function runCheck(cli) {
     checkArgs.push('--contact', contact);
   }
 
-  const result = runCli(cli, checkArgs);
+  const result = await invokeCli(checkArgs);
   const exitCode = result.status;
   let writtenHtmlPath = '';
   let writtenSarifPath = '';
@@ -308,7 +285,7 @@ function runCheck(cli) {
 
   if ((exitCode === 0 || exitCode === 3) && existsSync(reportJsonPath)) {
     counts = readSummaryCounts(reportJsonPath, 'check');
-    const rendered = renderSideEffects(cli, reportJsonPath, reportHtmlPath, {
+    const rendered = await renderSideEffects(reportJsonPath, reportHtmlPath, {
       annotations,
       summary,
       sarifFile,
@@ -329,16 +306,19 @@ function runCheck(cli) {
     'report-path': finalJsonPath,
     'sarif-path': writtenSarifPath,
   });
-  process.exit(exitCode);
+  return exitCode;
 }
 
-function runDiff(cli) {
-  const baselinePath = input('CV_BASELINE_PATH') || input('CV_BEFORE');
-  const afterPath = input('CV_AFTER');
+async function runDiff() {
+  const baselinePath =
+    actionInput('baseline-path', 'CV_BASELINE_PATH') || actionInput('before', 'CV_BEFORE');
+  const afterPath = actionInput('after', 'CV_AFTER');
   if (baselinePath === '' || afterPath === '') {
-    fail("Inputs 'baseline-path' (or 'before') and 'after' are required when mode is 'diff'.");
+    return emitFailure(
+      "Inputs 'baseline-path' (or 'before') and 'after' are required when mode is 'diff'.",
+    );
   }
-  const rawFailOn = (input('CV_FAIL_ON', 'fail') || 'fail').toLowerCase();
+  const rawFailOn = actionInput('fail-on', 'CV_FAIL_ON', 'fail').toLowerCase();
   let failOn = 'never';
   if (rawFailOn === 'regression' || rawFailOn === 'fail') {
     failOn = 'regression';
@@ -347,18 +327,18 @@ function runDiff(cli) {
   } else if (rawFailOn === 'never' || rawFailOn === 'none') {
     failOn = 'never';
   } else {
-    fail(
+    return emitFailure(
       `Invalid fail-on '${rawFailOn}' for mode 'diff'. Expected never, regression, any-change, fail or warn.`,
     );
   }
-  const label = input('CV_LABEL');
-  const configPath = input('CV_CONFIG');
-  const annotations = boolInput('CV_ANNOTATIONS', 'true');
-  const summary = boolInput('CV_SUMMARY', 'true');
-  const jsonFileInput = input('CV_JSON_FILE');
-  const htmlFileInput = input('CV_HTML_FILE');
+  const label = actionInput('label', 'CV_LABEL');
+  const configPath = actionInput('config', 'CV_CONFIG');
+  const annotations = boolInput('annotations', 'CV_ANNOTATIONS', 'true');
+  const summary = boolInput('summary', 'CV_SUMMARY', 'true');
+  const jsonFileInput = actionInput('json-file', 'CV_JSON_FILE');
+  const htmlFileInput = actionInput('html-file', 'CV_HTML_FILE');
 
-  const workDir = input('RUNNER_TEMP') || tmpdir();
+  const workDir = envValue('RUNNER_TEMP', tmpdir());
   const diffJsonPath =
     jsonFileInput !== '' ? jsonFileInput : path.join(workDir, 'crawlvet-diff.json');
   const diffHtmlPath =
@@ -373,19 +353,18 @@ function runDiff(cli) {
     'json',
     '--out',
     diffJsonPath,
+    '--fail-on',
+    failOn,
     '--no-color',
   ];
   if (configPath !== '') {
     diffArgs.push('--config', configPath);
   }
-  if (failOn !== 'never') {
-    diffArgs.push('--fail-on', failOn);
-  }
   if (label !== '') {
     diffArgs.push('--label', label);
   }
 
-  const result = runCli(cli, diffArgs);
+  const result = await invokeCli(diffArgs);
   const exitCode = result.status;
   let writtenHtmlPath = '';
   let counts = { failCount: '0', warnCount: '0', regressionCount: '0' };
@@ -411,14 +390,20 @@ function runDiff(cli) {
     if (label !== '') {
       htmlArgs.push('--label', label);
     }
-    const htmlRendered = runCli(cli, htmlArgs);
+    const htmlRendered = await invokeCli(htmlArgs);
     if ((htmlRendered.status === 0 || htmlRendered.status === 3) && existsSync(diffHtmlPath)) {
       writtenHtmlPath = diffHtmlPath;
     } else {
       process.stderr.write('crawlvet action: HTML diff rendering failed\n');
     }
     if (annotations) {
-      const rendered = runCli(cli, ['render', diffJsonPath, '--format', 'github', '--no-color']);
+      const rendered = await invokeCli([
+        'render',
+        diffJsonPath,
+        '--format',
+        'github',
+        '--no-color',
+      ]);
       if (rendered.stdout !== '') {
         process.stdout.write(rendered.stdout);
       }
@@ -427,7 +412,13 @@ function runDiff(cli) {
       }
     }
     if (summary) {
-      const rendered = runCli(cli, ['render', diffJsonPath, '--format', 'markdown', '--no-color']);
+      const rendered = await invokeCli([
+        'render',
+        diffJsonPath,
+        '--format',
+        'markdown',
+        '--no-color',
+      ]);
       if (rendered.status === 0) {
         appendSummary(rendered.stdout);
       } else {
@@ -448,15 +439,25 @@ function runDiff(cli) {
     'report-path': finalJsonPath,
     'sarif-path': '',
   });
-  process.exit(exitCode);
+  return exitCode;
 }
 
-const cli = resolveCli();
-const mode = (input('CV_MODE', 'check') || 'check').toLowerCase();
-if (mode === 'check') {
-  runCheck(cli);
-} else if (mode === 'diff') {
-  runDiff(cli);
-} else {
-  fail(`Invalid mode '${mode}'. Expected 'check' or 'diff'.`);
+async function main() {
+  const mode = actionInput('mode', 'CV_MODE', 'check').toLowerCase();
+  if (mode === 'check') {
+    return runCheck();
+  }
+  if (mode === 'diff') {
+    return runDiff();
+  }
+  return emitFailure(`Invalid mode '${mode}'. Expected 'check' or 'diff'.`);
 }
+
+let exitCode = 1;
+try {
+  exitCode = await main();
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  exitCode = emitFailure(message, 1);
+}
+process.exitCode = exitCode;

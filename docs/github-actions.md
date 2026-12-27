@@ -1,6 +1,6 @@
 # GitHub Actions & SARIF 2.1.0
 
-`shivammodiin/crawlvet@v1` is a composite GitHub Action defined in [action.yml](../action.yml). It installs Node (`22.14.0` by default), runs the CrawlVet CLI once to save JSON, and renders portable HTML, Markdown job summaries, workflow annotations, and SARIF 2.1.0 locally from that saved file (no second crawl).
+`shivammodiin/crawlvet@v1` is a JavaScript GitHub Action defined in [action.yml](../action.yml) with `runs.using: 'node24'` and `main: 'packages/cli/action/dist/run.mjs'`. It runs the committed self-contained Action bundle directly on GitHub Actions' Node 24 runtime (zero `node_modules`, zero install step), executes the CrawlVet CLI once to save JSON, and renders portable HTML, Markdown job summaries, workflow annotations, and SARIF 2.1.0 locally from that saved file (no second crawl).
 
 ## Action inputs
 
@@ -11,7 +11,7 @@
 | `baseline-path` | `''` | Baseline `CheckReport` JSON path (`mode: diff`). |
 | `before` | `''` | Deprecated alias for `baseline-path` when `baseline-path` is unset. |
 | `after` | `''` | New `CheckReport` JSON path (`mode: diff`). |
-| `config` | `''` | Optional `crawlvet.config.json` path (`mode: check`). |
+| `config` | `''` | Optional `crawlvet.config.json` path (`check` or `diff` mode). |
 | `profile` | `auto` | `auto`, `saas`, `publisher`, `docs`, or `ci`. |
 | `fail-on` | `fail` | `never`, `warn`, `fail`, `regression`, or `any-change` (`none` aliases `never`). In `diff` mode, `fail` maps to `regression` and `warn` maps to `any-change`. |
 | `allow-local` | `'false'` | `'true'` allows loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) only. |
@@ -22,7 +22,7 @@
 | `sarif-file` | `''` | Output path for SARIF 2.1.0 (`mode: check`). Never fabricates source file paths for external URLs. |
 | `annotations` | `'true'` | Emit GitHub workflow command annotations (`::error`, `::warning`, `::notice`). |
 | `summary` | `'true'` | Append Markdown report to `GITHUB_STEP_SUMMARY`. |
-| `node-version` | `'22.14.0'` | Node.js version used to execute the CLI. |
+| `node-version` | `'24'` | Deprecated and ignored; kept for workflow backwards compatibility (`runs.using: 'node24'`). |
 
 ## Action outputs
 

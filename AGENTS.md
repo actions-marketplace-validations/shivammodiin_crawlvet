@@ -1,6 +1,6 @@
 # AGENTS.md — CrawlVet contributor and agent guide
 
-CrawlVet is a pnpm workspace monorepo: pure core contracts and HTML/policy engines, polite SSRF-safe checker, before/after diff engine, 20 fix playbooks, CLI + minimal typed SDK, zero-dependency read-only MCP stdio server, strict JSON Schemas, composite GitHub Action, and a zero-dependency static site (`site/` → `site/dist/`).
+CrawlVet is a pnpm workspace monorepo: pure core contracts and HTML/policy engines, polite SSRF-safe checker, before/after diff engine, 20 fix playbooks, CLI + minimal typed SDK, zero-dependency read-only MCP stdio server, strict JSON Schemas, self-contained `node24` GitHub Action (`packages/cli/action/dist/run.mjs`), and a zero-dependency static site (`site/` → `site/dist/`).
 
 ## Repository layout
 
@@ -14,7 +14,7 @@ CrawlVet is a pnpm workspace monorepo: pure core contracts and HTML/policy engin
 | `packages/mcp/` | `crawlvet-mcp@1.0.0` — zero-dependency read-only stdio MCP server (`dist/bin.js`, `204.3 KB`) exposing 5 tools. |
 | `schemas/` | `report.v3.schema.json`, `diff.v1.schema.json`, and `config.v1.schema.json` (JSON Schema draft 2020-12, `additionalProperties: false`). |
 | `examples/` | `nextjs-pr-preview.yml`, `astro-static-preview.yml`, `scheduled-site-check.yml`. |
-| `action.yml` / `server.json` | Composite GitHub Action (`shivammodiin/crawlvet@v1`) and MCP Registry metadata (`io.github.shivammodiin/crawlvet`). |
+| `action.yml` / `server.json` | Self-contained `node24` GitHub Action (`shivammodiin/crawlvet@v1`) and MCP Registry metadata (`io.github.shivammodiin/crawlvet`). |
 | `docs/` | Concise Phase-2 docs (`quickstart.md`, `compare-deployments.md`, `configuration.md`, `github-actions.md`, `wordpress-maintenance.md`, `robots-and-ai-crawlers.md`, `checks.md`, `mcp.md`, `sdk.md`, `troubleshooting.md`, `methodology.md`, SVG assets in `docs/assets/`). |
 | `site/` | Zero-dependency static site generator (`site/build.mjs`), assets, CSV study datasets, `/compare/` offline diff app, sample `site/public/examples/report.html` (`39,978` bytes), and `site/dist/`. |
 | `llms.txt`, `llms-full.txt`, `SKILL.md` | Agent/docs discovery index, full technical digest, and workflow skill (mirrored into `site/dist/` on build). |
@@ -24,12 +24,13 @@ CrawlVet is a pnpm workspace monorepo: pure core contracts and HTML/policy engin
 ```bash
 corepack pnpm lint        # Biome check (format + lint + import order)
 corepack pnpm typecheck   # TypeScript across every workspace package
-corepack pnpm test        # Vitest suite (43 test files / 587 tests at Gate 2; includes core purity test)
-corepack pnpm build       # Build CLI (bin.js, sdk.js) and MCP (bin.js) bundles
+corepack pnpm test        # Vitest suite (43 test files / 596 tests; includes core purity test)
+corepack pnpm build       # Build CLI (bin.js, sdk.js) and MCP (bin.js, index.js) bundles
+corepack pnpm build:action # Rebuild committed self-contained node24 Action bundle
 corepack pnpm site:build  # Regenerate site/dist with node site/build.mjs
 ```
 
-Node.js `>=22.14.0` is required (`npm >=11.5.1` for OIDC Trusted Publishing); pnpm is pinned in `package.json` (`pnpm@12.6.0`). Never hand-edit `site/dist/`.
+Node.js `>=22.14.0` is required (`npm >=11.5.1` for OIDC Trusted Publishing; `>=11.15.0` for `npm stage publish`); pnpm is pinned in `package.json` (`pnpm@12.6.0`). Never hand-edit `site/dist/`.
 
 ## Non-negotiable invariants
 

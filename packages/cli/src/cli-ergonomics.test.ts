@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { BotMatrixEntry, CheckReport, CheckResult } from '@crawlvet/checker';
 import { CHECK_REGISTRY, type CheckStatus } from '@crawlvet/core';
 import { compareReports } from '@crawlvet/diff';
@@ -931,5 +932,180 @@ describe('TypeScript SDK (src/sdk.ts)', () => {
     const blocked = await checkUrl(url);
     expect(blocked.coverage).not.toBe('complete');
     expect(blocked.requestsUsed).toBe(0);
+  });
+});
+
+describe('loopback SSRF stderr hint and build LF/shebang guard', () => {
+  const HINT_TEXT =
+    'Hint: Local loopback targets are blocked by default SSRF protection. Re-run with --allow-local to check an authorized local dev server.';
+
+  function makeSsrfReport(target: string): CheckReport {
+    const base = makeReport({ 1: 'UNKNOWN' }, { target, requestsUsed: 0, coverage: 'unreachable' });
+    return {
+      ...base,
+      results: base.results.map((result) =>
+        result.id === 1 ? { ...result, unknownReason: 'ssrf' } : result,
+      ),
+    };
+  }
+
+  it('emits exact loopback hint on stderr with pure stdout across formats, suppresses on --quiet and --allow-local', async () => {
+    const url = await startFixtureServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<!doctype html><html><body>ok</body></html>');
+    });
+
+    // Real checker SSRF refusal against loopback without --allow-local.
+    const realJson = captureIo();
+    expect(await runCli(['check', url, '--format', 'json'], { io: realJson.io })).toBe(0);
+    expect(realJson.stdout()).not.toContain('Hint:');
+    const parsedReal = JSON.parse(realJson.stdout()) as CheckReport;
+    expect(parsedReal.requestsUsed).toBe(0);
+    expect(
+      parsedReal.results.some((r) => r.status === 'UNKNOWN' && r.unknownReason === 'ssrf'),
+    ).toBe(true);
+    expect(realJson.stderr()).toBe(`${HINT_TEXT}\n`);
+
+    // Pure html, sarif, markdown stdout with stderr hint only.
+    for (const format of ['html', 'sarif', 'markdown'] as const) {
+      const cap = captureIo();
+      const deps = {
+        checkTarget: vi.fn(async () => makeSsrfReport(url)) as unknown as CliDeps['checkTarget'],
+      };
+      expect(await runCli(['check', url, '--format', format], { io: cap.io, deps })).toBe(0);
+      expect(cap.stdout(), `format=${format}`).not.toContain('Hint:');
+      if (format === 'html') {
+        assertPortableHtml(cap.stdout());
+      } else if (format === 'sarif') {
+        expect((JSON.parse(cap.stdout()) as { version: string }).version).toBe('2.1.0');
+      } else {
+        expect(cap.stdout()).toContain('# CrawlVet Report');
+      }
+      expect(cap.stderr()).toBe(`${HINT_TEXT}\n`);
+    }
+
+    // Bare host, case-insensitive, trailing-dot, and IPv6 loopback variants.
+    for (const target of [
+      'localhost',
+      'LOCALHOST.:3000/path',
+      '127.0.0.1:4321',
+      'http://127.0.0.1.:4321/',
+      '[::1]',
+      'http://[::1]:8080/health',
+      '::1',
+    ]) {
+      const cap = captureIo();
+      const deps = {
+        checkTarget: vi.fn(async () => makeSsrfReport(target)) as unknown as CliDeps['checkTarget'],
+      };
+      expect(await runCli(['check', target, '--format', 'json'], { io: cap.io, deps })).toBe(0);
+      expect(cap.stderr(), target).toBe(`${HINT_TEXT}\n`);
+    }
+
+    // Suppressed by --quiet and -q while stdout stays pure JSON.
+    for (const quietFlag of ['--quiet', '-q'] as const) {
+      const cap = captureIo();
+      const deps = {
+        checkTarget: vi.fn(async () => makeSsrfReport(url)) as unknown as CliDeps['checkTarget'],
+      };
+      expect(
+        await runCli(['check', url, '--format', 'json', quietFlag], { io: cap.io, deps }),
+      ).toBe(0);
+      expect(JSON.parse(cap.stdout()) as CheckReport).toMatchObject({ requestsUsed: 0 });
+      expect(cap.stderr()).toBe('');
+    }
+
+    // Never printed with --allow-local or for non-loopback SSRF targets.
+    const allowedCap = captureIo();
+    const allowedDeps = {
+      checkTarget: vi.fn(async () => makeSsrfReport(url)) as unknown as CliDeps['checkTarget'],
+    };
+    expect(
+      await runCli(['check', url, '--allow-local', '--format', 'json'], {
+        io: allowedCap.io,
+        deps: allowedDeps,
+      }),
+    ).toBe(0);
+    expect(allowedCap.stderr()).toBe('');
+
+    const metadataCap = captureIo();
+    const metadataDeps = {
+      checkTarget: vi.fn(async () =>
+        makeSsrfReport('http://169.254.169.254/'),
+      ) as unknown as CliDeps['checkTarget'],
+    };
+    expect(
+      await runCli(['check', 'http://169.254.169.254/', '--format', 'json'], {
+        io: metadataCap.io,
+        deps: metadataDeps,
+      }),
+    ).toBe(0);
+    expect(metadataCap.stderr()).toBe('');
+  });
+
+  it('keeps help screens concise with POSIX/PowerShell stdin examples and exit codes 0/1/2/3', async () => {
+    const globalHelp = captureIo();
+    expect(await runCli(['--help'], { io: globalHelp.io })).toBe(0);
+    const globalLines = globalHelp.stdout().trimEnd().split('\n');
+    expect(globalLines.length).toBeLessThanOrEqual(24);
+    expect(globalHelp.stdout()).toContain('cat robots.txt | crawlvet robots -');
+    expect(globalHelp.stdout()).toContain('Get-Content -Raw robots.txt | crawlvet robots -');
+    for (const code of ['0', '1', '2', '3']) {
+      expect(globalHelp.stdout()).toContain(code);
+    }
+
+    for (const sub of ['check', 'diff'] as const) {
+      const cap = captureIo();
+      expect(await runCli([sub, '--help'], { io: cap.io })).toBe(0);
+      expect(cap.stdout().trimEnd().split('\n').length).toBeLessThanOrEqual(24);
+      expect(cap.stdout()).toContain('0 clean/below threshold');
+      expect(cap.stdout()).toContain('1 runtime');
+      expect(cap.stdout()).toContain('2 usage/config');
+      expect(cap.stdout()).toContain('3 policy triggered');
+    }
+  });
+
+  it('normalizes build outputs to LF and enforces valid node shebang', async () => {
+    const buildMjsPath = path.resolve(HERE, '..', 'build.mjs');
+    const helpers = (await import(pathToFileURL(buildMjsPath).href)) as {
+      normalizeLf: (text: string) => string;
+      assertBinShebang: (filePath: string, content?: string) => void;
+    };
+    expect(helpers.normalizeLf('#!/usr/bin/env node\r\nconsole.log(1);\r\nline2\r')).toBe(
+      '#!/usr/bin/env node\nconsole.log(1);\nline2\n',
+    );
+    expect(() =>
+      helpers.assertBinShebang('bin.js', '#!/usr/bin/env node\nconsole.log(1);\n'),
+    ).not.toThrow();
+    expect(() =>
+      helpers.assertBinShebang('bin.js', '#!/usr/bin/env node\r\nconsole.log(1);\n'),
+    ).toThrow(/#!\/usr\/bin\/env node\\n/);
+    expect(() => helpers.assertBinShebang('bin.js', 'console.log(1);\n')).toThrow(/shebang|node/i);
+    expect(() =>
+      helpers.assertBinShebang('bin.js', '#!/usr/bin/env node\nconsole.log(1);\r\n'),
+    ).toThrow(/CR bytes/);
+
+    // Verify built artifacts when dist/ already exists (CI runs test before build).
+    const pkgDir = path.resolve(HERE, '..');
+    const binJs = path.join(pkgDir, 'dist', 'bin.js');
+    if (existsSync(binJs)) {
+      const binText = readFileSync(binJs, 'utf8');
+      expect(binText.startsWith('#!/usr/bin/env node\n')).toBe(true);
+      expect(binText.includes('\r')).toBe(false);
+    }
+    const sdkJs = path.join(pkgDir, 'dist', 'sdk.js');
+    if (existsSync(sdkJs)) {
+      expect(readFileSync(sdkJs, 'utf8').includes('\r')).toBe(false);
+    }
+    for (const schemaFile of [
+      'config.v1.schema.json',
+      'diff.v1.schema.json',
+      'report.v3.schema.json',
+    ]) {
+      const p = path.join(pkgDir, 'schemas', schemaFile);
+      if (existsSync(p)) {
+        expect(readFileSync(p, 'utf8').includes('\r'), schemaFile).toBe(false);
+      }
+    }
   });
 });

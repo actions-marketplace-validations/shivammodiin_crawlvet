@@ -20,6 +20,7 @@ import {
   type CheckReport,
   type CheckTargetOptions,
   checkTarget,
+  isLoopbackHostname,
   summarizeBatch,
 } from '@crawlvet/checker';
 import {
@@ -163,7 +164,51 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const GLOBAL_HELP = `crawlvet ${CLI_VERSION} - technical SEO, robots.txt AI-bot, llms.txt, ads.txt and regression checker
+const LOCAL_LOOPBACK_HINT =
+  'Hint: Local loopback targets are blocked by default SSRF protection. Re-run with --allow-local to check an authorized local dev server.\n';
+
+function isLoopbackTarget(input: string): boolean {
+  const trimmed = input.trim();
+  if (trimmed === '') {
+    return false;
+  }
+  if (trimmed.toLowerCase() === '::1') {
+    return true;
+  }
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
+  const candidate = hasScheme ? trimmed : `http://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    // WHATWG URL may reject trailing-dot IPv4 literals like "127.0.0.1.:3000/".
+    const stripped = candidate.replace(/^(https?:\/\/)(127\.0\.0\.1)\.(?=[:/?#]|$)/i, '$1$2');
+    if (stripped === candidate) {
+      return false;
+    }
+    try {
+      url = new URL(stripped);
+    } catch {
+      return false;
+    }
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return false;
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  return isLoopbackHostname(host);
+}
+
+function hasSsrfUnknown(report: CheckReport): boolean {
+  if (!Array.isArray(report.results)) {
+    return false;
+  }
+  return report.results.some(
+    (result) => result.status === 'UNKNOWN' && result.unknownReason === 'ssrf',
+  );
+}
+
+const GLOBAL_HELP = `crawlvet ${CLI_VERSION} - SEO, robots.txt AI-bot, llms.txt, ads.txt and regression checker
 
 Usage:
   crawlvet check <url-or-domain> [options]
@@ -173,45 +218,49 @@ Usage:
   crawlvet playbook [id|all] [options]
   crawlvet batch --reports <dir> [options]
   crawlvet render <report.json> [options]
-  crawlvet help [command]
-  crawlvet --help | -h
-  crawlvet --version | -v
+  crawlvet help [command] | --help | -h | --version | -v
+
+Stdin examples:
+  POSIX:      cat robots.txt | crawlvet robots -
+  PowerShell: Get-Content -Raw robots.txt | crawlvet robots -
 
 Exit codes:
-  0  clean, or below the --fail-on threshold (UNKNOWN and NOT_APPLICABLE never fail)
+  0  clean or below --fail-on (UNKNOWN and NOT_APPLICABLE never fail)
   1  runtime or unexpected error
-  2  invalid CLI usage, bad config, bad flags, missing argument or unknown subcommand
+  2  invalid usage, config, flags, missing argument or unknown subcommand
   3  policy threshold or expectation triggered by --fail-on / --config
-
-Run 'crawlvet help <command>' for command options.
 `;
 
 const COMMAND_HELP: Record<string, string> = {
   check: `Usage: crawlvet check <url-or-domain> [options]
 
 Options:
-  --profile auto|saas|publisher|docs|ci        Check profile (default: auto)
+  --profile auto|saas|publisher|docs|ci            Check profile (default: auto)
   --format pretty|json|markdown|sarif|github|html  Output format (default: pretty)
-  --fail-on warn|fail|never                    Exit 3 on WARN/FAIL, FAIL, or never fail
-  --config <file>                              Path to crawlvet.config.json (auto-detected in cwd)
-  --out <file>                                 Write output to a file instead of stdout
-  --contact <url>                              Public https contact URL appended to the user agent
-  --allow-local                                Permit loopback targets (localhost, 127.0.0.1, [::1])
-  --explain                                    Inline why, expected signal and rollback hints
-  --quiet | -q                                 Suppress passing/chatter output in pretty mode
-  --no-color                                   Disable ANSI colors
+  --fail-on warn|fail|never                        Exit 3 on WARN/FAIL, FAIL, or never
+  --config <file>                                  Config JSON (auto-detected in cwd)
+  --out <file>                                     Write output to file instead of stdout
+  --contact <url>                                  Public https URL appended to User-Agent
+  --allow-local                                    Allow loopback (localhost, 127.0.0.1, [::1])
+  --explain                                        Inline why, expected signal and rollback
+  --quiet | -q                                     Suppress chatter and loopback stderr hint
+  --no-color                                       Disable ANSI colors
+
+Exit codes: 0 clean/below threshold · 1 runtime · 2 usage/config · 3 policy triggered
 `,
   diff: `Usage: crawlvet diff <before.json> <after.json> [options]
 
 Options:
-  --format pretty|json|markdown|github|html    Output format (default: pretty)
-  --fail-on regression|any-change|never        Exit 3 on REGRESSION/COVERAGE_LOST, any change, or never
-  --config <file>                              Path to crawlvet.config.json (auto-detected in cwd)
-  --label <text>                               Label recorded in the diff
-  --allow-target-mapping                       Allow comparing reports from different targets/domains
-  --out <file>                                 Write output to a file instead of stdout
-  --quiet | -q                                 Suppress header/summary chatter in pretty mode
-  --no-color                                   Disable ANSI colors
+  --format pretty|json|markdown|github|html  Output format (default: pretty)
+  --fail-on regression|any-change|never      Exit 3 on regression/coverage loss, any change, or never
+  --config <file>                            Config JSON (auto-detected in cwd)
+  --label <text>                             Label recorded in the diff
+  --allow-target-mapping                     Allow comparing different targets/domains
+  --out <file>                               Write output to file instead of stdout
+  --quiet | -q                               Suppress header/summary chatter in pretty mode
+  --no-color                                 Disable ANSI colors
+
+Exit codes: 0 clean/below threshold · 1 runtime · 2 usage/config · 3 policy triggered
 `,
   robots: `Usage: crawlvet robots <file-or-url|-> [...] [options]
 
@@ -464,6 +513,9 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
 
   const evaluation = evaluatePolicy(rawReport as unknown as PolicyCheckReportInput, policy);
   emitPolicyDiagnostics(io, evaluation, policy, loaded.config !== undefined);
+  if (!cmd.allowLocal && !cmd.quiet && isLoopbackTarget(cmd.target) && hasSsrfUnknown(rawReport)) {
+    io.stderr(LOCAL_LOOPBACK_HINT);
+  }
   return evaluation.exitCode;
 }
 

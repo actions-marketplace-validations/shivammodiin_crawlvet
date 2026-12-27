@@ -35,6 +35,16 @@ By default, `diff` compares reports only when schema version, check-set version 
 - Even with `--allow-local`, private RFC1918, link-local, cloud metadata (`169.254.169.254`), reserved, and multicast addresses stay blocked.
 - In `crawlvet-mcp`, `allowLocal` / `allow_local` is permanently rejected with JSON-RPC `-32602` (`SSRF_BLOCKED` for non-public targets). Use the CLI for local previews.
 
+### Localhost recipe (`--allow-local`)
+
+Running `crawlvet check http://127.0.0.1:3000` without `--allow-local` keeps Checker v3 JSON, HTML, SARIF, and Markdown output pure on `stdout` (recording `UNKNOWN` with reason `ssrf`) and prints a one-line hint to `stderr` (suppressed by `--quiet` / `-q`).
+
+To check a local preview server explicitly, pass `--allow-local`:
+
+```bash
+crawlvet check http://127.0.0.1:3000 --allow-local --fail-on fail
+```
+
 ## `robots.txt` blocks our checker
 
 CrawlVet obeys `robots.txt` for `CrawlVet-check/1.0`. If a site disallows `CrawlVet-check` (or `*`), sampled pages are recorded as not fetched rather than fetched anyway.
@@ -47,7 +57,7 @@ Static HTML alone cannot confirm JavaScript-injected ad wrappers, analytics tags
 
 Common causes:
 
-- Unknown key (including `$schema` when validated strictly against `additionalProperties: false`).
+- Unknown key (a valid optional `"$schema"` non-empty string up to `512` chars is accepted and ignored at runtime; any other unknown key or invalid `$schema` exits `2`).
 - `expect.indexablePaths` containing a path not listed in `criticalPaths`.
 - `ignore[].reason` shorter than `8` characters or longer than `240` characters after trimming.
 - Forbidden security keys (`allowLocal`, `headers`, `cookies`, `maxRequests`, `bypassRobots`, etc.).

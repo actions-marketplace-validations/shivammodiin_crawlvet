@@ -4,7 +4,7 @@ All notable changes to CrawlVet are documented here. The format follows Keep a C
 
 ## [1.0.0] - 2026-12-27
 
-Initial open-source release: Checker v3, before/after diff engine, 20 fix playbooks, CLI, SARIF 2.1.0, composite GitHub Action, read-only MCP server, JSON schemas, and the zero-dependency static site with offline tools and the 200-site aggregate study.
+Initial open-source release: Checker v3, before/after diff engine, 20 fix playbooks, CLI, SARIF 2.1.0, self-contained `node24` GitHub Action, read-only MCP server, JSON schemas (incl. optional `"$schema"` on `config.v1`), and the zero-dependency static site with offline tools and the 200-site aggregate study.
 
 ### Checker v3 upgrades
 
@@ -47,8 +47,8 @@ Checker self-audit from the December 26, 2026 aggregate study: `38.94%–45.37%`
 ### SARIF and GitHub Action
 
 - SARIF 2.1.0 output with rules `CV001`–`CV020`, playbook help text, coverage summaries and only `WARN`/`FAIL` results.
-- Composite GitHub Action (`action.yml`) supporting `check` and `diff` modes, `fail-on` thresholds (`warn`, `fail`, `regression`, `any-change`, `none`), loopback `allow-local`, SARIF/JSON artifact output, workflow annotations and step summaries.
-- Added four copy-paste workflows in `examples/`: PR preview gate, scheduled monitor, before/after release diff and SARIF code scanning.
+- Self-contained `node24` GitHub Action (`action.yml` + committed `packages/cli/action/dist/run.mjs`) supporting `check` and `diff` modes, `fail-on` thresholds (`warn`, `fail`, `regression`, `any-change`, `none`), loopback `allow-local`, portable HTML/SARIF/JSON artifact output, workflow annotations and step summaries with zero `node_modules` required.
+- Added three copy-paste workflows in `examples/`: `nextjs-pr-preview.yml`, `astro-static-preview.yml`, and `scheduled-site-check.yml`.
 
 ### MCP server
 
@@ -64,4 +64,4 @@ Checker self-audit from the December 26, 2026 aggregate study: `38.94%–45.37%`
 - Added zero-dependency static site generator (`site/build.mjs`) and generated `site/dist/`: offline `robots.txt` 10-bot checker, `ads.txt` validator, 20-check playbook reference, and the December 26, 2026 200-site aggregate study with downloadable CSV datasets.
 - Added CI and GitHub Pages workflows (`.github/workflows/ci.yml`, `.github/workflows/pages.yml`), issue templates and `.gitignore`.
 
-[1.0.0]: https://github.com/crawlvet/crawlvet/releases/tag/v1.0.0
+[1.0.0]: https://github.com/shivammodiin/crawlvet/releases/tag/v1.0.0

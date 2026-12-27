@@ -28,7 +28,7 @@ inputs:
     required: false
     default: ''
   config:
-    description: 'Optional path to a crawlvet.config.json file (check mode).'
+    description: 'Optional path to a crawlvet.config.json file (check or diff mode).'
     required: false
     default: ''
   profile:
@@ -72,63 +72,30 @@ inputs:
     required: false
     default: 'true'
   node-version:
-    description: 'Node.js version used to run the CrawlVet CLI.'
+    description: 'Deprecated and ignored: this action runs directly on Node 24 (runs.using: node24). Kept for workflow backwards compatibility.'
     required: false
-    default: '22.14.0'
+    default: '24'
 
 outputs:
   status:
     description: "Run status: 'pass', 'fail' (threshold triggered), 'error' (runtime error), or 'usage-error'."
-    value: ${{ steps.crawlvet.outputs.status }}
   fail-count:
     description: 'Integer count of FAIL checks from the saved JSON report summary (0 in diff mode).'
-    value: ${{ steps.crawlvet.outputs.fail-count }}
   warn-count:
     description: 'Integer count of WARN checks from the saved JSON report summary (0 in diff mode).'
-    value: ${{ steps.crawlvet.outputs.warn-count }}
   regression-count:
     description: 'Integer count of check regressions (summary.regressions) from the diff JSON (0 in check mode). Coverage losses (summary.coverageLost) are reported separately in the diff JSON and summary.'
-    value: ${{ steps.crawlvet.outputs.regression-count }}
   report-json-path:
     description: 'Path to the JSON report or diff written by this action.'
-    value: ${{ steps.crawlvet.outputs.report-json-path }}
   report-html-path:
     description: 'Path to the portable HTML report or diff written by this action.'
-    value: ${{ steps.crawlvet.outputs.report-html-path }}
   exit-code:
     description: 'CLI exit code: 0 clean, 3 threshold triggered, 1 runtime error, 2 usage error.'
-    value: ${{ steps.crawlvet.outputs.exit-code }}
   report-path:
     description: 'Compatibility alias for report-json-path.'
-    value: ${{ steps.crawlvet.outputs.report-path }}
   sarif-path:
     description: 'Path to the SARIF file written by this action when sarif-file is set.'
-    value: ${{ steps.crawlvet.outputs.sarif-path }}
 
 runs:
-  using: 'composite'
-  steps:
-    - uses: actions/setup-node@v4
-      with:
-        node-version: ${{ inputs.node-version }}
-    - id: crawlvet
-      shell: bash
-      env:
-        CV_ACTION_PATH: ${{ github.action_path }}
-        CV_MODE: ${{ inputs.mode }}
-        CV_TARGET: ${{ inputs.target }}
-        CV_BASELINE_PATH: ${{ inputs.baseline-path }}
-        CV_BEFORE: ${{ inputs.before }}
-        CV_AFTER: ${{ inputs.after }}
-        CV_CONFIG: ${{ inputs.config }}
-        CV_PROFILE: ${{ inputs.profile }}
-        CV_FAIL_ON: ${{ inputs.fail-on }}
-        CV_ALLOW_LOCAL: ${{ inputs.allow-local }}
-        CV_CONTACT: ${{ inputs.contact }}
-        CV_LABEL: ${{ inputs.label }}
-        CV_JSON_FILE: ${{ inputs.json-file }}
-        CV_HTML_FILE: ${{ inputs.html-file }}
-        CV_SARIF_FILE: ${{ inputs.sarif-file }}
-        CV_ANNOTATIONS: ${{ inputs.annotations }}
-        CV_SUMMARY: ${{ inputs.summary }}
-      run: node "${{ github.action_path }}/packages/cli/action/run.mjs"
+  using: 'node24'
+  main: 'packages/cli/action/dist/run.mjs'

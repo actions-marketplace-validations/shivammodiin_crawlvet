@@ -152,6 +152,10 @@ describe('allowLocal: true — loopback local preview end-to-end', () => {
     expect(report.coverage).toBe('unreachable');
     expect(byId(report, 1).status).toBe('UNKNOWN');
     expect(byId(report, 1).unknownReason).toBe('ssrf');
+    expect(byId(report, 4).status).toBe('UNKNOWN');
+    expect(byId(report, 4).unknownReason).toBe('ssrf');
+    expect(report.summary.warn).toBe(0);
+    expect(report.summary.fail).toBe(0);
     expect(report.pages[0]?.fetched).toBe(false);
   });
 

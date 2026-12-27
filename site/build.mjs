@@ -531,7 +531,7 @@ const PERSONAS = [
     outcome: [
       'Exit codes: 0 clean or below threshold, 1 runtime error, 2 usage error, 3 threshold triggered.',
       'SARIF 2.1.0, GitHub workflow annotations and a Markdown step summary from one check run.',
-      'The composite GitHub Action supports check and diff modes with json-file and sarif-file outputs.',
+      'The node24 GitHub Action supports check and diff modes with json-file, html-file and sarif-file outputs.',
     ],
   },
   {
@@ -645,7 +645,7 @@ function homeBody() {
         <div class="stat"><span class="stat-value">0</span><span class="stat-label">telemetry or accounts</span></div>
       </div>
       <p class="small muted" style="margin-top: 0.9rem">Five verification statuses: PASS, WARN, FAIL, UNKNOWN and NOT_APPLICABLE.</p>
-      <p class="small muted">Portable HTML reports · offline /compare/ · composite GitHub Action · SARIF 2.1.0 · read-only MCP server.</p>
+      <p class="small muted">Portable HTML reports · offline /compare/ · node24 GitHub Action · SARIF 2.1.0 · read-only MCP server.</p>
     </aside>
   </section>
 
@@ -728,11 +728,11 @@ function homeBody() {
     <div class="grid grid-2">
       <div class="card">
         <h3>GitHub Action</h3>
-        <p class="muted">One composite action handles check and diff modes with SARIF, JSON, annotations and step summaries.</p>
+        <p class="muted">One self-contained node24 action handles check and diff modes with HTML, SARIF, JSON, annotations and step summaries.</p>
         <div data-copy-wrap>
           <div class="copy-box">
             <pre><code>- name: CrawlVet
-  uses: crawlvet/crawlvet@v1
+  uses: shivammodiin/crawlvet@v1
   with:
     mode: check
     target: https://example.com
@@ -741,7 +741,7 @@ function homeBody() {
     json-file: crawlvet-report.json
     sarif-file: crawlvet.sarif</code></pre>
             <button class="btn btn-small" type="button" data-copy-value="- name: CrawlVet
-  uses: crawlvet/crawlvet@v1
+  uses: shivammodiin/crawlvet@v1
   with:
     mode: check
     target: https://example.com
@@ -1449,7 +1449,7 @@ function brandSvg() {
 
 function renderPage({ path, title, description, active, body, jsonLd, ogType = 'website' }) {
   const canonicalUrl = canonical(path);
-  const ogImage = `${BASE_URL}/og.svg`;
+  const ogImage = `${BASE_URL}/og.png`;
   const nav = NAV_ITEMS.map(
     (item) =>
       `<a href="${link(item.path)}"${item.key === active ? ' aria-current="page"' : ''}>${esc(item.label)}</a>`,
@@ -1471,6 +1471,9 @@ function renderPage({ path, title, description, active, body, jsonLd, ogType = '
   <meta property="og:description" content="${esc(description)}">
   <meta property="og:url" content="${esc(canonicalUrl)}">
   <meta property="og:image" content="${esc(ogImage)}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:type" content="image/png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${esc(title)}">
   <meta name="twitter:description" content="${esc(description)}">
@@ -1553,7 +1556,7 @@ function writePublicFiles() {
     readFileSync(join(PUBLIC_DIR, name), 'utf8').replaceAll('{{SITE_BASE_URL}}', BASE_URL);
   writeFileSync(join(DIST_DIR, 'robots.txt'), template('robots.txt'), 'utf8');
   writeFileSync(join(DIST_DIR, 'sitemap.xml'), template('sitemap.xml'), 'utf8');
-  for (const name of ['og.svg', 'favicon.svg']) {
+  for (const name of ['og.png', 'og.svg', 'favicon.svg']) {
     copyFileSync(join(PUBLIC_DIR, name), join(DIST_DIR, name));
   }
 }

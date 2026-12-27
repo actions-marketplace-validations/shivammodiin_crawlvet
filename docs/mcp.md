@@ -58,6 +58,11 @@ Every tool sets `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint:
 | `check_ads_txt` | `content` (raw text, up to `128 KiB`) | — | None |
 | `get_fix_playbook` | `checkId` (integer `1..20`) | — | None |
 
+### `diff_reports` error semantics
+
+- Malformed report objects return `isError: true` with `{ ok: false, comparable: false, reason: 'INVALID_REPORT' }`.
+- Structurally valid but non-comparable diffs (for example domain or check-set version mismatches) return `isError: false` with `comparable: false` (`NOT_COMPARABLE`).
+
 ## Security invariants
 
 - **SSRF protection is locked ON.** Targets are screened before any network call (non-`http(s)` schemes, credentials, loopback/local/metadata hostnames, and non-unicast IP literals are rejected with `SSRF_BLOCKED`), and the checker pins resolved public IPs at connect time.

@@ -1,4 +1,7 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   BOT_MATRIX,
   type BotMatrixEntry,
@@ -616,14 +619,36 @@ describe('MCP diff_reports', () => {
     expect(payload.changes.find((change) => change.id === 5)?.classification).toBe('COVERAGE_LOST');
   });
 
-  it('reports invalid reports as non-comparable without crashing', async () => {
+  it('returns isError: true with compact INVALID_REPORT payload for malformed reports', async () => {
     const response = await rpc('tools/call', {
       name: 'diff_reports',
       arguments: { before: {}, after: {} },
     });
+    const result = toolResultOf(response);
+    expect(result.isError).toBe(true);
+    const payload = toolPayload(response);
+    expect(payload).toEqual({ ok: false, comparable: false, reason: 'INVALID_REPORT' });
+
+    const missingParams = await rpc('tools/call', { name: 'diff_reports', arguments: {} });
+    expect(missingParams.error?.code).toBe(-32602);
+  });
+
+  it('keeps isError unset for structurally valid but non-comparable reports (DOMAIN_MISMATCH)', async () => {
+    const before = makeReport();
+    const after: CheckReport = {
+      ...makeReport(),
+      target: 'https://other.example',
+      domain: 'other.example',
+    };
+    const response = await rpc('tools/call', {
+      name: 'diff_reports',
+      arguments: { before, after },
+    });
+    const result = toolResultOf(response);
+    expect(result.isError).toBeUndefined();
     const payload = toolPayload(response);
     expect(payload['comparable']).toBe(false);
-    expect(payload['reason']).toBe('INVALID_REPORT');
+    expect(payload['reason']).toBe('DOMAIN_MISMATCH');
   });
 
   it('rejects IPv4-compatible IPv6 loopback at Layer 1 screenTargetUrl', async () => {
@@ -690,6 +715,42 @@ describe('MCP callTool direct', () => {
     expect(outcome.kind).toBe('error');
     if (outcome.kind === 'error') {
       expect(outcome.code).toBe(-32602);
+    }
+  });
+});
+
+describe('MCP build LF and shebang guard', () => {
+  it('normalizes build outputs to LF and enforces valid node shebang', async () => {
+    const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const buildMjsPath = path.join(pkgDir, 'build.mjs');
+    const helpers = (await import(pathToFileURL(buildMjsPath).href)) as {
+      normalizeLf: (text: string) => string;
+      assertBinShebang: (filePath: string, content?: string) => void;
+    };
+    expect(helpers.normalizeLf('#!/usr/bin/env node\r\nconsole.log(1);\r\nline2\r')).toBe(
+      '#!/usr/bin/env node\nconsole.log(1);\nline2\n',
+    );
+    expect(() =>
+      helpers.assertBinShebang('bin.js', '#!/usr/bin/env node\nconsole.log(1);\n'),
+    ).not.toThrow();
+    expect(() =>
+      helpers.assertBinShebang('bin.js', '#!/usr/bin/env node\r\nconsole.log(1);\n'),
+    ).toThrow();
+    expect(() => helpers.assertBinShebang('bin.js', 'console.log(1);\n')).toThrow();
+    expect(() =>
+      helpers.assertBinShebang('bin.js', '#!/usr/bin/env node\nconsole.log(1);\r\n'),
+    ).toThrow();
+
+    // Verify built artifacts when dist/ already exists (CI runs test before build).
+    const binJs = path.join(pkgDir, 'dist', 'bin.js');
+    if (existsSync(binJs)) {
+      const binText = readFileSync(binJs, 'utf8');
+      expect(binText.startsWith('#!/usr/bin/env node\n')).toBe(true);
+      expect(binText.includes('\r')).toBe(false);
+    }
+    const indexJs = path.join(pkgDir, 'dist', 'index.js');
+    if (existsSync(indexJs)) {
+      expect(readFileSync(indexJs, 'utf8').includes('\r')).toBe(false);
     }
   });
 });

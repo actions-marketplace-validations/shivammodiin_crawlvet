@@ -307,7 +307,18 @@ async function resolveSitemap(
   // Never turn a robots declaration into a probe of an unrelated host.
   const target = validateUrl(first, { allowLocal });
   if (!target.ok || normalizeHost(target.url.hostname) !== normalizeHost(parsed.host)) {
-    return { found: Boolean(declared), reachable: false, source, requests };
+    const unknownReason = !target.ok
+      ? target.reason === 'not a valid URL'
+        ? 'parse'
+        : 'ssrf'
+      : undefined;
+    return {
+      found: Boolean(declared),
+      reachable: false,
+      source,
+      requests,
+      ...(unknownReason !== undefined ? { unknownReason } : {}),
+    };
   }
 
   const res = await fetcher.fetch(first, { kind: 'sitemap', gzip: first.endsWith('.gz') });

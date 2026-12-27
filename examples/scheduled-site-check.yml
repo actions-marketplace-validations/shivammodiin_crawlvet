@@ -26,13 +26,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Restore previous baseline report
         id: restore-baseline
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: baseline/previous.json
           key: crawlvet-baseline-${{ github.run_id }}
@@ -74,14 +74,14 @@ jobs:
 
       - name: Save updated baseline report
         if: always() && hashFiles('baseline/previous.json') != '' && (steps.check.outputs.status == 'pass' || steps.check.outputs.status == 'fail')
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: baseline/previous.json
           key: crawlvet-baseline-${{ github.run_id }}
 
       - name: Upload report artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: crawlvet-scheduled-${{ github.run_number }}
           path: |
