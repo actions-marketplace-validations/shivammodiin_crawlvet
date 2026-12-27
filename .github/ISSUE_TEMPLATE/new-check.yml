@@ -1,0 +1,65 @@
+name: New check proposal
+description: Propose a deterministic, polite, static-HTTP check with honest `UNKNOWN` handling and a fix playbook.
+title: 'check: '
+labels:
+  - enhancement
+  - checks
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Review the existing 20 checks in [docs/checks.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md) before proposing a new check.
+        Existing check IDs `1`–`20` are never renumbered or reused.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem this check catches
+      description: Describe the real crawlability, indexability, or monetization regression and who hits it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: signal
+    attributes:
+      label: Deterministic static-HTTP signal
+      description: Explain the exact HTTP header, status, HTML tag, or file syntax observed without JavaScript execution, cookies, or login.
+    validations:
+      required: true
+
+  - type: textarea
+    id: status_rules
+    attributes:
+      label: Proposed PASS / WARN / FAIL / UNKNOWN / NOT_APPLICABLE rules
+      description: Define every status boundary clearly, including when the check must return `UNKNOWN` or `NOT_APPLICABLE`.
+    validations:
+      required: true
+
+  - type: input
+    id: request_budget
+    attributes:
+      label: Additional HTTP requests required
+      description: CrawlVet enforces a strict ceiling of `MAX_REQUESTS_PER_RUN = 10` GETs per run.
+      placeholder: '0 (reuses already fetched homepage/sample HTML)'
+    validations:
+      required: true
+
+  - type: textarea
+    id: playbook
+    attributes:
+      label: Remediation playbook outline
+      description: Outline why it matters, WordPress / Cloudflare / generic steps, expected PASS signal, and rollback.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Invariant compatibility
+      options:
+        - label: Fits within the 10-GET read-only static-HTTP budget (no JS, cookies, or WAF bypass).
+          required: true
+        - label: Honest `UNKNOWN` handling when evidence is unavailable (`UNKNOWN` never becomes `PASS`).
+          required: true
+        - label: Evidence-backed wording only (no SEO score, ranking, traffic, or revenue guarantees).
+          required: true

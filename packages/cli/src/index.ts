@@ -34,6 +34,7 @@ export {
   type CliDeps,
   type CliDirEntry,
   type CliIo,
+  type CliPathKind,
   helpText,
   type RunCliOptions,
   runCli,
@@ -54,6 +55,8 @@ export {
   type CliPageDiffEntry,
   type CliReport,
   type CliRobotsAnalysis,
+  type CliRobotsTrace,
+  type CliRobotsWinningRule,
   type CliStatus,
   type CliTiming,
   compactText,
@@ -85,6 +88,9 @@ export {
   renderGithubReport,
 } from './renderers/github.ts';
 export {
+  type MarkdownDiffOptions,
+  type MarkdownReportOptions,
+  type MarkdownRobotsOptions,
   mdCell,
   renderMarkdownAds,
   renderMarkdownDiff,

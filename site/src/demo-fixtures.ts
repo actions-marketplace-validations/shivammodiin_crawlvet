@@ -20,7 +20,7 @@ export const EXAMPLE_ID = 'accidental-noindex';
 export const DEFAULT_SCENARIO_ID = EXAMPLE_ID;
 
 export interface DemoScenario {
-  readonly id: 'accidental-noindex' | 'coverage-lost' | 'clean-release';
+  readonly id: 'accidental-noindex' | 'coverage-lost' | 'clean-release' | 'wordpress-plugin-update';
   readonly label: string;
   readonly description: string;
   readonly diffLabel: string;
@@ -848,7 +848,7 @@ export const COVERAGE_LOST_AFTER: CheckReportLike = {
   robots: {
     fetched: false,
     status: 403,
-    state: 'unknown',
+    state: 'waf',
     ourFetchAllowedHome: true,
     googlebotAllowedHome: true,
     sitemaps: [],
@@ -1030,6 +1030,12 @@ function buildCleanReleaseReport(checkedAt: string, serverTtfbMs: number): Check
       sitemaps: ['https://example.test/sitemap.xml'],
       bots: buildBots(true),
     },
+    adsTxt: {
+      fetched: false,
+      present: false,
+      recordCount: 0,
+      issueCount: 0,
+    },
     llmsTxt: {
       checked: true,
       status: 'valid_markdown',
@@ -1058,6 +1064,385 @@ export const CLEAN_RELEASE_AFTER: CheckReportLike = buildCleanReleaseReport(
   196,
 );
 
+export const WORDPRESS_UPDATE_BEFORE: CheckReportLike = {
+  schemaVersion: '3',
+  checkSetVersion: 'v3',
+  checkerVersion: '1.0.0',
+  rulesVersion: 'v3',
+  checkedAt: '2026-12-20T14:00:00.000Z',
+  target: 'https://example.test/',
+  domain: 'example.test',
+  targetPath: '/',
+  profile: 'publisher',
+  effectiveProfile: 'publisher',
+  observationMode: 'public',
+  userAgent: 'CrawlVet/1.0 (synthetic-example)',
+  requestsUsed: 8,
+  maxRequests: 10,
+  coverage: 'partial',
+  timing: {
+    dnsMs: 25,
+    tcpMs: 38,
+    tlsMs: 82,
+    serverTtfbMs: 224,
+    totalTtfbMs: 369,
+  },
+  summary: {
+    total: 20,
+    observed: 18,
+    pass: 18,
+    warn: 0,
+    fail: 0,
+    unknown: 2,
+    notApplicable: 0,
+    attention: 0,
+  },
+  results: buildResults({
+    1: { status: 'PASS', evidence: ['HTTP 200 on https://example.test/ after 0 redirects.'] },
+    2: {
+      status: 'PASS',
+      evidence: ['http://example.test/ and www redirect cleanly to https://example.test/.'],
+    },
+    3: {
+      status: 'PASS',
+      evidence: [
+        'robots.txt returned HTTP 200; Googlebot, AdsBot-Google, and Mediapartners-Google allowed on /.',
+      ],
+    },
+    4: {
+      status: 'PASS',
+      evidence: ['Declared sitemap https://example.test/sitemap.xml returned HTTP 200 valid XML.'],
+    },
+    5: { status: 'PASS', evidence: ['All 3 sampled pages returned HTTP 200.'] },
+    6: {
+      status: 'PASS',
+      evidence: ['No meta robots noindex or X-Robots-Tag noindex found on sampled pages.'],
+    },
+    7: { status: 'PASS', evidence: ['Sampled canonicals point to https://example.test/.'] },
+    8: {
+      status: 'PASS',
+      evidence: ['https://example.test/ads.txt returned HTTP 200 (text/plain).'],
+    },
+    9: {
+      status: 'PASS',
+      evidence: ['Google DIRECT seller line matched the publisher profile example record.'],
+    },
+    10: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Raw HTML uses a deferred ad loader (mayNeedJavaScript: true); static HTTP cannot verify ad slots.',
+      ],
+    },
+    11: {
+      status: 'PASS',
+      evidence: ['Server-rendered GA4 tag observed in raw HTML on /.'],
+    },
+    12: { status: 'PASS', evidence: ['JSON-LD types observed: Organization, WebSite, Article.'] },
+    13: {
+      status: 'PASS',
+      evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
+    },
+    14: { status: 'PASS', evidence: ['Homepage redirect chain length: 0 (<= 2).'] },
+    15: {
+      status: 'PASS',
+      evidence: ['All sampled HTML pages carried self-referencing canonical tags.'],
+    },
+    16: {
+      status: 'PASS',
+      evidence: ['ads.txt parsed cleanly: 2 valid records, 0 structural issues.'],
+    },
+    17: {
+      status: 'PASS',
+      evidence: ['Sitemap XML parsed cleanly with all sampled URLs returning HTTP 200.'],
+    },
+    18: {
+      status: 'PASS',
+      evidence: ['Post-TLS TTFB 224 ms; total TTFB 369 ms; HTML payload 46 KiB.'],
+    },
+    19: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Consent manager and ad-tag signals are client-rendered; static HTML cannot verify CMP state.',
+      ],
+    },
+    20: {
+      status: 'PASS',
+      evidence: ['Open Graph title, description, URL, and image tags present on /.'],
+    },
+  }),
+  pages: [
+    {
+      requested: 'https://example.test/',
+      finalUrl: 'https://example.test/',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      ga4Ids: ['G-WP001001'],
+      canonical: { href: 'https://example.test/', sameHost: true, selfReferencing: true },
+      mayNeedJavaScript: true,
+      bytes: 47104,
+    },
+    {
+      requested: 'https://example.test/blog/spring-guide',
+      finalUrl: 'https://example.test/blog/spring-guide',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: {
+        href: 'https://example.test/blog/spring-guide',
+        sameHost: true,
+        selfReferencing: true,
+      },
+      bytes: 53800,
+    },
+    {
+      requested: 'https://example.test/about',
+      finalUrl: 'https://example.test/about',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: { href: 'https://example.test/about', sameHost: true, selfReferencing: true },
+      bytes: 28400,
+    },
+  ],
+  robots: {
+    fetched: true,
+    status: 200,
+    state: 'parsed',
+    ourFetchAllowedHome: true,
+    googlebotAllowedHome: true,
+    sitemaps: ['https://example.test/sitemap.xml'],
+    bots: buildBots(true),
+  },
+  adsTxt: {
+    fetched: true,
+    present: true,
+    status: 200,
+    recordCount: 2,
+    issueCount: 0,
+  },
+  llmsTxt: {
+    checked: true,
+    status: '404',
+    httpStatus: 404,
+    url: 'https://example.test/llms.txt',
+    bytes: 0,
+    linkCount: 0,
+    linkedFromHome: false,
+  },
+  canonicalization: {
+    inputHost: 'example.test',
+    canonicalHost: 'example.test',
+    http: 'redirects-to-https',
+    alternate: 'redirects-to-canonical',
+  },
+};
+
+export const WORDPRESS_UPDATE_AFTER: CheckReportLike = {
+  schemaVersion: '3',
+  checkSetVersion: 'v3',
+  checkerVersion: '1.0.0',
+  rulesVersion: 'v3',
+  checkedAt: '2026-12-27T14:00:00.000Z',
+  target: 'https://example.test/',
+  domain: 'example.test',
+  targetPath: '/',
+  profile: 'publisher',
+  effectiveProfile: 'publisher',
+  observationMode: 'public',
+  userAgent: 'CrawlVet/1.0 (synthetic-example)',
+  requestsUsed: 10,
+  maxRequests: 10,
+  coverage: 'partial',
+  timing: {
+    dnsMs: 26,
+    tcpMs: 39,
+    tlsMs: 84,
+    serverTtfbMs: 268,
+    totalTtfbMs: 417,
+  },
+  summary: {
+    total: 20,
+    observed: 16,
+    pass: 11,
+    warn: 3,
+    fail: 2,
+    unknown: 4,
+    notApplicable: 0,
+    attention: 5,
+  },
+  results: buildResults({
+    1: { status: 'PASS', evidence: ['HTTP 200 on https://example.test/ after redirects.'] },
+    2: {
+      status: 'PASS',
+      evidence: ['http://example.test/ and www redirect cleanly to https://example.test/.'],
+    },
+    3: {
+      status: 'PASS',
+      evidence: [
+        'robots.txt returned HTTP 200; Googlebot, AdsBot-Google, and Mediapartners-Google allowed on /.',
+      ],
+    },
+    4: {
+      status: 'PASS',
+      evidence: ['Declared sitemap https://example.test/sitemap.xml returned HTTP 200 valid XML.'],
+    },
+    5: { status: 'PASS', evidence: ['All 3 sampled pages returned HTTP 200.'] },
+    6: {
+      status: 'PASS',
+      evidence: ['No meta robots noindex or X-Robots-Tag noindex found on sampled pages.'],
+    },
+    7: {
+      status: 'WARN',
+      evidence: [
+        'Canonical on /blog/spring-guide points off-origin to https://cdn-preview.example.test/blog/spring-guide after SEO plugin update.',
+      ],
+    },
+    8: {
+      status: 'FAIL',
+      evidence: [
+        'https://example.test/ads.txt returned HTTP 404 after plugin rewrite flush (expected HTTP 200 plain text).',
+      ],
+    },
+    9: {
+      status: 'UNKNOWN',
+      unknownReason: 'not_observed',
+      evidence: [
+        'Cannot verify Google publisher line while https://example.test/ads.txt returns 404.',
+      ],
+    },
+    10: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Raw HTML uses a deferred ad loader (mayNeedJavaScript: true); static HTTP cannot verify ad slots.',
+      ],
+    },
+    11: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Script optimizer plugin deferred GA4 loader out of raw HTML; static HTTP lost analytics tag visibility.',
+      ],
+    },
+    12: { status: 'PASS', evidence: ['JSON-LD types observed: Organization, WebSite, Article.'] },
+    13: {
+      status: 'PASS',
+      evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
+    },
+    14: {
+      status: 'WARN',
+      evidence: [
+        '3-hop redirect chain observed after permalink and cache plugin update (threshold <= 2 hops).',
+      ],
+    },
+    15: {
+      status: 'WARN',
+      evidence: [
+        'Canonical mismatch on /blog/spring-guide: href targets cdn-preview.example.test instead of self URL.',
+      ],
+    },
+    16: {
+      status: 'FAIL',
+      evidence: [
+        'https://example.test/ads.txt returned an HTML 404 page; 0 usable seller records parsed.',
+      ],
+    },
+    17: {
+      status: 'PASS',
+      evidence: ['Sitemap XML parsed cleanly with all sampled URLs returning HTTP 200.'],
+    },
+    18: {
+      status: 'PASS',
+      evidence: ['Post-TLS TTFB 268 ms; total TTFB 417 ms; HTML payload 48 KiB.'],
+    },
+    19: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Consent manager and ad-tag signals are client-rendered; static HTML cannot verify CMP state.',
+      ],
+    },
+    20: {
+      status: 'PASS',
+      evidence: ['Open Graph title, description, URL, and image tags present on /.'],
+    },
+  }),
+  pages: [
+    {
+      requested: 'https://example.test/',
+      finalUrl: 'https://example.test/',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: { href: 'https://example.test/', sameHost: true, selfReferencing: true },
+      mayNeedJavaScript: true,
+      bytes: 49152,
+    },
+    {
+      requested: 'https://example.test/blog/spring-guide',
+      finalUrl: 'https://example.test/blog/spring-guide',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: {
+        href: 'https://cdn-preview.example.test/blog/spring-guide',
+        sameHost: false,
+        selfReferencing: false,
+      },
+      bytes: 54100,
+    },
+    {
+      requested: 'https://example.test/about',
+      finalUrl: 'https://example.test/about',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: { href: 'https://example.test/about', sameHost: true, selfReferencing: true },
+      bytes: 28600,
+    },
+  ],
+  robots: {
+    fetched: true,
+    status: 200,
+    state: 'parsed',
+    ourFetchAllowedHome: true,
+    googlebotAllowedHome: true,
+    sitemaps: ['https://example.test/sitemap.xml'],
+    bots: buildBots(true),
+  },
+  adsTxt: {
+    fetched: true,
+    present: false,
+    status: 404,
+    recordCount: 0,
+    issueCount: 1,
+  },
+  llmsTxt: {
+    checked: true,
+    status: '404',
+    httpStatus: 404,
+    url: 'https://example.test/llms.txt',
+    bytes: 0,
+    linkCount: 0,
+    linkedFromHome: false,
+  },
+  canonicalization: {
+    inputHost: 'example.test',
+    canonicalHost: 'example.test',
+    http: 'redirects-to-https',
+    alternate: 'redirects-to-canonical',
+  },
+};
+
 export const DEMO_SCENARIOS: readonly DemoScenario[] = [
   {
     id: 'accidental-noindex',
@@ -1067,6 +1452,15 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     diffLabel: 'Synthetic demo: accidental noindex & canonical drift (example.test)',
     before: BEFORE_REPORT,
     after: AFTER_REPORT,
+  },
+  {
+    id: 'wordpress-plugin-update',
+    label: 'WordPress plugin update break',
+    description:
+      'Synthetic publisher diff after a plugin update: /ads.txt 404, off-origin canonical on /blog/spring-guide, 3-hop redirect, deferred GA4 → UNKNOWN (5 regressions · 2 coverage lost · 13 unchanged).',
+    diffLabel: 'Synthetic demo: WordPress plugin update break (example.test)',
+    before: WORDPRESS_UPDATE_BEFORE,
+    after: WORDPRESS_UPDATE_AFTER,
   },
   {
     id: 'coverage-lost',

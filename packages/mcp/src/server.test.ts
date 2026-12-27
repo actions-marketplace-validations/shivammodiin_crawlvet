@@ -11,8 +11,21 @@ import {
 import { CHECK_REGISTRY, type CheckStatus } from '@crawlvet/core';
 import type { FixPlaybook } from '@crawlvet/playbooks';
 import { describe, expect, it, vi } from 'vitest';
-import { handleLine, handleRequest, type JsonRpcResponse, serveStdio } from './server.ts';
-import { callTool, screenTargetUrl, type ToolCallResult, type ToolDeps } from './tools.ts';
+import {
+  createServerSession,
+  handleLine,
+  handleRequest,
+  type JsonRpcResponse,
+  serveStdio,
+} from './server.ts';
+import {
+  callTool,
+  createSnapshotStore,
+  MAX_SESSION_SNAPSHOTS,
+  screenTargetUrl,
+  type ToolCallResult,
+  type ToolDeps,
+} from './tools.ts';
 
 function resultsWith(
   statuses: Partial<Record<number, CheckStatus>>,
@@ -193,12 +206,13 @@ describe('MCP initialize and basic protocol', () => {
 });
 
 describe('MCP tools/list', () => {
-  it('lists all five read-only tools with complete safe annotations and closed schemas', async () => {
+  it('lists all six read-only tools with complete safe annotations, closed schemas, and concise token budget', async () => {
     const response = await rpc('tools/list');
     const result = response.result as { tools: Record<string, unknown>[] };
-    expect(result.tools).toHaveLength(5);
+    expect(result.tools).toHaveLength(6);
     expect(result.tools.map((tool) => tool['name'])).toEqual([
       'check_url',
+      'diff_urls',
       'diff_reports',
       'check_robots_ai',
       'check_ads_txt',
@@ -209,28 +223,49 @@ describe('MCP tools/list', () => {
     expect(serialized).not.toContain('pub-4829173056182947');
     expect(serialized).toContain('pub-0000000000000000');
     expect(serialized).toContain('CompactCheckReport');
-    expect(serialized).toContain('NOT accepted by diff_reports');
+    expect(serialized).toContain('snapshotId');
     expect(serialized.length).toBeLessThan(6000);
+    expect(Math.ceil(serialized.length / 4)).toBeLessThanOrEqual(1500);
 
     const checkUrlTool = result.tools.find((t) => t['name'] === 'check_url') as {
       inputSchema: { properties: { url: Record<string, unknown> } };
     };
     expect(checkUrlTool.inputSchema.properties.url['maxLength']).toBe(2048);
 
+    const diffUrlsTool = result.tools.find((t) => t['name'] === 'diff_urls') as {
+      inputSchema: {
+        properties: { beforeUrl: Record<string, unknown>; afterUrl: Record<string, unknown> };
+      };
+    };
+    expect(diffUrlsTool.inputSchema.properties.beforeUrl['maxLength']).toBe(2048);
+    expect(diffUrlsTool.inputSchema.properties.afterUrl['maxLength']).toBe(2048);
+
     const diffTool = result.tools.find((t) => t['name'] === 'diff_reports') as {
       description: string;
-      inputSchema: { properties: { label: Record<string, unknown> } };
+      inputSchema: {
+        properties: {
+          label: Record<string, unknown>;
+          beforeSnapshotId: Record<string, unknown>;
+          afterSnapshotId: Record<string, unknown>;
+        };
+      };
     };
-    expect(diffTool.description).toContain('Do NOT pass check_url compact outputs');
+    expect(diffTool.description).toContain('snapshotIds');
     expect(diffTool.inputSchema.properties.label['maxLength']).toBe(200);
+    expect(diffTool.inputSchema.properties.beforeSnapshotId['maxLength']).toBe(32);
+    expect(diffTool.inputSchema.properties.afterSnapshotId['maxLength']).toBe(32);
 
     const robotsTool = result.tools.find((t) => t['name'] === 'check_robots_ai') as {
       inputSchema: {
-        properties: { paths: { maxItems?: number; items?: { maxLength?: number } } };
+        properties: {
+          paths: { maxItems?: number; items?: { maxLength?: number } };
+          explain: Record<string, unknown>;
+        };
       };
     };
     expect(robotsTool.inputSchema.properties.paths.maxItems).toBe(50);
     expect(robotsTool.inputSchema.properties.paths.items?.maxLength).toBe(1024);
+    expect(robotsTool.inputSchema.properties.explain['type']).toBe('boolean');
 
     for (const tool of result.tools) {
       const annotations = tool['annotations'] as Record<string, unknown>;
@@ -238,7 +273,9 @@ describe('MCP tools/list', () => {
       expect(annotations['destructiveHint']).toBe(false);
       expect(annotations['idempotentHint']).toBe(true);
       expect(typeof annotations['openWorldHint']).toBe('boolean');
-      expect(annotations['openWorldHint']).toBe(tool['name'] === 'check_url');
+      expect(annotations['openWorldHint']).toBe(
+        tool['name'] === 'check_url' || tool['name'] === 'diff_urls',
+      );
 
       const schema = tool['inputSchema'] as Record<string, unknown>;
       expect(schema['type']).toBe('object');
@@ -294,6 +331,7 @@ describe('MCP check_url', () => {
     const options = checkTarget.mock.calls[0]?.[1] as { allowLocal?: boolean } | undefined;
     expect(options?.allowLocal).toBe(false);
 
+    expect(payload['snapshotId']).toBe('snap_01');
     expect(payload['target']).toBe('https://example.com');
     expect(payload['profile']).toBe('saas');
     expect(payload['checkSetVersion']).toBe('v3');
@@ -690,7 +728,8 @@ describe('MCP diff_reports', () => {
     expect(payload).toEqual({ ok: false, comparable: false, reason: 'INVALID_REPORT' });
 
     const missingParams = await rpc('tools/call', { name: 'diff_reports', arguments: {} });
-    expect(missingParams.error?.code).toBe(-32602);
+    expect(toolResultOf(missingParams).isError).toBe(true);
+    expect(toolPayload(missingParams)['code']).toBe('INVALID_INPUT');
   });
 
   it('keeps isError unset for structurally valid but non-comparable reports (DOMAIN_MISMATCH)', async () => {
@@ -723,12 +762,277 @@ describe('MCP diff_reports', () => {
 
   it('validates arguments', async () => {
     const missing = await rpc('tools/call', { name: 'diff_reports', arguments: { before: {} } });
-    expect(missing.error?.code).toBe(-32602);
+    expect(toolResultOf(missing).isError).toBe(true);
+    expect(toolPayload(missing)['code']).toBe('INVALID_INPUT');
+    const badType = await rpc('tools/call', {
+      name: 'diff_reports',
+      arguments: { before: 'not-an-object', after: {} },
+    });
+    expect(badType.error?.code).toBe(-32602);
     const extra = await rpc('tools/call', {
       name: 'diff_reports',
       arguments: { before: {}, after: {}, allowLocal: true },
     });
     expect(extra.error?.code).toBe(-32602);
+  });
+});
+
+describe('MCP session snapshot ring buffer, diff_urls, and robots explain', () => {
+  it('supports check_url -> diff_reports snapshotId round-trip and isolates sessions', async () => {
+    const before = makeReport({ 5: 'PASS' });
+    const after = makeReport({ 5: 'FAIL' });
+    let calls = 0;
+    const checkTarget = vi.fn(async () => {
+      calls += 1;
+      return calls === 1 ? before : after;
+    });
+    const sessionA = createServerSession({
+      checkTarget: checkTarget as unknown as ToolDeps['checkTarget'],
+    });
+    const sessionB = createServerSession({
+      checkTarget: checkTarget as unknown as ToolDeps['checkTarget'],
+    });
+
+    const firstRes = await sessionA.handleRequest({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'check_url', arguments: { url: 'https://example.com' } },
+    });
+    const secondRes = await sessionA.handleRequest({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'check_url', arguments: { url: 'https://example.com' } },
+    });
+    expect(firstRes).not.toBeNull();
+    expect(secondRes).not.toBeNull();
+    const snap1 = toolPayload(firstRes as JsonRpcResponse)['snapshotId'];
+    const snap2 = toolPayload(secondRes as JsonRpcResponse)['snapshotId'];
+    expect(snap1).toBe('snap_01');
+    expect(snap2).toBe('snap_02');
+
+    // Session A diffs snap_01 -> snap_02 cleanly
+    const diffRes = await sessionA.handleRequest({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'diff_reports',
+        arguments: { beforeSnapshotId: snap1, afterSnapshotId: snap2, label: 'agent-run' },
+      },
+    });
+    const diffPayload = toolPayload(diffRes as JsonRpcResponse) as {
+      comparable: boolean;
+      label: string;
+      summary: { regressions: number };
+    };
+    expect(diffPayload.comparable).toBe(true);
+    expect(diffPayload.label).toBe('agent-run');
+    expect(diffPayload.summary.regressions).toBe(1);
+
+    // Session B does NOT see Session A's snapshots -> SNAPSHOT_NOT_FOUND
+    const isolatedRes = await sessionB.handleRequest({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'diff_reports',
+        arguments: { beforeSnapshotId: 'snap_01', after: after },
+      },
+    });
+    expect(toolResultOf(isolatedRes as JsonRpcResponse).isError).toBe(true);
+    expect(toolPayload(isolatedRes as JsonRpcResponse)['code']).toBe('SNAPSHOT_NOT_FOUND');
+  });
+
+  it('evicts the oldest snapshot once MAX_SESSION_SNAPSHOTS (16) is exceeded', async () => {
+    const store = createSnapshotStore();
+    expect(MAX_SESSION_SNAPSHOTS).toBe(16);
+    for (let i = 1; i <= 17; i += 1) {
+      const id = store.save(makeReport());
+      expect(id).toBe(`snap_${String(i).padStart(2, '0')}`);
+    }
+    expect(store.size()).toBe(16);
+    expect(store.has('snap_01')).toBe(false);
+    expect(store.has('snap_02')).toBe(true);
+    expect(store.has('snap_17')).toBe(true);
+
+    const evicted = await rpc(
+      'tools/call',
+      {
+        name: 'diff_reports',
+        arguments: { beforeSnapshotId: 'snap_01', afterSnapshotId: 'snap_17' },
+      },
+      { snapshots: store },
+    );
+    expect(toolResultOf(evicted).isError).toBe(true);
+    expect(toolPayload(evicted)['code']).toBe('SNAPSHOT_NOT_FOUND');
+
+    const retained = await rpc(
+      'tools/call',
+      {
+        name: 'diff_reports',
+        arguments: { beforeSnapshotId: 'snap_02', afterSnapshotId: 'snap_17' },
+      },
+      { snapshots: store },
+    );
+    expect(toolResultOf(retained).isError).toBeUndefined();
+    expect(toolPayload(retained)['comparable']).toBe(true);
+  });
+
+  it('diff_urls audits sequentially with allowLocal:false, caches snapshots, enforces SSRF/local-path locks, and stays under budget', async () => {
+    const order: string[] = [];
+    const prod = makeReport({ 5: 'PASS' }, 'E'.repeat(1500));
+    const staging: CheckReport = {
+      ...makeReport({ 5: 'FAIL', 6: 'UNKNOWN' }, 'F'.repeat(1500)),
+      target: 'https://staging.example.com',
+      domain: 'staging.example.com',
+    };
+    const checkTarget = vi.fn(async (url: string, opts?: FakeCheckOptions) => {
+      expect(opts?.allowLocal).toBe(false);
+      order.push(url);
+      return url.includes('staging') ? staging : prod;
+    });
+    const session = createServerSession({
+      checkTarget: checkTarget as unknown as ToolDeps['checkTarget'],
+    });
+
+    const res = await session.handleRequest({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'diff_urls',
+        arguments: {
+          beforeUrl: 'https://example.com',
+          afterUrl: 'https://staging.example.com',
+          profile: 'saas',
+          allowTargetMapping: true,
+          label: 'prod-vs-staging',
+        },
+      },
+    });
+    expect(res).not.toBeNull();
+    expect(JSON.stringify(res).length).toBeLessThan(6400);
+    expect(order).toEqual(['https://example.com', 'https://staging.example.com']);
+    const payload = toolPayload(res as JsonRpcResponse) as {
+      comparable: boolean;
+      beforeSnapshotId: string;
+      afterSnapshotId: string;
+      summary: { regressions: number; coverageLost: number };
+    };
+    expect(payload.comparable).toBe(true);
+    expect(payload.beforeSnapshotId).toBe('snap_01');
+    expect(payload.afterSnapshotId).toBe('snap_02');
+    expect(payload.summary.regressions).toBe(1);
+    expect(payload.summary.coverageLost).toBe(1);
+    expect(session.snapshots.has('snap_01')).toBe(true);
+    expect(session.snapshots.has('snap_02')).toBe(true);
+
+    // Rejects allowLocal and allow_local with JSON-RPC -32602
+    for (const forbiddenKey of ['allowLocal', 'allow_local'] as const) {
+      const rejected = await rpc('tools/call', {
+        name: 'diff_urls',
+        arguments: {
+          beforeUrl: 'https://example.com',
+          afterUrl: 'https://staging.example.com',
+          [forbiddenKey]: true,
+        },
+      });
+      expect(rejected.error?.code).toBe(-32602);
+      expect(rejected.error?.message).toContain('allowLocal');
+    }
+
+    // Rejects loopback, private IPs, and local directory paths without calling checkTarget
+    const neverCalled = makeFakeCheckTarget(makeReport());
+    for (const badTarget of [
+      'http://127.0.0.1:3000',
+      'http://169.254.169.254/latest/meta-data/',
+      './dist',
+      '../dist',
+      '/tmp/dist',
+      'C:\\dist',
+    ]) {
+      const blocked = await rpc(
+        'tools/call',
+        {
+          name: 'diff_urls',
+          arguments: { beforeUrl: 'https://example.com', afterUrl: badTarget },
+        },
+        { checkTarget: neverCalled as unknown as ToolDeps['checkTarget'] },
+      );
+      expect(toolResultOf(blocked).isError, badTarget).toBe(true);
+      expect(toolPayload(blocked)['code'], badTarget).toBe('SSRF_BLOCKED');
+    }
+    expect(neverCalled).not.toHaveBeenCalled();
+  });
+
+  it('check_robots_ai supports explain:true with compact traces under the response budget', async () => {
+    const stubAnalyze = vi.fn(() => ({
+      ok: true as const,
+      warnings: ['Line 4: GPTBot overrides wildcard group'],
+      sitemaps: ['https://example.com/sitemap.xml'],
+      bots: BOT_MATRIX.map(({ bot, group }) => ({
+        bot,
+        group,
+        allowedHome: bot !== 'GPTBot',
+      })),
+      groups: [],
+      traces: [
+        {
+          bot: 'GPTBot',
+          path: '/',
+          allowed: false,
+          matchedGroup: 'gptbot',
+          matchedGroupLine: 4,
+          winningRule: { directive: 'Disallow' as const, pattern: '/', line: 5 },
+          reason: 'matched_rule' as const,
+        },
+        {
+          bot: 'AdsBot-Google',
+          path: '/',
+          allowed: true,
+          matchedGroup: null,
+          matchedGroupLine: null,
+          winningRule: null,
+          reason: 'special_bot_ignores_wildcard' as const,
+        },
+      ],
+    }));
+
+    const res = await rpc(
+      'tools/call',
+      {
+        name: 'check_robots_ai',
+        arguments: { content: 'User-agent: *\nAllow: /\n', explain: true },
+      },
+      { analyzeRobotsTxt: stubAnalyze as unknown as ToolDeps['analyzeRobotsTxt'] },
+    );
+    expect(JSON.stringify(res).length).toBeLessThan(6400);
+    const payload = toolPayload(res) as {
+      ok: boolean;
+      traces: {
+        bot: string;
+        winningRule: { directive: string; pattern: string; line: number } | null;
+        reason: string;
+      }[];
+      warnings: string[];
+    };
+    expect(payload.ok).toBe(true);
+    expect(payload.traces).toHaveLength(2);
+    expect(payload.traces[0]?.winningRule).toEqual({
+      directive: 'Disallow',
+      pattern: '/',
+      line: 5,
+    });
+    expect(payload.traces[1]?.reason).toBe('special_bot_ignores_wildcard');
+    expect(payload.warnings).toEqual(['Line 4: GPTBot overrides wildcard group']);
+
+    const badExplain = await rpc('tools/call', {
+      name: 'check_robots_ai',
+      arguments: { content: 'User-agent: *\nAllow: /\n', explain: 'yes' },
+    });
+    expect(badExplain.error?.code).toBe(-32602);
   });
 });
 

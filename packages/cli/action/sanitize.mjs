@@ -5,6 +5,9 @@
 
 const SAFE_DETAILS_TAG = /^<\/?details>$/;
 const SAFE_SUMMARY_TAG = /^<summary>[^<>]*<\/summary>$/;
+const SAFE_STICKY_MARKER = /^<!-- crawlvet:sticky-comment:[A-Za-z0-9_-]{1,64} -->$/;
+const SAFE_PLAYBOOK_LINK =
+  /^\[Playbook\]\(https:\/\/github\.com\/shivammodiin\/crawlvet\/blob\/main\/docs\/checks\.md#[a-z0-9-]+\)$/;
 const LEADING_CODE_SPAN_KEY = /^(\s*`[a-z0-9._-]+`)([\s\S]*)$/;
 const REPORT_HEADING_PREFIX = /^(# CrawlVet (?:Report|Diff) \u2014 )(.*)$/;
 const NOT_COMPARABLE_PREFIX = /^(\*\*Not comparable:\*\* )(.*)$/;
@@ -125,6 +128,9 @@ function sanitizeTableCell(cell, cellIndex) {
   const prefix = escapedAngles.slice(0, leadingSpaces);
   const suffix =
     trailingSpaces > 0 ? escapedAngles.slice(escapedAngles.length - trailingSpaces) : '';
+  if (SAFE_PLAYBOOK_LINK.test(trimmed)) {
+    return `${prefix}${trimmed}${suffix}`;
+  }
   if (trimmed.length >= 2 && trimmed.startsWith('`') && trimmed.endsWith('`')) {
     const inner = escapeUnescapedBackticks(trimmed.slice(1, -1));
     return `${prefix}\`${inner}\`${suffix}`;
@@ -135,8 +141,12 @@ function sanitizeTableCell(cell, cellIndex) {
 function sanitizeSummaryLine(line) {
   const noCommand = line.replace(/^(\s*)::/, '$1\\::');
 
-  // Preserve CrawlVet's attribute-free <details> and <summary> wrapper lines.
-  if (SAFE_DETAILS_TAG.test(noCommand) || SAFE_SUMMARY_TAG.test(noCommand)) {
+  // Preserve CrawlVet's attribute-free <details>/<summary> wrappers and sticky PR marker.
+  if (
+    SAFE_DETAILS_TAG.test(noCommand) ||
+    SAFE_SUMMARY_TAG.test(noCommand) ||
+    SAFE_STICKY_MARKER.test(noCommand)
+  ) {
     return noCommand;
   }
 

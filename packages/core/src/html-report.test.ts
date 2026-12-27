@@ -649,4 +649,55 @@ describe('polymorphic renderHtmlReport and policy section', () => {
     expect(html).not.toContain('\r');
     expect(html).toContain('a\nb\nc');
   });
+
+  it('supports agency custom title and notes with XSS escaping, CRLF normalization, and length caps', () => {
+    const rawTitle = 'Q4 Launch Audit <script>alert(1)</script>\r\nfor Client';
+    const rawNotes =
+      'First paragraph <img src=x onerror=alert(2)>.\r\n\r\nSecond paragraph & summary.\rThird line.';
+
+    const vm = buildCheckViewModel(makeReport(), { title: rawTitle, notes: rawNotes });
+    expect(vm.customTitle).toBe('Q4 Launch Audit <script>alert(1)</script> for Client');
+    expect(vm.notes).toEqual([
+      'First paragraph <img src=x onerror=alert(2)>.',
+      'Second paragraph & summary.',
+      'Third line.',
+    ]);
+
+    const html = renderHtmlReport(makeReport(), { title: rawTitle, notes: rawNotes });
+    expect(html).not.toContain('\r');
+    expect(html).toContain(
+      '<title>Q4 Launch Audit &lt;script&gt;alert(1)&lt;/script&gt; for Client</title>',
+    );
+    expect(html).toContain(
+      '<h1>Q4 Launch Audit &lt;script&gt;alert(1)&lt;/script&gt; for Client</h1>',
+    );
+    expect(html).toContain('id="sec-notes"');
+    expect(html).toContain('class="notes-box"');
+    expect(html).toContain(
+      '<p>First paragraph &lt;img src=x onerror=alert(2)&gt;.</p><p>Second paragraph &amp; summary.</p><p>Third line.</p>',
+    );
+    expect(html).toContain(
+      "content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';\"",
+    );
+    assertZeroExternalOrScriptResources(html);
+
+    // Prebuilt viewModel overload also honors title/notes overrides cleanly.
+    const baseVm = buildCheckViewModel(makeReport());
+    const overrideHtml = renderHtmlReport(baseVm, {
+      title: 'Override Title',
+      notes: 'Note A\n\nNote B',
+    });
+    expect(overrideHtml).toContain('<h1>Override Title</h1>');
+    expect(overrideHtml).toContain('<p>Note A</p><p>Note B</p>');
+
+    // Enforces length caps: 160 chars for customTitle, 2,000 total chars for notes.
+    const cappedVm = buildCheckViewModel(makeReport(), {
+      title: 'T'.repeat(250),
+      notes: `${'A'.repeat(1_200)}\n\n${'B'.repeat(1_200)}`,
+    });
+    expect(cappedVm.customTitle?.length).toBe(160);
+    const totalNotesChars = (cappedVm.notes ?? []).reduce((sum, p) => sum + p.length, 0);
+    expect(totalNotesChars).toBe(2_000);
+    expect(cappedVm.notes).toEqual(['A'.repeat(1_200), 'B'.repeat(800)]);
+  });
 });

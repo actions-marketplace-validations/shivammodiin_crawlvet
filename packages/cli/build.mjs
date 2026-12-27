@@ -61,8 +61,19 @@ export function assertSdkDeclarations(filePath, content) {
   if (/\burl:\s*URL\b/.test(text)) {
     throw new Error(`SDK declaration bundle leaked global URL type reference: ${filePath}`);
   }
+  if (/\bBuffer\b/.test(text)) {
+    throw new Error(`SDK declaration bundle leaked Node Buffer type reference: ${filePath}`);
+  }
   const requiredExports = [
     'checkUrl',
+    'checkDirectory',
+    'CheckDirectoryOptions',
+    'ObservationMode',
+    'RedirectHop',
+    'RobotsDirectiveConflict',
+    'HreflangSummary',
+    'RobotsDecisionReason',
+    'RobotsDecisionTrace',
     'compareReports',
     'evaluatePolicy',
     'renderHtmlReport',

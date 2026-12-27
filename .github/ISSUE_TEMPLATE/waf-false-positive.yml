@@ -1,0 +1,76 @@
+name: WAF / challenge false positive
+description: Report a misclassified WAF challenge, paywall, or bot-interstitial response (CrawlVet stays polite and never bypasses WAFs).
+title: 'waf: '
+labels:
+  - bug
+  - waf-detection
+body:
+  - type: markdown
+    attributes:
+      value: |
+        CrawlVet is strictly polite and read-only: blocked or challenged pages must remain `UNKNOWN` (never `PASS` and never bypassed).
+        Use this form when a normal page is falsely flagged as a WAF/paywall challenge, or when a challenge page is misclassified as `PASS`/`FAIL` instead of `UNKNOWN`.
+        Redact personal data, cookies, tokens, and private internal hostnames.
+
+  - type: input
+    id: version
+    attributes:
+      label: CrawlVet version
+      placeholder: '1.0.0'
+    validations:
+      required: true
+
+  - type: dropdown
+    id: misclassification
+    attributes:
+      label: Misclassification type
+      options:
+        - Normal page falsely flagged as WAF / challenge (`UNKNOWN`)
+        - Challenge / interstitial page NOT detected as `UNKNOWN` (reported as `PASS` or `FAIL`)
+        - Paywall false positive or missed paywall detection
+        - Other challenge vendor detection issue
+    validations:
+      required: true
+
+  - type: input
+    id: vendor
+    attributes:
+      label: WAF / CDN / challenge vendor (if known)
+      placeholder: 'Cloudflare, Akamai, AWS WAF, Fastly, custom, unknown'
+    validations:
+      required: true
+
+  - type: input
+    id: observed_status
+    attributes:
+      label: Observed CrawlVet status and `unknownReason`
+      placeholder: 'Check #5 WARN / Check #6 UNKNOWN (unknownReason: waf)'
+    validations:
+      required: true
+
+  - type: textarea
+    id: headers_snippet
+    attributes:
+      label: Redacted HTTP status, response headers, and minimal HTML snippet
+      description: Include HTTP status code, relevant response headers (e.g. `server`, `cf-mitigated`, `content-type`), and a small non-sensitive excerpt of `<title>` / challenge markup.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected classification
+      description: Which check ID(s) (`1`–`20`), status, and `unknownReason` should be emitted.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Confirmation
+      options:
+        - label: I understand CrawlVet will not add WAF-bypassing, cookie jars, or browser impersonation.
+          required: true
+        - label: I redacted all secrets, tokens, and personal or private host information.
+          required: true

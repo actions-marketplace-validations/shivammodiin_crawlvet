@@ -29,7 +29,12 @@ const before = await checkUrl('https://example.com', { profile: 'auto' });
 const after = await checkUrl('https://example.com', { profile: 'auto' });
 
 const diff = compareReports(before, after, { label: 'release-42' });
-const html = renderDiffHtmlReport(diff, { beforeReport: before, afterReport: after });
+const html = renderDiffHtmlReport(diff, {
+  beforeReport: before,
+  afterReport: after,
+  title: 'Release 42 Audit',
+  notes: 'Staging vs production verification',
+});
 
 const parsedConfig = validateConfig({
   version: 1,
@@ -56,8 +61,8 @@ console.log(playbook?.expectedSignal);
 | `validateConfig(input)` | Validates a parsed `crawlvet.config.json` v1 object; returns `{ ok, exitCode, config, issues }`. |
 | `resolveEffectivePolicy(cliFlags, config?, defaultProfile)` | Merges CLI flags, config file, and profile defaults. |
 | `evaluatePolicy(reportOrDiff, policy)` | Evaluates `failOn`, `coverageLoss`, `expect.*`, and `ignore[]` without hiding raw evidence. |
-| `renderCheckHtmlReport(report, options?)` | Renders a zero-JS, zero-external-request portable HTML report. |
-| `renderDiffHtmlReport(diff, options?)` | Renders a zero-JS, zero-external-request portable HTML diff. |
+| `renderCheckHtmlReport(report, options?)` | Renders a zero-JS, zero-external-request portable HTML report (supports custom `title` and `notes`). |
+| `renderDiffHtmlReport(diff, options?)` | Renders a zero-JS, zero-external-request portable HTML diff (supports custom `title` and `notes`). |
 | `renderHtmlReport(input, options?)` | Polymorphic portable HTML renderer accepting `CheckReport \| ReportDiff \| ReportViewModel`. |
 | `getPlaybook(id)` | Returns the `FixPlaybook` for check ID `1..20`. |
 | `getAllPlaybooks()` | Returns all 20 fix playbooks. |
@@ -65,4 +70,4 @@ console.log(playbook?.expectedSignal);
 
 Key exported types include `CheckUrlOptions`, `CheckProfile`, `CheckReport`, `CheckResult`, `CheckStatus`, `ReportDiff`, `DiffClass`, `CheckDiffEntry`, `PageDiffEntry`, `CrawlVetConfig`, `EffectivePolicy`, `PolicyEvaluation`, `ConfigValidationResult`, `FixPlaybook`, `FixStep`, `RobotsExpectation`, and `CanonicalRobotsToken`.
 
-Next: [MCP server](mcp.md) · [Configuration](configuration.md) · [All 20 checks](checks.md)
+Next: [MCP server](mcp.md) · [Configuration](configuration.md) · [All 20 checks](checks.md) · [Architecture](../ARCHITECTURE.md)

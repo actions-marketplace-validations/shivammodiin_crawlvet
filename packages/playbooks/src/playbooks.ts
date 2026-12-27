@@ -7,11 +7,13 @@
  */
 import { CHECK_REGISTRY, type CheckId, checkDomainLabel } from '@crawlvet/core';
 
+/** Platform-specific remediation instruction within a {@link FixPlaybook}. */
 export interface FixStep {
   readonly platform: 'wordpress' | 'cloudflare' | 'generic';
   readonly text: string;
 }
 
+/** Structured fix, verification, and rollback guidance for one registered check (`1..20`). */
 export interface FixPlaybook {
   readonly checkId: CheckId;
   readonly key: string;
@@ -26,6 +28,7 @@ export interface FixPlaybook {
 
 type PlaybookGuidance = Omit<FixPlaybook, 'checkId' | 'key' | 'title' | 'domain'>;
 
+/** Ordered list of all 20 check IDs backed by playbooks. */
 export const PLAYBOOK_CHECK_IDS: readonly CheckId[] = Object.freeze(
   CHECK_REGISTRY.map((check) => check.id),
 );
@@ -479,14 +482,31 @@ const PLAYBOOKS: readonly FixPlaybook[] = Object.freeze(
   }),
 );
 
+/**
+ * Return all 20 frozen fix playbooks ordered by check ID (`1..20`).
+ *
+ * @returns Immutable array of every registered {@link FixPlaybook}.
+ */
 export function getAllPlaybooks(): readonly FixPlaybook[] {
   return PLAYBOOKS;
 }
 
+/**
+ * Look up the fix playbook for a single registered check ID (`1..20`).
+ *
+ * @param checkId - Numeric check ID to look up.
+ * @returns Matching {@link FixPlaybook}, or `undefined` if no check exists for `checkId`.
+ */
 export function getPlaybook(checkId: number): FixPlaybook | undefined {
   return PLAYBOOKS.find((playbook) => playbook.checkId === checkId);
 }
 
+/**
+ * Look up unique fix playbooks for a list of check IDs, preserving first-seen order.
+ *
+ * @param ids - Check IDs to resolve.
+ * @returns Deduplicated array of matching {@link FixPlaybook} entries.
+ */
 export function getPlaybooksForIds(ids: readonly number[]): FixPlaybook[] {
   const seen = new Set<number>();
   const playbooks: FixPlaybook[] = [];
@@ -499,6 +519,12 @@ export function getPlaybooksForIds(ids: readonly number[]): FixPlaybook[] {
   return playbooks;
 }
 
+/**
+ * Format a {@link FixPlaybook} as readable Markdown for CLI output, PR comments, or docs.
+ *
+ * @param playbook - Playbook to render.
+ * @returns Markdown section with check metadata, rationale, steps, expected signal, and rollback.
+ */
 export function formatPlaybookMarkdown(playbook: FixPlaybook): string {
   const lines: string[] = [
     `## ${playbook.title}`,

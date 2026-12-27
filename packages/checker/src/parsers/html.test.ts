@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractHtml } from './html.ts';
+import { detectRobotsConflicts, extractHtml } from './html.ts';
 
 describe('extractHtml', () => {
   it('extracts meta robots and googlebot directives', () => {
@@ -133,13 +133,116 @@ describe('extractHtml', () => {
     expect(elapsed).toBeLessThan(2_000);
   });
 
-  it('ignores invalid JSON-LD without throwing', () => {
-    const r = extractHtml(
-      '<script type="application/ld+json">{not valid json}</script>',
-      'https://example.com/',
+  it('records sanitized jsonLdErrors for syntax errors, empty blocks, and missing @type', () => {
+    const html = `
+      <script type="application/ld+json">{not valid json}</script>
+      <script type="application/ld+json">{"@context":"https://schema.org","name":"NoType"}</script>
+      <script type="application/ld+json">   </script>
+      <script type="application/ld+json">[]</script>
+    `;
+    const r = extractHtml(html, 'https://example.com/', {});
+    expect(r.jsonLdTypes).toHaveLength(0);
+    expect(r.jsonLdErrors).toEqual([
+      'block #1: invalid JSON syntax',
+      'block #2: missing @type',
+      'block #3: empty JSON-LD block',
+      'block #4: expected JSON object or non-empty array',
+    ]);
+  });
+
+  it('extracts and validates hreflang links (BCP-47, x-default, self-ref, absolute hrefs)', () => {
+    const valid = extractHtml(
+      `<head>
+        <link rel="alternate" hreflang="en-US" href="https://example.com/en/page">
+        <link rel="alternate" hreflang="zh-Hant-TW" href="https://example.com/zh-tw/page">
+        <link rel="alternate" hreflang="es-419" href="https://example.com/es-419/page">
+        <link rel="alternate" hreflang="x-default" href="https://example.com/en/page">
+      </head>`,
+      'https://example.com/en/page',
       {},
     );
-    expect(r.jsonLdTypes).toHaveLength(0);
+    expect(valid.hreflang).toEqual({
+      count: 4,
+      hasSelfRef: true,
+      hasXDefault: true,
+      invalidCodes: [],
+      invalidHrefs: 0,
+    });
+
+    const invalid = extractHtml(
+      `<head>
+        <link rel="alternate" hreflang="en_US" href="/en/page">
+        <link rel="alternate" hreflang="english" href="https://example.com/fr/page">
+      </head>`,
+      'https://example.com/en/page',
+      {},
+    );
+    expect(invalid.hreflang).toEqual({
+      count: 2,
+      hasSelfRef: false,
+      hasXDefault: false,
+      invalidCodes: ['en_US', 'english'],
+      invalidHrefs: 1,
+    });
+  });
+
+  it('extracts and sanitizes passive Content-Signal response header', () => {
+    const r = extractHtml('<html></html>', 'https://example.com/', {
+      'Content-Signal': `  ai-train=no,\r\n search=yes\x00 ${'x'.repeat(250)}`,
+    });
+    expect(r.contentSignal).toBeDefined();
+    expect(r.contentSignal?.startsWith('ai-train=no, search=yes ')).toBe(true);
+    expect(r.contentSignal).not.toMatch(/[\r\n\0]/);
+    expect((r.contentSignal ?? '').length).toBeLessThanOrEqual(200);
+  });
+
+  it('detects X-Robots-Tag vs meta robots conflicts and robots.txt crawling traps', () => {
+    const noindexConflict = extractHtml(
+      '<head><meta name="robots" content="index, follow"></head>',
+      'https://example.com/page',
+      { 'x-robots-tag': 'noindex, follow' },
+    );
+    expect(detectRobotsConflicts(noindexConflict)).toEqual([
+      {
+        kind: 'header_vs_meta_noindex',
+        headerValue: 'noindex, follow',
+        metaValue: 'index, follow',
+        effectiveDirective: 'noindex',
+        detail:
+          'X-Robots-Tag and meta robots disagree on indexing; the more restrictive noindex directive wins.',
+      },
+    ]);
+
+    const nofollowConflict = extractHtml(
+      '<head><meta name="robots" content="index, follow"></head>',
+      'https://example.com/page',
+      { 'x-robots-tag': 'index, nofollow' },
+    );
+    expect(detectRobotsConflicts(nofollowConflict)).toEqual([
+      {
+        kind: 'header_vs_meta_nofollow',
+        headerValue: 'index, nofollow',
+        metaValue: 'index, follow',
+        effectiveDirective: 'nofollow',
+        detail:
+          'X-Robots-Tag and meta robots disagree on link following; the more restrictive nofollow directive wins.',
+      },
+    ]);
+
+    const crawlTrap = extractHtml(
+      '<head><meta name="robots" content="noindex"></head>',
+      'https://example.com/secret',
+      {},
+    );
+    expect(detectRobotsConflicts(crawlTrap, true)).toEqual([
+      {
+        kind: 'robots_txt_blocks_noindex',
+        metaValue: 'noindex',
+        effectiveDirective: 'robots.txt disallow prevents seeing noindex',
+        detail:
+          'Page is disallowed by robots.txt while emitting noindex; search crawlers cannot fetch the page to observe the noindex directive.',
+      },
+    ]);
   });
 
   it('detects llms.txt references in the page HTML', () => {

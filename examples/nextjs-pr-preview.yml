@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: read
+  # Opt-in for sticky PR comments on same-repo PRs (fork PRs degrade cleanly):
+  # pull-requests: write
 
 jobs:
   crawlvet:
@@ -59,6 +61,9 @@ jobs:
           html-file: reports/crawlvet-report.html
           annotations: 'true'
           summary: 'true'
+          # Opt-in sticky PR comment (also uncomment `pull-requests: write` above):
+          # comment-on-pr: 'true'
+          # comment-id: nextjs-preview
 
       - name: Stop local preview server
         if: always()

@@ -1,8 +1,8 @@
 # Configuration (`crawlvet.config.json`)
 
-CrawlVet reads declarative expected-state policy from a JSON file conforming to [schemas/config.v1.schema.json](../schemas/config.v1.schema.json). Scaffold a self-validated starter file offline with `crawlvet init [--profile auto|saas|publisher|docs|ci] [--out crawlvet.config.json] [--force]` (exits `2` if the target file exists without `--force`). Pass `--config <file>` to `check` or `diff`, or place `crawlvet.config.json` in the working directory for automatic detection.
+CrawlVet reads declarative expected-state policy from a JSON file conforming to [schemas/config.v1.schema.json](../schemas/config.v1.schema.json). Scaffold a self-validated starter file offline with `crawlvet init [--profile auto|saas|publisher|docs|ci] [--out crawlvet.config.json] [--force]` (exits `2` if the target file exists without `--force`), or build and validate it visually in the offline [**Config & CI Builder**](https://shivammodiin.github.io/crawlvet/config-builder/) (powered directly by `@crawlvet/core` `validateConfig()`).
 
-Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit with code **`2`**. Config files saved in UTF-8 BOM, UTF-16 LE BOM, or UTF-16 BE BOM (for example from Windows PowerShell) are decoded automatically.
+Pass `--config <file>` to `check` or `diff`, or place `crawlvet.config.json` in the working directory for automatic detection. Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit with code **`2`**. Config files saved in UTF-8 BOM, UTF-16 LE BOM, or UTF-16 BE BOM (for example from Windows PowerShell) are decoded automatically.
 
 ## Example
 
@@ -50,14 +50,14 @@ Invalid JSON, unknown fields, duplicate values, or forbidden security keys exit 
 
 | Field | Contract |
 | --- | --- |
-| `$schema` | Optional string (`1–512` chars), ignored at runtime. Set to `"./node_modules/crawlvet/schemas/config.v1.schema.json"` for IDE autocomplete and validation. |
+| `$schema` | Optional string (`1–512` chars), ignored at runtime. Set to `"./node_modules/crawlvet/schemas/config.v1.schema.json"` for offline IDE autocomplete and validation. |
 | `version` | Required constant `1`. |
 | `profile` | Optional: `auto`, `saas`, `publisher`, `docs`, or `ci`. Note: `ci` defaults `failOn` to `fail` when neither CLI nor config sets it. |
 | `criticalPaths` | Optional array of `1–3` unique same-origin paths starting with `/` (no `//`, schemes, whitespace, backslashes, or control characters). |
 | `expect.canonicalHost` | Optional lowercase ASCII DNS hostname (no scheme, port, path, IP literal, query, or fragment). |
 | `expect.indexablePaths` | Optional subset (`0–3` unique paths) of `criticalPaths`. Entries not present in `criticalPaths` fail validation (`exit 2`). |
-| `expect.robots` | Optional map over the 10 canonical bot tokens (`Googlebot`, `AdsBot-Google`, `Mediapartners-Google`, `OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Google-Extended`, `GPTBot`, `ClaudeBot`, `CCBot`) to `allow`, `disallow`, or `observe`. |
-| `expect.adsTxt.requiredLines` | Optional array of unique IAB seller lines (`domain, publisherId, DIRECT\|RESELLER[, certAuthorityId]`). |
+| `expect.robots` | Optional map over the 10 canonical bot tokens (`Googlebot`, `AdsBot-Google`, `Mediapartners-Google`, `OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Google-Extended`, `GPTBot`, `ClaudeBot`, `CCBot`) to `allow`, `disallow`, or `observe`. Export straight from [`/robots-txt-checker/`](https://shivammodiin.github.io/crawlvet/robots-txt-checker/). |
+| `expect.adsTxt.requiredLines` | Optional array of unique IAB seller lines (`domain, publisherId, DIRECT\|RESELLER[, certAuthorityId]`). Export straight from [`/ads-txt-checker/`](https://shivammodiin.github.io/crawlvet/ads-txt-checker/). |
 | `ignore[]` | Optional array (max `20` items) of `{ checkId: 1..20, reason: string }`. `reason` trimmed length must be `8–240` characters with no control characters. Raw evidence is **preserved** and surfaced on stderr as ignored, never rewritten as `PASS`. |
 | `policy.failOn` | Optional: `never`, `warn`, `fail`, or `regression`. |
 | `policy.coverageLoss` | Optional: `warn` (default) or `ignore`. |
@@ -77,4 +77,4 @@ A config file can **never**:
 
 A valid optional `"$schema"` string (`1–512` chars) is accepted for editor autocomplete and ignored at runtime; any other unknown key or malformed `$schema` value exits `2`.
 
-Next: [GitHub Actions](github-actions.md) · [Troubleshooting](troubleshooting.md)
+Next: [GitHub Actions](github-actions.md) · [Troubleshooting](troubleshooting.md) · [Architecture](../ARCHITECTURE.md)

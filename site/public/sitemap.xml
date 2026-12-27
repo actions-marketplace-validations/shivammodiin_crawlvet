@@ -17,6 +17,10 @@
     <lastmod>2026-12-27</lastmod>
   </url>
   <url>
+    <loc>{{SITE_BASE_URL}}/config-builder/</loc>
+    <lastmod>2026-12-27</lastmod>
+  </url>
+  <url>
     <loc>{{SITE_BASE_URL}}/playbooks/</loc>
     <lastmod>2026-12-27</lastmod>
   </url>

@@ -1,0 +1,68 @@
+name: Feature request
+description: Suggest a focused improvement to the CrawlVet CLI, SDK, GitHub Action, MCP server, or static site.
+title: 'feat: '
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        See [docs/checks.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md) and the schemas in `schemas/` for current capabilities and contracts.
+
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Primary interface
+      options:
+        - CLI (`crawlvet`)
+        - TypeScript SDK (`crawlvet`)
+        - GitHub Action (`shivammodiin/crawlvet@v1`)
+        - MCP server (`crawlvet-mcp`)
+        - Static site / `/compare/` / `/config-builder/`
+        - Documentation / examples
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What workflow is awkward, missing, or unclear today? Include your persona (frontend, WordPress, technical SEO, docs/AI, publisher/AdOps, DevOps, AI agent).
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the exact command, flag, SDK export, Action input, MCP tool, or output you want.
+    validations:
+      required: true
+
+  - type: textarea
+    id: example
+    attributes:
+      label: Desired usage example
+      render: bash
+      placeholder: |
+        npx crawlvet diff https://example.com https://staging.example.com --allow-target-mapping
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds or other approaches you tried.
+
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Scope and invariants
+      options:
+        - label: Read-only and polite (live checks stay <= 10 GETs; no JS execution, cookies, or WAF bypassing).
+          required: true
+        - label: SSRF-safe by default (connect-time IP pinning; loopback only via explicit `--allow-local`; never `allowLocal` in MCP).
+          required: true
+        - label: Honest statuses (`UNKNOWN` is never `PASS`; `COVERAGE_LOST` is never a recovery).
+          required: true
+        - label: Zero telemetry, zero external runtime assets, and evidence-backed copy.
+          required: true

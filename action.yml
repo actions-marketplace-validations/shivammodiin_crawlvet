@@ -8,15 +8,15 @@ branding:
 
 inputs:
   mode:
-    description: "Action mode: 'check' runs a live check, 'diff' compares two saved CheckReport JSON files."
+    description: "Action mode: 'check' audits a live URL or local static build directory; 'diff' compares JSON reports, local directories, or live URLs."
     required: false
     default: 'check'
   target:
-    description: 'URL or domain to check (required when mode is check). Loopback targets need allow-local.'
+    description: 'URL, domain, or local static build directory to check (required when mode is check). Loopback URLs need allow-local.'
     required: false
     default: ''
   baseline-path:
-    description: 'Path to the baseline CheckReport JSON file (required when mode is diff).'
+    description: 'Baseline CheckReport JSON file, local build directory, or http(s):// URL (required when mode is diff).'
     required: false
     default: ''
   before:
@@ -24,7 +24,7 @@ inputs:
     required: false
     default: ''
   after:
-    description: 'Path to the new CheckReport JSON file (required when mode is diff).'
+    description: 'Candidate CheckReport JSON file, local build directory, or http(s):// URL (required when mode is diff).'
     required: false
     default: ''
   config:
@@ -71,6 +71,34 @@ inputs:
     description: "Set to 'true' to append the Markdown report to GITHUB_STEP_SUMMARY."
     required: false
     default: 'true'
+  comment-on-pr:
+    description: "Opt-in sticky pull request comment ('true' or 'false'). Defaults to 'false' to preserve minimal contents: read permissions; requires pull-requests: write on same-repo PRs and degrades cleanly on fork PRs."
+    required: false
+    default: 'false'
+  github-token:
+    description: 'GitHub token used to post or update the sticky PR comment when comment-on-pr is true.'
+    required: false
+    default: '${{ github.token }}'
+  comment-id:
+    description: 'Stable identifier for sticky PR comment updates (alphanumeric, hyphen, underscore; max 64 chars).'
+    required: false
+    default: 'default'
+  allow-target-mapping:
+    description: "Set to 'true' in diff mode to allow comparing different targets or domains (for example production vs preview)."
+    required: false
+    default: 'false'
+  base-url:
+    description: 'Optional public http(s):// base URL used when auditing a local static build directory.'
+    required: false
+    default: ''
+  title:
+    description: 'Optional custom report title (1..160 chars) rendered in portable HTML and Markdown outputs.'
+    required: false
+    default: ''
+  notes:
+    description: 'Optional custom report notes (1..2000 chars) rendered in portable HTML and Markdown outputs.'
+    required: false
+    default: ''
   node-version:
     description: 'Deprecated and ignored: this action runs directly on Node 24 (runs.using: node24). Kept for workflow backwards compatibility.'
     required: false
@@ -95,6 +123,8 @@ outputs:
     description: 'Compatibility alias for report-json-path.'
   sarif-path:
     description: 'Path to the SARIF file written by this action when sarif-file is set.'
+  pr-comment-url:
+    description: 'URL of the created or updated sticky PR comment (empty when comment-on-pr is false or skipped).'
 
 runs:
   using: 'node24'

@@ -4,7 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import type { LookupFunction } from 'node:net';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import { DEFAULT_USER_AGENT, isLoopbackHostname } from './config.ts';
-import type { TimingBreakdown } from './report.ts';
+import type { RedirectHop, TimingBreakdown } from './report.ts';
 import {
   createGuardedLookup,
   type GuardOptions,
@@ -118,6 +118,7 @@ export type FetchResult =
       status: number;
       finalUrl: string;
       redirectChain: string[];
+      redirectHops?: RedirectHop[];
       headers: Record<string, string>;
       text: string;
       bytes: number;
@@ -375,8 +376,11 @@ export function createFetcher(deps: FetcherDeps = {}): Fetcher {
     const seen = new Set<string>();
     let current = first.url;
     const redirectChain: string[] = [current.toString()];
+    const redirectHops: RedirectHop[] = [];
     let redirectsMade = 0;
     let lastRedirectStatus: number | undefined;
+
+    const stripUrl = (u: URL): string => `${u.origin}${u.pathname}`;
 
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       if (remainingRunMs() <= 0) {
@@ -445,11 +449,28 @@ export function createFetcher(deps: FetcherDeps = {}): Fetcher {
 
       if (raw.status >= 300 && raw.status < 400 && raw.headers.location) {
         if (opts.firstHopOnly) {
+          let resolvedLocation: string | undefined;
+          let protocolDowngrade = false;
+          try {
+            const nextPreview = new URL(raw.headers.location, current);
+            resolvedLocation = stripUrl(nextPreview);
+            protocolDowngrade = current.protocol === 'https:' && nextPreview.protocol === 'http:';
+          } catch {
+            /* keep resolvedLocation undefined for malformed Location */
+          }
+          const firstHop: RedirectHop = {
+            url: stripUrl(current),
+            status: raw.status,
+            ...(resolvedLocation !== undefined ? { location: resolvedLocation } : {}),
+            temporary: raw.status !== 301 && raw.status !== 308,
+            ...(protocolDowngrade ? { protocolDowngrade: true } : {}),
+          };
           return {
             ok: true,
             status: raw.status,
             finalUrl: current.toString(),
             redirectChain,
+            redirectHops: [firstHop],
             headers: raw.headers,
             text: '',
             bytes: 0,
@@ -486,6 +507,15 @@ export function createFetcher(deps: FetcherDeps = {}): Fetcher {
             reason: 'SSRF: cross-origin redirect out of local scope rejected',
           };
         }
+        const protocolDowngrade =
+          current.protocol === 'https:' && nextValid.url.protocol === 'http:';
+        redirectHops.push({
+          url: stripUrl(current),
+          status: raw.status,
+          location: stripUrl(nextValid.url),
+          temporary: raw.status !== 301 && raw.status !== 308,
+          ...(protocolDowngrade ? { protocolDowngrade: true } : {}),
+        });
         current = nextValid.url;
         redirectChain.push(current.toString());
         redirectsMade++;
@@ -515,6 +545,7 @@ export function createFetcher(deps: FetcherDeps = {}): Fetcher {
         status: raw.status,
         finalUrl: current.toString(),
         redirectChain,
+        ...(redirectHops.length > 0 ? { redirectHops } : {}),
         headers: raw.headers,
         text: bodyBuf.toString('utf8'),
         bytes: bodyBuf.length,

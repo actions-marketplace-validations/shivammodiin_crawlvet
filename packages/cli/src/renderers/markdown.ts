@@ -72,6 +72,32 @@ function botMatrixTable(entries: readonly CliBotEntry[]): string[] {
 
 export interface MarkdownReportOptions {
   explain?: boolean;
+  title?: string;
+  notes?: string;
+}
+
+export interface MarkdownDiffOptions {
+  title?: string;
+  notes?: string;
+}
+
+export interface MarkdownRobotsOptions {
+  explain?: boolean;
+}
+
+function appendCustomMetadata(lines: string[], meta: { title?: string; notes?: string }): void {
+  let emitted = false;
+  if (meta.title !== undefined && meta.title.trim() !== '') {
+    lines.push(`**Title:** ${mdCell(meta.title)}`);
+    emitted = true;
+  }
+  if (meta.notes !== undefined && meta.notes.trim() !== '') {
+    lines.push(`**Notes:** ${mdCell(meta.notes)}`);
+    emitted = true;
+  }
+  if (emitted) {
+    lines.push('');
+  }
 }
 
 export function renderMarkdownReport(
@@ -85,6 +111,7 @@ export function renderMarkdownReport(
 
   lines.push(`# CrawlVet Report \u2014 ${mdCell(target)}`);
   lines.push('');
+  appendCustomMetadata(lines, options);
   lines.push('| Metric | Value |');
   lines.push('| --- | --- |');
   lines.push(`| Target | ${codeSpan(target.trim())} |`);
@@ -220,12 +247,13 @@ export function renderMarkdownReport(
   return lines.join('\n');
 }
 
-export function renderMarkdownDiff(diff: CliDiff): string {
+export function renderMarkdownDiff(diff: CliDiff, options: MarkdownDiffOptions = {}): string {
   const lines: string[] = [];
   const title =
     diff.label !== undefined ? `# CrawlVet Diff \u2014 ${mdCell(diff.label)}` : '# CrawlVet Diff';
   lines.push(title);
   lines.push('');
+  appendCustomMetadata(lines, options);
   if (diff.domain !== undefined) {
     lines.push(`Domain: ${codeSpan(diff.domain)}`);
     lines.push('');
@@ -352,7 +380,10 @@ export function renderMarkdownDiff(diff: CliDiff): string {
   return lines.join('\n');
 }
 
-export function renderMarkdownRobots(analysis: CliRobotsAnalysis): string {
+export function renderMarkdownRobots(
+  analysis: CliRobotsAnalysis,
+  options: MarkdownRobotsOptions = {},
+): string {
   const lines: string[] = [];
   lines.push('# CrawlVet robots.txt Analysis');
   lines.push('');
@@ -364,6 +395,30 @@ export function renderMarkdownRobots(analysis: CliRobotsAnalysis): string {
   lines.push('');
   lines.push(...botMatrixTable(analysis.bots));
   lines.push('');
+  if (options.explain === true) {
+    lines.push('## Decision trace');
+    lines.push('');
+    if (analysis.traces.length === 0) {
+      lines.push('_No decision trace entries available._');
+    } else {
+      lines.push('| Bot | Path | Decision | Matched group | Winning rule | Reason |');
+      lines.push('| --- | --- | --- | --- | --- | --- |');
+      for (const trace of analysis.traces) {
+        const groupCell =
+          trace.matchedGroup !== null
+            ? `${codeSpan(`User-agent: ${trace.matchedGroup}`)}${trace.matchedGroupLine !== null ? ` (line ${trace.matchedGroupLine})` : ''}`
+            : 'none';
+        const ruleCell =
+          trace.winningRule !== null
+            ? `${codeSpan(`${trace.winningRule.directive}: ${trace.winningRule.pattern}`)} (line ${trace.winningRule.line})`
+            : 'none';
+        lines.push(
+          `| ${mdCell(trace.bot)} | ${codeSpan(trace.path)} | ${trace.allowed ? 'allow' : 'block'} | ${groupCell} | ${ruleCell} | ${codeSpan(trace.reason)} |`,
+        );
+      }
+    }
+    lines.push('');
+  }
   if (analysis.sitemaps.length > 0) {
     lines.push('## Sitemaps');
     lines.push('');

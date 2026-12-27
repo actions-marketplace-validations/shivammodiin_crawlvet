@@ -6,7 +6,12 @@
  * `compactJsonString` is the final guarantee: it deterministically shrinks string
  * and array sizes until the serialized JSON fits the requested limit.
  */
-import type { AdsAnalysis, CheckReport, RobotsAnalysis } from '@crawlvet/checker';
+import type {
+  AdsAnalysis,
+  CheckReport,
+  RobotsAnalysis,
+  RobotsDecisionTrace,
+} from '@crawlvet/checker';
 import type { ReportDiff } from '@crawlvet/diff';
 import type { FixPlaybook } from '@crawlvet/playbooks';
 
@@ -105,6 +110,7 @@ export interface CompactBot {
 }
 
 export interface CompactCheckReport {
+  snapshotId?: string;
   target: string;
   profile: string;
   checkSetVersion: string;
@@ -140,7 +146,7 @@ function detailBudget(status: string): number {
   }
 }
 
-export function compactCheckReport(report: CheckReport): CompactCheckReport {
+export function compactCheckReport(report: CheckReport, snapshotId?: string): CompactCheckReport {
   const results = Array.isArray(report.results) ? report.results : [];
   const pass = report.summary?.pass ?? results.filter((r) => r.status === 'PASS').length;
   const warn = report.summary?.warn ?? results.filter((r) => r.status === 'WARN').length;
@@ -174,6 +180,7 @@ export function compactCheckReport(report: CheckReport): CompactCheckReport {
   }));
 
   const compact: CompactCheckReport = {
+    ...(snapshotId !== undefined ? { snapshotId } : {}),
     target: report.target,
     profile: report.effectiveProfile ?? report.profile,
     checkSetVersion: report.checkSetVersion,
@@ -213,14 +220,17 @@ export function compactCheckReport(report: CheckReport): CompactCheckReport {
   return compact;
 }
 
+const MAX_ROBOTS_TRACES = 40;
+
 export function compactRobotsAnalysis(
   analysis: RobotsAnalysis,
   paths?: readonly string[],
+  explain = false,
 ): unknown {
   if (!analysis.ok) {
     return { ok: false, reason: compactText(analysis.reason, 240) };
   }
-  return {
+  const base: Record<string, unknown> = {
     ok: true,
     ...(paths !== undefined && paths.length > 0 ? { paths: [...paths] } : {}),
     bots: analysis.bots.map((entry) => ({
@@ -232,6 +242,32 @@ export function compactRobotsAnalysis(
     warnings: analysis.warnings.slice(0, 20).map((warning) => compactText(warning, 160)),
     sitemaps: analysis.sitemaps.slice(0, 20),
   };
+  if (explain) {
+    const rawTraces: readonly RobotsDecisionTrace[] = Array.isArray(analysis.traces)
+      ? analysis.traces
+      : [];
+    const shown = rawTraces.slice(0, MAX_ROBOTS_TRACES);
+    base['traces'] = shown.map((trace) => ({
+      bot: trace.bot,
+      path: compactText(trace.path, 120),
+      allowed: trace.allowed,
+      matchedGroup: trace.matchedGroup,
+      matchedGroupLine: trace.matchedGroupLine,
+      winningRule:
+        trace.winningRule !== null
+          ? {
+              directive: trace.winningRule.directive,
+              pattern: compactText(trace.winningRule.pattern, 120),
+              line: trace.winningRule.line,
+            }
+          : null,
+      reason: trace.reason,
+    }));
+    if (rawTraces.length > shown.length) {
+      base['tracesTruncated'] = true;
+    }
+  }
+  return base;
 }
 
 export function compactAdsAnalysis(analysis: AdsAnalysis): unknown {
@@ -256,9 +292,14 @@ export function compactAdsAnalysis(analysis: AdsAnalysis): unknown {
   };
 }
 
-export function compactReportDiff(diff: ReportDiff): unknown {
+export function compactReportDiff(
+  diff: ReportDiff,
+  extra?: { beforeSnapshotId?: string; afterSnapshotId?: string },
+): Record<string, unknown> {
   return {
     schemaVersion: diff.schemaVersion,
+    ...(extra?.beforeSnapshotId !== undefined ? { beforeSnapshotId: extra.beforeSnapshotId } : {}),
+    ...(extra?.afterSnapshotId !== undefined ? { afterSnapshotId: extra.afterSnapshotId } : {}),
     ...(diff.label !== undefined ? { label: diff.label } : {}),
     comparable: diff.comparable,
     reason: diff.reason,

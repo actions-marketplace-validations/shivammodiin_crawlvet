@@ -2,9 +2,11 @@
 
 Every check ID maps to a permanent key, domain, and SARIF 2.1.0 rule (`CV001`–`CV020`). Anchors match SARIF `helpUri` (`docs/checks.md#<key>`). Statuses are `PASS`, `WARN`, `FAIL`, `UNKNOWN`, or `NOT_APPLICABLE`. `UNKNOWN` is never promoted to `PASS`.
 
+In offline static build-directory mode (`crawlvet check ./dist --base-url https://example.com`, `observationMode: 'local-files'`, `requestsUsed: 0`), local HTML, `robots.txt`, `sitemap.xml`, and `ads.txt` checks evaluate deterministically while network-only transport checks (`#1`, `#2`, `#13`, `#14`, `#18`) report `NOT_APPLICABLE`.
+
 Domains: **A** Monetization & Ad Stack · **B** Crawl & Indexing · **C** Security & Transport · **D** Performance & Metadata.
 
-Machine schemas: [report.v3.schema.json](../schemas/report.v3.schema.json) · [diff.v1.schema.json](../schemas/diff.v1.schema.json) · [config.v1.schema.json](../schemas/config.v1.schema.json).
+Machine schemas: [report.v3.schema.json](../schemas/report.v3.schema.json) · [diff.v1.schema.json](../schemas/diff.v1.schema.json) · [config.v1.schema.json](../schemas/config.v1.schema.json) · [Architecture](../ARCHITECTURE.md).
 
 ---
 
@@ -15,13 +17,14 @@ Machine schemas: [report.v3.schema.json](../schemas/report.v3.schema.json) · [d
 - `PASS`: final URL is HTTPS, status `200`, and `<=2` redirects (in loopback local mode, `http://` with `200` and `<=2` redirects passes).
 - `FAIL`: final URL is not HTTPS (non-local).
 - `WARN`: HTTPS with non-`200` status or `>2` redirects.
+- `NOT_APPLICABLE`: offline `local-files` (`./dist`) mode.
 - `UNKNOWN`: WAF challenge (`waf`), paywall (`paywall`), or fetch error.
 
 <a id="host-canonicalization"></a>
 ## 2. `host-canonicalization` (`CV002` · Domain B)
 **www/non-www and http→https consistent**
 
-- `NOT_APPLICABLE`: loopback local mode.
+- `NOT_APPLICABLE`: loopback local mode or offline `local-files` (`./dist`) mode.
 - `PASS`: `http://` redirects to the canonical HTTPS host and sibling `www`/apex redirects there or has no DNS record.
 - `WARN`: `http://` or sibling host serves `200` without redirecting or redirects to another host.
 - `UNKNOWN`: canonical host unknown, off-site redirect, or probe skipped for budget.
@@ -30,7 +33,7 @@ Machine schemas: [report.v3.schema.json](../schemas/report.v3.schema.json) · [d
 ## 3. `robots-access` (`CV003` · Domain B)
 **robots.txt reachable; search & ad bots allowed**
 
-- Only Search/Ad bots (`Googlebot`, `AdsBot-Google`, `Mediapartners-Google`) drive the verdict. AI Search and AI Training tokens are context/informational only. See [robots-and-ai-crawlers.md](robots-and-ai-crawlers.md).
+- Only Search/Ad bots (`Googlebot`, `AdsBot-Google`, `Mediapartners-Google`) drive the verdict (`AdsBot-Google` and `Mediapartners-Google` ignore `*` unless named explicitly). AI Search and AI Training tokens are context/informational only. See [robots-and-ai-crawlers.md](robots-and-ai-crawlers.md).
 - `PASS`: parsed and Search/Ad bots allowed (`404`/`410` and empty `200` are allow-all `PASS`).
 - `WARN`: Search/Ad bot disallowed on a sampled path, or malformed/unparseable file.
 - `UNKNOWN`: `waf`, `paywall`, `budget`, or fetch failure.
@@ -111,7 +114,7 @@ Machine schemas: [report.v3.schema.json](../schemas/report.v3.schema.json) · [d
 ## 13. `https-hsts` (`CV013` · Domain C)
 **HTTPS & HSTS**
 
-- `NOT_APPLICABLE`: loopback local mode.
+- `NOT_APPLICABLE`: loopback local mode or offline `local-files` (`./dist`) mode.
 - `FAIL`: homepage not HTTPS, or mixed-content script URLs seen.
 - `WARN`: HSTS absent/short (`<86400s`)/disabled/malformed, or `http://` first hop does not redirect to canonical.
 - `PASS`: single valid HSTS `max-age >= 86400` and canonical `http://` redirect with complete sample.
@@ -121,6 +124,7 @@ Machine schemas: [report.v3.schema.json](../schemas/report.v3.schema.json) · [d
 ## 14. `redirect-chain` (`CV014` · Domain B)
 **Redirect chain**
 
+- `NOT_APPLICABLE`: offline `local-files` (`./dist`) mode.
 - `FAIL`: `>5` redirects or HTTPS→HTTP downgrade observed.
 - `WARN`: loop, off-site homepage redirect, `>2` followed hops, or non-redirecting canonicalization probe.
 - `PASS`: depth `<=2`, probes clean, chains known.
@@ -159,6 +163,7 @@ Machine schemas: [report.v3.schema.json](../schemas/report.v3.schema.json) · [d
 ## 18. `latency-payload` (`CV018` · Domain D)
 **Server TTFB & payload**
 
+- `NOT_APPLICABLE`: offline `local-files` (`./dist`) mode.
 - Measures **server TTFB after DNS + TCP + TLS** so handshake latency does not trigger false positives (`38.4%` median handshake share in the Dec 26, 2026 study).
 - `FAIL`: `serverTtfbMs > 1800`.
 - `WARN`: `serverTtfbMs > 800`.

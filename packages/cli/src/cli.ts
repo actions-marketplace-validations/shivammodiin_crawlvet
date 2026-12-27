@@ -10,6 +10,7 @@
 import {
   access as fsAccess,
   readdir as fsReaddir,
+  stat as fsStat,
   writeFile as fsWriteFile,
 } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,8 +18,10 @@ import {
   analyzeAdsTxt,
   analyzeRobotsTxt,
   batchSummaryToCsv,
+  type CheckDirectoryOptions,
   type CheckReport,
   type CheckTargetOptions,
+  checkDirectory,
   checkTarget,
   isLoopbackHostname,
   summarizeBatch,
@@ -101,6 +104,8 @@ export interface CliDirEntry {
   isFile: boolean;
 }
 
+export type CliPathKind = 'file' | 'directory' | 'other' | 'missing';
+
 export interface CliIo {
   stdout(text: string): void;
   stderr(text: string): void;
@@ -113,10 +118,12 @@ export interface CliIo {
   fetchText(url: string, allowLocal: boolean): Promise<string>;
   readStdin(): Promise<string>;
   fileExists?(filePath: string): Promise<boolean>;
+  statPath?(targetPath: string): Promise<CliPathKind>;
 }
 
 export interface CliDeps {
   checkTarget: typeof checkTarget;
+  checkDirectory: typeof checkDirectory;
   analyzeRobotsTxt: typeof analyzeRobotsTxt;
   analyzeAdsTxt: typeof analyzeAdsTxt;
   summarizeBatch: typeof summarizeBatch;
@@ -146,6 +153,28 @@ async function readProcessStdin(maxBytes: number = MAX_STDIN_BYTES): Promise<str
   return decodeTextBuffer(Buffer.concat(chunks, total));
 }
 
+async function defaultStatPath(targetPath: string): Promise<CliPathKind> {
+  try {
+    const info = await fsStat(targetPath);
+    if (info.isDirectory()) {
+      return 'directory';
+    }
+    if (info.isFile()) {
+      return 'file';
+    }
+    return 'other';
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return 'missing';
+    }
+    throw error;
+  }
+}
+
 const defaultIo: CliIo = {
   stdout: (text) => {
     process.stdout.write(text);
@@ -163,10 +192,12 @@ const defaultIo: CliIo = {
   },
   fetchText: fetchGuardedText,
   readStdin: readProcessStdin,
+  statPath: defaultStatPath,
 };
 
 const defaultDeps: CliDeps = {
   checkTarget,
+  checkDirectory,
   analyzeRobotsTxt,
   analyzeAdsTxt,
   summarizeBatch,
@@ -232,8 +263,8 @@ function hasSsrfUnknown(report: CheckReport): boolean {
 const GLOBAL_HELP = `crawlvet ${CLI_VERSION} - SEO, robots.txt AI-bot, llms.txt, ads.txt and regression checker
 
 Usage:
-  crawlvet check <url-or-domain> [options]
-  crawlvet diff <before.json> <after.json> [options]
+  crawlvet check <url-domain-or-dir> [options]
+  crawlvet diff <before> <after> [options]
   crawlvet robots <file-or-url|-> [...] [options]
   crawlvet ads <file|-> [...] [options]
   crawlvet playbook [id|all] [options]
@@ -254,7 +285,7 @@ Exit codes:
 `;
 
 const COMMAND_HELP: Record<string, string> = {
-  check: `Usage: crawlvet check <url-or-domain> [options]
+  check: `Usage: crawlvet check <url-domain-or-dir> [options]
 
 Options:
   --profile auto|saas|publisher|docs|ci            Check profile (default: auto)
@@ -263,6 +294,8 @@ Options:
   --config <file>                                  Config JSON (auto-detected in cwd)
   --out <file>                                     Write output to file instead of stdout
   --contact <url>                                  Public https URL appended to User-Agent
+  --base-url <url>                                 Public base URL for local directory audits
+  --title <text> / --notes <text>                  Custom report title (1..160) & notes (1..2000)
   --allow-local                                    Allow loopback (localhost, 127.0.0.1, [::1])
   --explain                                        Inline why, expected signal and rollback
   --quiet | -q                                     Suppress chatter and loopback stderr hint
@@ -270,17 +303,25 @@ Options:
 
 Exit codes: 0 clean/below threshold · 1 runtime · 2 usage/config · 3 policy triggered
 `,
-  diff: `Usage: crawlvet diff <before.json> <after.json> [options]
+  diff: `Usage: crawlvet diff <before> <after> [options]
+
+Accepts JSON files (crawlvet diff <before.json> <after.json>), build dirs, or http(s):// URLs.
 
 Options:
-  --format pretty|json|markdown|github|html  Output format (default: pretty)
-  --fail-on regression|any-change|never      Exit 3 on regression/coverage loss, any change, or never
-  --config <file>                            Config JSON (auto-detected in cwd)
-  --label <text>                             Label recorded in the diff
-  --allow-target-mapping                     Allow comparing different targets/domains
-  --out <file>                               Write output to file instead of stdout
-  --quiet | -q                               Suppress header/summary chatter in pretty mode
-  --no-color                                 Disable ANSI colors
+  --profile auto|saas|publisher|docs|ci       Profile for live URL or dir targets (default: auto)
+  --format pretty|json|markdown|github|html   Output format (default: pretty)
+  --fail-on regression|any-change|never       Exit 3 on regression/coverage loss, change, or never
+  --config <file>                             Config JSON (auto-detected in cwd)
+  --label <text>                              Label recorded in the diff
+  --allow-target-mapping                      Allow comparing different targets/domains
+  --allow-local                               Allow loopback URLs (localhost, 127.0.0.1, [::1])
+  --contact <url>                             Public https URL appended to User-Agent
+  --base-url <url>                            Public base URL for local directory targets
+  --save-before <file> / --save-after <file>  Save captured before/after CheckReport v3 JSON
+  --title <text> / --notes <text>             Custom report title (1..160) & notes (1..2000)
+  --out <file>                                Write output to file instead of stdout
+  --quiet | -q                                Suppress chatter and loopback stderr hint
+  --no-color                                  Disable ANSI colors
 
 Exit codes: 0 clean/below threshold · 1 runtime · 2 usage/config · 3 policy triggered
 `,
@@ -291,6 +332,7 @@ Use '-' to read robots.txt from stdin (cannot be combined with other arguments).
 Options:
   --paths /,/blog,/docs                        Comma-separated paths to simulate (default: /)
   --format pretty|json|markdown                Output format (default: pretty)
+  --explain                                    Show per-bot winning directive, line, and reason
   --allow-local                                Permit loopback http(s) URLs
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Show only warnings in pretty mode
@@ -337,6 +379,7 @@ Re-renders a saved CheckReport or ReportDiff JSON file without network access.
 Options:
   --format pretty|json|markdown|sarif|github|html  Output format (default: pretty)
   --explain                                    Inline why, expected signal and rollback hints
+  --title <text> / --notes <text>              Custom report title (1..160) & notes (1..2000)
   --out <file>                                 Write output to a file instead of stdout
   --quiet | -q                                 Suppress passing/chatter output in pretty mode
   --no-color                                   Disable ANSI colors
@@ -498,6 +541,29 @@ function emitPolicyDiagnostics(
   }
 }
 
+function looksLikeLocalPath(target: string): boolean {
+  return (
+    target === '.' ||
+    target === '..' ||
+    target.startsWith('./') ||
+    target.startsWith('../') ||
+    target.startsWith('.\\') ||
+    target.startsWith('..\\') ||
+    target.startsWith('/') ||
+    target.startsWith('\\') ||
+    /^[A-Za-z]:[\\/]/.test(target)
+  );
+}
+
+function resolveCliPath(target: string, io: CliIo): string {
+  return io.cwd !== undefined && !path.isAbsolute(target) ? path.resolve(io.cwd, target) : target;
+}
+
+async function statPathSafe(targetPath: string, io: CliIo): Promise<CliPathKind> {
+  const fn = io.statPath ?? defaultStatPath;
+  return fn(targetPath);
+}
+
 async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<number> {
   const loaded = await loadConfig(cmd.config, io);
   const cliProfile = cmd.profileExplicit ? cmd.profile : undefined;
@@ -510,18 +576,57 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
     cmd.profile,
   );
 
-  const options: CheckTargetOptions = { profile: policy.profile };
-  if (cmd.contact !== undefined) {
-    options.contactUrl = cmd.contact;
-  }
-  if (cmd.allowLocal) {
-    options.allowLocal = true;
-  }
-  if (policy.criticalPaths.length > 0) {
-    options.criticalPaths = policy.criticalPaths;
+  let rawReport: CheckReport;
+  let isDirectoryCheck = false;
+  if (!hasUrlScheme(cmd.target)) {
+    const candidatePath = resolveCliPath(cmd.target, io);
+    const kind = await statPathSafe(candidatePath, io);
+    if (kind === 'directory') {
+      isDirectoryCheck = true;
+      const dirOptions: CheckDirectoryOptions = { profile: policy.profile };
+      if (cmd.baseUrl !== undefined) {
+        dirOptions.baseUrl = cmd.baseUrl;
+      }
+      if (policy.criticalPaths.length > 0) {
+        dirOptions.criticalPaths = policy.criticalPaths;
+      }
+      rawReport = await deps.checkDirectory(candidatePath, dirOptions);
+    } else if (looksLikeLocalPath(cmd.target)) {
+      if (kind === 'missing') {
+        throw new UsageError(
+          `Local directory '${cmd.target}' does not exist. Pass an existing static build directory or an http(s):// URL.`,
+        );
+      }
+      throw new UsageError(
+        `Local path '${cmd.target}' is not a directory. Pass a static build directory to 'crawlvet check' or use 'crawlvet render' for saved JSON reports.`,
+      );
+    } else {
+      const options: CheckTargetOptions = { profile: policy.profile };
+      if (cmd.contact !== undefined) {
+        options.contactUrl = cmd.contact;
+      }
+      if (cmd.allowLocal) {
+        options.allowLocal = true;
+      }
+      if (policy.criticalPaths.length > 0) {
+        options.criticalPaths = policy.criticalPaths;
+      }
+      rawReport = await deps.checkTarget(cmd.target, options);
+    }
+  } else {
+    const options: CheckTargetOptions = { profile: policy.profile };
+    if (cmd.contact !== undefined) {
+      options.contactUrl = cmd.contact;
+    }
+    if (cmd.allowLocal) {
+      options.allowLocal = true;
+    }
+    if (policy.criticalPaths.length > 0) {
+      options.criticalPaths = policy.criticalPaths;
+    }
+    rawReport = await deps.checkTarget(cmd.target, options);
   }
 
-  const rawReport: CheckReport = await deps.checkTarget(cmd.target, options);
   const report = normalizeReport(rawReport);
   const hasConfig = loaded.config !== undefined;
   const evaluation = evaluatePolicy(rawReport as unknown as PolicyCheckReportInput, policy);
@@ -544,7 +649,11 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
       output = formatJson(rawReport);
       break;
     case 'markdown':
-      output = renderMarkdownReport(report, { explain: cmd.explain });
+      output = renderMarkdownReport(report, {
+        explain: cmd.explain,
+        ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+        ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
+      });
       break;
     case 'sarif':
       output = renderSarifString(report);
@@ -556,6 +665,8 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
       output = renderCheckHtmlReport(rawReport as CheckReportInput, {
         playbooks: deps.getAllPlaybooks(),
         ...(policySummary !== undefined ? { policy: policySummary } : {}),
+        ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+        ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
       });
       break;
     case 'pretty':
@@ -572,7 +683,13 @@ async function runCheck(cmd: CheckCommand, io: CliIo, deps: CliDeps): Promise<nu
   await emitOutput(io, output, cmd.out);
 
   emitPolicyDiagnostics(io, evaluation, policy, hasConfig);
-  if (!cmd.allowLocal && !cmd.quiet && isLoopbackTarget(cmd.target) && hasSsrfUnknown(rawReport)) {
+  if (
+    !isDirectoryCheck &&
+    !cmd.allowLocal &&
+    !cmd.quiet &&
+    isLoopbackTarget(cmd.target) &&
+    hasSsrfUnknown(rawReport)
+  ) {
     io.stderr(LOCAL_LOOPBACK_HINT);
   }
   return evaluation.exitCode;
@@ -645,12 +762,116 @@ function buildDiffPolicyView(
   };
 }
 
+type DiffInputSource =
+  | { kind: 'url'; target: string }
+  | { kind: 'directory'; path: string }
+  | { kind: 'file'; path: string; label: string }
+  | { kind: 'stdin' };
+
+const DIFF_INPUT_HINT =
+  'Pass an existing CheckReport v3 JSON file, a local build directory, or an http(s):// URL.';
+
+async function classifyDiffSource(input: string, io: CliIo): Promise<DiffInputSource> {
+  if (/^https?:\/\//i.test(input)) {
+    return { kind: 'url', target: input };
+  }
+  if (input === '-') {
+    return { kind: 'stdin' };
+  }
+  if (hasUrlScheme(input)) {
+    throw new UsageError(`Unsupported URL scheme in '${input}'. ${DIFF_INPUT_HINT}`);
+  }
+  const resolved = resolveCliPath(input, io);
+  const kind = await statPathSafe(resolved, io);
+  if (kind === 'directory') {
+    return { kind: 'directory', path: resolved };
+  }
+  if (kind === 'file') {
+    return { kind: 'file', path: resolved, label: input };
+  }
+  throw new UsageError(`Cannot resolve diff input '${input}'. ${DIFF_INPUT_HINT}`);
+}
+
+async function resolveDiffSource(
+  source: DiffInputSource,
+  cmd: DiffCommand,
+  policy: EffectivePolicy,
+  io: CliIo,
+  deps: CliDeps,
+): Promise<{ report: unknown; loopbackHint: boolean }> {
+  switch (source.kind) {
+    case 'url': {
+      const checkOptions: CheckTargetOptions = { profile: policy.profile };
+      if (cmd.contact !== undefined) {
+        checkOptions.contactUrl = cmd.contact;
+      }
+      if (cmd.allowLocal) {
+        checkOptions.allowLocal = true;
+      }
+      if (policy.criticalPaths.length > 0) {
+        checkOptions.criticalPaths = policy.criticalPaths;
+      }
+      const report = await deps.checkTarget(source.target, checkOptions);
+      const loopbackHint =
+        !cmd.allowLocal && !cmd.quiet && isLoopbackTarget(source.target) && hasSsrfUnknown(report);
+      return { report, loopbackHint };
+    }
+    case 'directory': {
+      const dirOptions: CheckDirectoryOptions = { profile: policy.profile };
+      if (cmd.baseUrl !== undefined) {
+        dirOptions.baseUrl = cmd.baseUrl;
+      }
+      if (policy.criticalPaths.length > 0) {
+        dirOptions.criticalPaths = policy.criticalPaths;
+      }
+      const report = await deps.checkDirectory(source.path, dirOptions);
+      return { report, loopbackHint: false };
+    }
+    case 'stdin': {
+      const text = stripLeadingBom(await io.readStdin());
+      if (text.trim() === '') {
+        throw new UsageError(
+          "Stdin is empty. Pipe a CheckReport v3 JSON file into 'crawlvet diff'.",
+        );
+      }
+      return { report: parseJsonText(text, 'stdin'), loopbackHint: false };
+    }
+    case 'file': {
+      const text = await io.readFile(source.path);
+      return { report: parseJsonText(text, source.label), loopbackHint: false };
+    }
+  }
+}
+
 async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<number> {
   const loaded = await loadConfig(cmd.config, io);
-  const beforeText = await io.readFile(cmd.before);
-  const afterText = await io.readFile(cmd.after);
-  const before = parseJsonText(beforeText, cmd.before);
-  const after = parseJsonText(afterText, cmd.after);
+  const cliProfile = cmd.profileExplicit ? cmd.profile : undefined;
+  const policy = resolveEffectivePolicy(
+    {
+      ...(cliProfile !== undefined ? { profile: cliProfile } : {}),
+      ...(cmd.failOn !== undefined ? { failOn: cmd.failOn } : {}),
+    },
+    loaded.config,
+    cmd.profile,
+  );
+
+  // Classify both inputs before performing any network requests.
+  const beforeSource = await classifyDiffSource(cmd.before, io);
+  const afterSource = await classifyDiffSource(cmd.after, io);
+
+  // Resolve sequentially so live URL checks strictly respect polite per-host pacing.
+  const beforeResolved = await resolveDiffSource(beforeSource, cmd, policy, io, deps);
+  const afterResolved = await resolveDiffSource(afterSource, cmd, policy, io, deps);
+  const before = beforeResolved.report;
+  const after = afterResolved.report;
+
+  if (cmd.saveBefore !== undefined) {
+    await io.writeFile(resolveCliPath(cmd.saveBefore, io), formatJson(before));
+  }
+  if (cmd.saveAfter !== undefined) {
+    await io.writeFile(resolveCliPath(cmd.saveAfter, io), formatJson(after));
+  }
+
   const compareOptions: { label?: string; allowTargetMapping?: boolean } = {};
   if (cmd.label !== undefined) {
     compareOptions.label = cmd.label;
@@ -662,13 +883,6 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
     before,
     after,
     Object.keys(compareOptions).length > 0 ? compareOptions : undefined,
-  );
-  const policy = resolveEffectivePolicy(
-    {
-      ...(cmd.failOn !== undefined ? { failOn: cmd.failOn } : {}),
-    },
-    loaded.config,
-    'auto',
   );
   const hasConfig = loaded.config !== undefined;
   const evaluation = evaluatePolicy(rawDiff as unknown as PolicyDiffInput, policy);
@@ -692,7 +906,10 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
       output = formatJson(rawDiff);
       break;
     case 'markdown':
-      output = `${renderMarkdownDiff(diff)}`;
+      output = `${renderMarkdownDiff(diff, {
+        ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+        ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
+      })}`;
       break;
     case 'github':
       output = renderGithubDiff(diff);
@@ -702,6 +919,8 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
         playbooks: deps.getAllPlaybooks(),
         ...(deps.isValidCheckReport(before) ? { beforeReport: before as CheckReportInput } : {}),
         ...(deps.isValidCheckReport(after) ? { afterReport: after as CheckReportInput } : {}),
+        ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+        ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
         ...(policyView !== undefined
           ? {
               policy: {
@@ -730,6 +949,21 @@ async function runDiff(cmd: DiffCommand, io: CliIo, deps: CliDeps): Promise<numb
   }
   await emitOutput(io, output, cmd.out);
   emitPolicyDiagnostics(io, evaluation, policy, hasConfig);
+  if (beforeResolved.loopbackHint || afterResolved.loopbackHint) {
+    io.stderr(LOCAL_LOOPBACK_HINT);
+  }
+  const failSuppressed = policy.sources.failOn === 'cli' && policy.failOn === 'never';
+  if (
+    !failSuppressed &&
+    !rawDiff.comparable &&
+    rawDiff.reason === 'OBSERVATION_MODE_MISMATCH' &&
+    (policy.failOn === 'regression' || policy.failOn === 'any-change')
+  ) {
+    io.stderr(
+      'crawlvet: diff is not comparable (OBSERVATION_MODE_MISMATCH): cannot compare reports across different observation modes (public, local, local-files).\n',
+    );
+    return 3;
+  }
   return evaluation.exitCode;
 }
 
@@ -794,12 +1028,16 @@ async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<
         output = formatJson(single.raw);
         break;
       case 'markdown':
-        output = `${renderMarkdownRobots(single.analysis)}\n`;
+        output = `${renderMarkdownRobots(single.analysis, { explain: cmd.explain })}\n`;
         break;
       case 'pretty':
       default: {
         const colors = createColors(resolveColor(cmd, io));
-        output = renderPrettyRobots(single.analysis, { colors, quiet: cmd.quiet });
+        output = renderPrettyRobots(single.analysis, {
+          colors,
+          quiet: cmd.quiet,
+          explain: cmd.explain,
+        });
         break;
       }
     }
@@ -814,7 +1052,7 @@ async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<
         output = `${entries
           .map(
             (entry) =>
-              `${formatSourceHeadingMarkdown(entry.source)}\n\n${renderMarkdownRobots(entry.analysis)}`,
+              `${formatSourceHeadingMarkdown(entry.source)}\n\n${renderMarkdownRobots(entry.analysis, { explain: cmd.explain })}`,
           )
           .join('\n\n---\n\n')}\n`;
         break;
@@ -823,7 +1061,11 @@ async function runRobots(cmd: RobotsCommand, io: CliIo, deps: CliDeps): Promise<
         const colors = createColors(resolveColor(cmd, io));
         const sections: string[] = [];
         for (const entry of entries) {
-          const body = renderPrettyRobots(entry.analysis, { colors, quiet: cmd.quiet });
+          const body = renderPrettyRobots(entry.analysis, {
+            colors,
+            quiet: cmd.quiet,
+            explain: cmd.explain,
+          });
           if (cmd.quiet && body === '') {
             continue;
           }
@@ -1065,7 +1307,10 @@ async function runRender(cmd: RenderCommand, io: CliIo, deps: CliDeps): Promise<
         output = formatJson(raw);
         break;
       case 'markdown':
-        output = renderMarkdownDiff(diff);
+        output = renderMarkdownDiff(diff, {
+          ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+          ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
+        });
         break;
       case 'github':
         output = renderGithubDiff(diff);
@@ -1073,6 +1318,8 @@ async function runRender(cmd: RenderCommand, io: CliIo, deps: CliDeps): Promise<
       case 'html':
         output = renderDiffHtmlReport(raw as ReportDiffInput, {
           playbooks: deps.getAllPlaybooks(),
+          ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+          ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
         });
         break;
       case 'pretty':
@@ -1096,7 +1343,11 @@ async function runRender(cmd: RenderCommand, io: CliIo, deps: CliDeps): Promise<
       output = formatJson(raw);
       break;
     case 'markdown':
-      output = renderMarkdownReport(report, { explain: cmd.explain });
+      output = renderMarkdownReport(report, {
+        explain: cmd.explain,
+        ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+        ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
+      });
       break;
     case 'sarif':
       output = renderSarifString(report);
@@ -1107,6 +1358,8 @@ async function runRender(cmd: RenderCommand, io: CliIo, deps: CliDeps): Promise<
     case 'html':
       output = renderCheckHtmlReport(raw as CheckReportInput, {
         playbooks: deps.getAllPlaybooks(),
+        ...(cmd.title !== undefined ? { title: cmd.title } : {}),
+        ...(cmd.notes !== undefined ? { notes: cmd.notes } : {}),
       });
       break;
     case 'pretty':

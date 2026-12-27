@@ -570,7 +570,7 @@ describe('diff command', () => {
     expect(await readFile(outFile, 'utf8')).toContain('## Changes');
   });
 
-  it('returns exit 1 for missing or unparsable JSON files', async () => {
+  it('returns exit 1 for unparsable JSON files and exit 2 with actionable hint for missing inputs', async () => {
     const dir = await makeTempDir();
     const bad = path.join(dir, 'bad.json');
     await writeFile(bad, '{not json', 'utf8');
@@ -580,8 +580,234 @@ describe('diff command', () => {
 
     const capture2 = captureIo();
     expect(await runCli(['diff', path.join(dir, 'missing.json'), bad], { io: capture2.io })).toBe(
-      1,
+      2,
     );
+    expect(capture2.stderr()).toContain(
+      'Pass an existing CheckReport v3 JSON file, a local build directory, or an http(s):// URL.',
+    );
+  });
+
+  it('supports one-command live URL, mixed, directory, and stdin diffs with --save-before/--save-after', async () => {
+    const dir = await makeTempDir();
+    const buildDir = path.join(dir, 'dist');
+    const { mkdir, readFile } = await import('node:fs/promises');
+    await mkdir(buildDir, { recursive: true });
+
+    const callOrder: string[] = [];
+    const beforeReport = makeReport({ 5: 'PASS' }, { target: 'https://example.com' });
+    const afterReport = makeReport(
+      { 5: 'FAIL' },
+      { target: 'https://staging.example.com', domain: 'staging.example.com' },
+    );
+    const checkTarget = vi.fn(async (url: string) => {
+      callOrder.push(url);
+      return url.includes('staging') ? afterReport : beforeReport;
+    });
+    const saveBefore = path.join(dir, 'saved-before.json');
+    const saveAfter = path.join(dir, 'saved-after.json');
+
+    const liveCapture = captureIo();
+    const liveCode = await runCli(
+      [
+        'diff',
+        'https://example.com',
+        'https://staging.example.com',
+        '--profile',
+        'saas',
+        '--allow-target-mapping',
+        '--fail-on',
+        'regression',
+        '--save-before',
+        saveBefore,
+        '--save-after',
+        saveAfter,
+        '--format',
+        'json',
+      ],
+      {
+        io: liveCapture.io,
+        deps: { checkTarget: checkTarget as unknown as CliDeps['checkTarget'] },
+      },
+    );
+    expect(liveCode).toBe(3);
+    expect(callOrder).toEqual(['https://example.com', 'https://staging.example.com']);
+    expect(checkTarget).toHaveBeenNthCalledWith(1, 'https://example.com', { profile: 'saas' });
+    expect(checkTarget).toHaveBeenNthCalledWith(2, 'https://staging.example.com', {
+      profile: 'saas',
+    });
+    const savedBeforeRaw = await readFile(saveBefore, 'utf8');
+    const savedAfterRaw = await readFile(saveAfter, 'utf8');
+    expect(savedBeforeRaw.includes('\r')).toBe(false);
+    expect(savedAfterRaw.includes('\r')).toBe(false);
+    expect(savedBeforeRaw.endsWith('\n')).toBe(true);
+    expect((JSON.parse(savedBeforeRaw) as CheckReport).target).toBe('https://example.com');
+    expect((JSON.parse(savedAfterRaw) as CheckReport).target).toBe('https://staging.example.com');
+
+    // Directory vs live URL triggers OBSERVATION_MODE_MISMATCH (exit 3 under --fail-on regression)
+    const dirReport = makeReport({}, { target: buildDir, domain: 'example.com' }) as CheckReport & {
+      observationMode: 'local-files';
+    };
+    dirReport.observationMode = 'local-files';
+    const checkDirectory = vi.fn(async () => dirReport);
+    const mismatchCapture = captureIo();
+    const mismatchCode = await runCli(
+      [
+        'diff',
+        buildDir,
+        'https://example.com',
+        '--base-url',
+        'https://example.com',
+        '--fail-on',
+        'regression',
+        '--format',
+        'json',
+      ],
+      {
+        io: mismatchCapture.io,
+        deps: {
+          checkTarget: vi.fn(async () => beforeReport) as unknown as CliDeps['checkTarget'],
+          checkDirectory: checkDirectory as unknown as CliDeps['checkDirectory'],
+        },
+      },
+    );
+    expect(mismatchCode).toBe(3);
+    expect(checkDirectory).toHaveBeenCalledWith(buildDir, {
+      profile: 'auto',
+      baseUrl: 'https://example.com',
+    });
+    const mismatchJson = JSON.parse(mismatchCapture.stdout()) as {
+      comparable: boolean;
+      reason: string;
+    };
+    expect(mismatchJson.comparable).toBe(false);
+    expect(mismatchJson.reason).toBe('OBSERVATION_MODE_MISMATCH');
+
+    // Same mismatch under --fail-on never returns exit 0; under --fail-on any-change returns exit 3
+    const mismatchNever = captureIo();
+    expect(
+      await runCli(['diff', buildDir, 'https://example.com', '--fail-on', 'never'], {
+        io: mismatchNever.io,
+        deps: {
+          checkTarget: vi.fn(async () => beforeReport) as unknown as CliDeps['checkTarget'],
+          checkDirectory: checkDirectory as unknown as CliDeps['checkDirectory'],
+        },
+      }),
+    ).toBe(0);
+
+    // Loopback SSRF hint emitted on stderr when live diff hits blocked loopback URL without --allow-local
+    const ssrfReport = makeReport({ 1: 'UNKNOWN' }, { target: 'http://127.0.0.1:4321' });
+    ssrfReport.results[0] = {
+      ...(ssrfReport.results[0] as CheckResult),
+      unknownReason: 'ssrf',
+    };
+    const loopbackDiff = captureIo();
+    expect(
+      await runCli(['diff', 'http://127.0.0.1:4321', 'http://127.0.0.1:4321', '--format', 'json'], {
+        io: loopbackDiff.io,
+        deps: {
+          checkTarget: vi.fn(async () => ssrfReport) as unknown as CliDeps['checkTarget'],
+        },
+      }),
+    ).toBe(0);
+    expect(loopbackDiff.stderr()).toContain('Re-run with --allow-local');
+    expect(loopbackDiff.stdout()).not.toContain('Hint:');
+
+    // Stdin on one side works; stdin on both sides exits 2
+    const afterJsonPath = path.join(dir, 'after.json');
+    await writeFile(afterJsonPath, JSON.stringify(makeReport({ 5: 'FAIL' })), 'utf8');
+    const stdinCap = captureIo({ readStdin: async () => JSON.stringify(makeReport()) });
+    expect(
+      await runCli(['diff', '-', afterJsonPath, '--fail-on', 'regression'], { io: stdinCap.io }),
+    ).toBe(3);
+    const bothStdin = captureIo();
+    expect(await runCli(['diff', '-', '-'], { io: bothStdin.io })).toBe(2);
+    expect(bothStdin.stderr()).toContain("Cannot read both <before> and <after> from stdin ('-')");
+  });
+
+  it('audits local build directories with crawlvet check ./dist and rejects missing local paths with exit 2', async () => {
+    const dir = await makeTempDir();
+    const distDir = path.join(dir, 'dist');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(distDir, { recursive: true });
+    const filePath = path.join(dir, 'index.html');
+    await writeFile(filePath, '<html></html>', 'utf8');
+
+    const dirReport = makeReport({}, { target: distDir });
+    const checkDirectory = vi.fn(async () => dirReport);
+    const checkTarget = vi.fn(async () => makeReport());
+
+    const okCap = captureIo({ cwd: dir });
+    expect(
+      await runCli(['check', './dist', '--base-url', 'https://example.com', '--format', 'json'], {
+        io: okCap.io,
+        deps: {
+          checkDirectory: checkDirectory as unknown as CliDeps['checkDirectory'],
+          checkTarget: checkTarget as unknown as CliDeps['checkTarget'],
+        },
+      }),
+    ).toBe(0);
+    expect(checkDirectory).toHaveBeenCalledWith(distDir, {
+      profile: 'auto',
+      baseUrl: 'https://example.com',
+    });
+    expect(checkTarget).not.toHaveBeenCalled();
+
+    const missingCap = captureIo({ cwd: dir });
+    expect(
+      await runCli(['check', './does-not-exist'], {
+        io: missingCap.io,
+        deps: {
+          checkDirectory: checkDirectory as unknown as CliDeps['checkDirectory'],
+          checkTarget: checkTarget as unknown as CliDeps['checkTarget'],
+        },
+      }),
+    ).toBe(2);
+    expect(missingCap.stderr()).toContain('does not exist');
+
+    const fileCap = captureIo({ cwd: dir });
+    expect(
+      await runCli(['check', './index.html'], {
+        io: fileCap.io,
+        deps: {
+          checkDirectory: checkDirectory as unknown as CliDeps['checkDirectory'],
+          checkTarget: checkTarget as unknown as CliDeps['checkTarget'],
+        },
+      }),
+    ).toBe(2);
+    expect(fileCap.stderr()).toContain('not a directory');
+  });
+
+  it('validates --title and --notes and propagates them to markdown and html outputs', async () => {
+    const dir = await makeTempDir();
+    const reportPath = path.join(dir, 'report.json');
+    await writeFile(reportPath, JSON.stringify(makeReport()), 'utf8');
+
+    expect(parseArgs(['check', 'example.com', '--title', '\u0007\u001b']).ok).toBe(false);
+    expect(parseArgs(['check', 'example.com', '--title', 'x'.repeat(161)]).ok).toBe(false);
+    expect(parseArgs(['check', 'example.com', '--notes', 'x'.repeat(2001)]).ok).toBe(false);
+    expect(parseArgs(['check', 'example.com', '--base-url', 'ftp://example.com']).ok).toBe(false);
+
+    const mdCap = captureIo();
+    expect(
+      await runCli(
+        [
+          'render',
+          reportPath,
+          '--format',
+          'markdown',
+          '--title',
+          'Client Audit | <script>x</script>',
+          '--notes',
+          'Pre-release check ![img](https://evil.example/p)',
+        ],
+        { io: mdCap.io },
+      ),
+    ).toBe(0);
+    expect(mdCap.stdout()).toContain('**Title:** Client Audit \\| &lt;script&gt;x&lt;/script&gt;');
+    expect(mdCap.stdout()).toContain(
+      '**Notes:** Pre-release check !\\[img\\](https://evil.example/p)',
+    );
+    expect(mdCap.stdout()).not.toContain('<script>');
   });
 });
 
@@ -630,6 +856,65 @@ describe('robots command', () => {
     const markdown = captureIo();
     await runCli(['robots', file, '--format', 'markdown'], { io: markdown.io });
     expect(markdown.stdout()).toContain('# CrawlVet robots.txt Analysis');
+  });
+
+  it('supports --explain on robots across pretty, markdown, and json outputs', async () => {
+    const dir = await makeTempDir();
+    const file = path.join(dir, 'robots.txt');
+    await writeFile(file, ROBOTS, 'utf8');
+
+    const stubAnalysis = {
+      ok: true as const,
+      warnings: ['Line 4: User-agent: GPTBot overrides wildcard group'],
+      sitemaps: ['https://example.com/sitemap.xml'],
+      bots: BOTS,
+      groups: [],
+      traces: [
+        {
+          bot: 'GPTBot',
+          path: '/',
+          allowed: false,
+          matchedGroup: 'gptbot',
+          matchedGroupLine: 4,
+          winningRule: { directive: 'Disallow' as const, pattern: '/', line: 5 },
+          reason: 'matched_rule' as const,
+        },
+        {
+          bot: 'AdsBot-Google',
+          path: '/',
+          allowed: true,
+          matchedGroup: null,
+          matchedGroupLine: null,
+          winningRule: null,
+          reason: 'special_bot_ignores_wildcard' as const,
+        },
+      ],
+    };
+    const deps = {
+      analyzeRobotsTxt: vi.fn(() => stubAnalysis) as unknown as CliDeps['analyzeRobotsTxt'],
+    };
+
+    const pretty = captureIo();
+    expect(await runCli(['robots', file, '--explain'], { io: pretty.io, deps })).toBe(0);
+    expect(pretty.stdout()).toContain('Decision trace (2)');
+    expect(pretty.stdout()).toContain('User-agent: gptbot (line 4)');
+    expect(pretty.stdout()).toContain('Disallow: / (line 5)');
+    expect(pretty.stdout()).toContain('special_bot_ignores_wildcard');
+
+    const md = captureIo();
+    expect(
+      await runCli(['robots', file, '--explain', '--format', 'markdown'], { io: md.io, deps }),
+    ).toBe(0);
+    expect(md.stdout()).toContain('## Decision trace');
+    expect(md.stdout()).toContain('`Disallow: /` (line 5)');
+    expect(md.stdout()).toContain('`special_bot_ignores_wildcard`');
+
+    const json = captureIo();
+    expect(
+      await runCli(['robots', file, '--explain', '--format', 'json'], { io: json.io, deps }),
+    ).toBe(0);
+    const parsed = JSON.parse(json.stdout()) as { traces: unknown[] };
+    expect(parsed.traces).toHaveLength(2);
   });
 
   it('guards URL fetches and honors --allow-local via the IO layer', async () => {

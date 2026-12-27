@@ -108,7 +108,7 @@ interface ReportOptions {
   readonly domain?: string;
   readonly target?: string;
   readonly localMode?: boolean;
-  readonly observationMode?: 'local' | 'public';
+  readonly observationMode?: 'public' | 'local' | 'local-files';
   readonly schemaVersion?: string;
   readonly checkSetVersion?: string;
   readonly checkedAt?: string;
@@ -378,6 +378,30 @@ describe('compareReports identity guards', () => {
     );
     expect(ipv6Loopback.comparable).toBe(false);
     expect(ipv6Loopback.reason).toBe('OBSERVATION_MODE_MISMATCH');
+
+    const localFilesVsLocalFiles = compareReports(
+      makeReport({ observationMode: 'local-files', statuses: statusMap({ 6: 'PASS' }) }),
+      makeReport({ observationMode: 'local-files', statuses: statusMap({ 6: 'WARN' }) }),
+    );
+    expect(localFilesVsLocalFiles.comparable).toBe(true);
+    expect(localFilesVsLocalFiles.reason).toBe('COMPARABLE');
+    expect(localFilesVsLocalFiles.changes.find((c) => c.checkId === 6)?.classification).toBe(
+      'REGRESSION',
+    );
+
+    const localFilesVsPublic = compareReports(
+      makeReport({ observationMode: 'local-files' }),
+      makeReport({ observationMode: 'public' }),
+    );
+    expect(localFilesVsPublic.comparable).toBe(false);
+    expect(localFilesVsPublic.reason).toBe('OBSERVATION_MODE_MISMATCH');
+
+    const localFilesVsLocal = compareReports(
+      makeReport({ observationMode: 'local-files' }),
+      makeReport({ observationMode: 'local' }),
+    );
+    expect(localFilesVsLocal.comparable).toBe(false);
+    expect(localFilesVsLocal.reason).toBe('OBSERVATION_MODE_MISMATCH');
   });
 
   it('allows domain mapping when allowTargetMapping is true and checks canonicals per report domain', () => {

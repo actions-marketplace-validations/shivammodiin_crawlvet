@@ -3,7 +3,14 @@
  *
  * stdout carries protocol messages only. Diagnostics always go to stderr.
  */
-import { callTool, defaultToolDeps, TOOL_DEFINITIONS, type ToolDeps } from './tools.ts';
+import {
+  callTool,
+  createSnapshotStore,
+  defaultToolDeps,
+  type SnapshotStore,
+  TOOL_DEFINITIONS,
+  type ToolDeps,
+} from './tools.ts';
 import { DEFAULT_PROTOCOL_VERSION, MCP_SERVER_NAME, MCP_SERVER_VERSION } from './version.ts';
 
 export const JSONRPC_VERSION = '2.0' as const;
@@ -139,6 +146,25 @@ export async function handleLine(
   return JSON.stringify(response);
 }
 
+export interface McpServerSession {
+  readonly snapshots: SnapshotStore;
+  handleRequest(message: unknown): Promise<JsonRpcResponse | null>;
+  handleLine(line: string): Promise<string | null>;
+}
+
+/**
+ * Create an isolated MCP server session with its own ephemeral in-memory snapshot ring buffer.
+ */
+export function createServerSession(depsOverride?: Partial<ToolDeps>): McpServerSession {
+  const snapshots = depsOverride?.snapshots ?? createSnapshotStore();
+  const sessionDeps: Partial<ToolDeps> = { ...depsOverride, snapshots };
+  return {
+    snapshots,
+    handleRequest: (message: unknown) => handleRequest(message, sessionDeps),
+    handleLine: (line: string) => handleLine(line, sessionDeps),
+  };
+}
+
 export interface ServeStdioOptions {
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
@@ -151,7 +177,7 @@ export async function serveStdio(options: ServeStdioOptions = {}): Promise<void>
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
   const errorOutput = options.errorOutput ?? process.stderr;
-  const deps = options.deps;
+  const session = createServerSession(options.deps);
   const maxLineBytes = options.maxLineBytes ?? MAX_LINE_BYTES;
 
   let chunks: Buffer[] = [];
@@ -162,7 +188,7 @@ export async function serveStdio(options: ServeStdioOptions = {}): Promise<void>
   const enqueueLine = (line: string): void => {
     queue = queue.then(async () => {
       try {
-        const response = await handleLine(line, deps);
+        const response = await session.handleLine(line);
         if (response !== null) {
           output.write(`${response}\n`);
         }

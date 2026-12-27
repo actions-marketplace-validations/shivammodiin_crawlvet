@@ -2,7 +2,9 @@
 
 Plugin, theme, and core updates frequently flip `robots.txt` rules, inject `noindex`, break canonical tags, drop `ads.txt` redirects, or alter HSTS and redirect chains. Capture a baseline before touching production and diff immediately after purging cache.
 
-## Pre- and post-update gate
+Try an interactive example in the offline browser workbench: [`/compare/#example=wordpress-plugin-update`](https://shivammodiin.github.io/crawlvet/compare/#example=wordpress-plugin-update).
+
+## Pre- and post-update gate (with client-ready HTML branding)
 
 ```bash
 # 1. Baseline before plugin/theme/core updates
@@ -10,16 +12,19 @@ npx crawlvet@1.0.0 check https://example.com --profile publisher --format json -
 
 # 2. Apply updates in wp-admin, then purge page cache and CDN cache
 
-# 3. Re-check and generate a portable HTML report for the client or ticket
-npx crawlvet@1.0.0 check https://example.com --profile publisher --format json --out after.json
-npx crawlvet@1.0.0 diff before.json after.json \
+# 3. Diff directly against live production and emit a branded zero-JS HTML report for the client
+npx crawlvet@1.0.0 diff before.json https://example.com \
+  --profile publisher \
+  --save-after after.json \
   --label "wp-update-$(date +%F)" \
+  --title "Client Monthly WordPress Maintenance" \
+  --notes "Verified after SEO & caching plugin updates" \
   --fail-on regression \
   --format html \
   --out wp-diff.html
 ```
 
-Exit `3` flags any `REGRESSION` or `COVERAGE_LOST` (for example if a security plugin update suddenly returns `403` to `CrawlVet-check/1.0`, turning prior `PASS` checks into `UNKNOWN`).
+Exit `3` flags any `REGRESSION` or `COVERAGE_LOST` (for example if a security plugin update suddenly returns `403` to `CrawlVet-check/1.0`, or an optimizer plugin defers GA4 out of raw HTML, turning a prior `PASS` into `UNKNOWN`).
 
 Use `--profile auto` (or `saas`) instead of `publisher` for non-monetized WordPress sites so `ads.txt` checks stay `NOT_APPLICABLE`.
 
@@ -51,4 +56,4 @@ npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
 
 Note: if a WordPress host sits behind a WAF that challenges non-JS clients, CrawlVet reports affected checks as `UNKNOWN` (`reason=waf`). Do not disable firewall rules globally; review `unknownReason` and decide whether to run checks from an allowed origin/CI runner or verify by hand.
 
-Next: [robots.txt & AI crawlers](robots-and-ai-crawlers.md) · [Compare deployments](compare-deployments.md)
+Next: [robots.txt & AI crawlers](robots-and-ai-crawlers.md) · [Compare deployments](compare-deployments.md) · [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/)

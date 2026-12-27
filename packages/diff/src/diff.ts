@@ -6,8 +6,10 @@
  */
 import type { CheckId, CheckStatus } from '@crawlvet/core';
 
+/** JSON schema version emitted by before/after {@link ReportDiff} outputs. */
 export const DIFF_SCHEMA_VERSION = '1' as const;
 
+/** Classification of a check status transition between a baseline and current report. */
 export type DiffClass =
   | 'REGRESSION'
   | 'IMPROVEMENT'
@@ -16,6 +18,7 @@ export type DiffClass =
   | 'UNCHANGED'
   | 'NOT_COMPARABLE';
 
+/** Per-check transition record emitted in {@link ReportDiff.changes}. */
 export interface CheckDiffEntry {
   readonly checkId: CheckId;
   readonly key: string;
@@ -27,6 +30,7 @@ export interface CheckDiffEntry {
   readonly priorFailureUnresolved?: boolean;
 }
 
+/** Per-page field transition record emitted in {@link ReportDiff.pageChanges}. */
 export interface PageDiffEntry {
   readonly url: string;
   readonly field:
@@ -47,6 +51,7 @@ export interface PageDiffEntry {
   readonly reason: string;
 }
 
+/** Structured before/after comparison result returned by {@link compareReports}. */
 export interface ReportDiff {
   readonly schemaVersion: '1';
   readonly label?: string;
@@ -231,7 +236,7 @@ export interface CheckReportLike {
   readonly profile: DiffableCheckProfile;
   readonly effectiveProfile: DiffableEffectiveProfile;
   readonly localMode?: boolean;
-  readonly observationMode?: 'local' | 'public' | (string & {});
+  readonly observationMode?: 'public' | 'local' | 'local-files' | (string & {});
   readonly userAgent: string;
   readonly requestsUsed: number;
   readonly maxRequests: 10;
@@ -255,6 +260,7 @@ export interface CheckReportLike {
   readonly canonicalization: DiffableCanonicalization;
 }
 
+/** Alias for {@link CheckReportLike} accepted by {@link compareReports}. */
 export type DiffableCheckReport = CheckReportLike;
 
 type PageField = PageDiffEntry['field'];
@@ -348,6 +354,13 @@ function isValidRobots(value: unknown): boolean {
   });
 }
 
+/**
+ * Validate that an unknown value satisfies the structural contract of a v3 check report
+ * (schema/check-set versions, timestamp, domain, 20 distinct checks, pages, and robots block).
+ *
+ * @param value - Untrusted input to validate.
+ * @returns Type guard confirming `value` is a {@link CheckReportLike}.
+ */
 export function isValidCheckReport(value: unknown): value is CheckReportLike {
   if (!isRecord(value)) return false;
   if (typeof value.schemaVersion !== 'string' || value.schemaVersion.trim() === '') return false;
@@ -381,6 +394,14 @@ export function isValidCheckReport(value: unknown): value is CheckReportLike {
   return true;
 }
 
+/**
+ * Classify a single check status transition from `from` to `to` without treating lost
+ * coverage (`UNKNOWN` / `NOT_APPLICABLE`) as a recovery or unverified baselines as confirmed fixes.
+ *
+ * @param from - Baseline check status.
+ * @param to - Current check status.
+ * @returns Transition classification, explanation, and optional `priorFailureUnresolved` flag.
+ */
 export function classifyTransition(
   from: CheckStatus,
   to: CheckStatus,
@@ -1002,6 +1023,18 @@ function buildNotComparable(
   };
 }
 
+/**
+ * Compare a baseline and current v3 check report, returning check, page, and bot transitions.
+ *
+ * Refuses comparisons when reports are malformed or differ in schema version, check-set version,
+ * observation mode (`public` vs `local` vs `local-files`), or domain (unless `allowTargetMapping`
+ * is explicitly set).
+ *
+ * @param before - Baseline report (`CheckReport` v3 JSON object).
+ * @param after - Current report (`CheckReport` v3 JSON object).
+ * @param options - Optional diff label and cross-domain target-mapping opt-in.
+ * @returns Structured {@link ReportDiff} v1 summary and transition lists.
+ */
 export function compareReports(
   before: unknown,
   after: unknown,

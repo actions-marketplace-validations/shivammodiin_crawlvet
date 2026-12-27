@@ -245,6 +245,54 @@ describe('polite fetcher core', () => {
     if (r.ok) {
       expect(r.finalUrl).toBe('https://example.com/final');
       expect(r.redirectChain).toEqual(['https://example.com/', 'https://example.com/final']);
+      expect(r.redirectHops).toEqual([
+        {
+          url: 'https://example.com/',
+          status: 301,
+          location: 'https://example.com/final',
+          temporary: false,
+        },
+      ]);
+    }
+  });
+
+  it('records query-stripped per-hop redirect metadata including temporary and protocolDowngrade', async () => {
+    const { fetcher } = newFetcher(
+      scriptedTransport((url) => {
+        if (url === 'https://example.com/?token=secret') {
+          return res({
+            status: 302,
+            headers: { location: 'http://www.example.com/landing?utm=1' },
+          });
+        }
+        if (url === 'http://www.example.com/landing?utm=1') {
+          return res({ status: 308, headers: { location: 'https://www.example.com/final?ok=1' } });
+        }
+        return res({
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+          body: Buffer.from('ok'),
+        });
+      }),
+    );
+    const r = await fetcher.fetch('https://example.com/?token=secret', { kind: 'html' });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.redirectHops).toEqual([
+        {
+          url: 'https://example.com/',
+          status: 302,
+          location: 'http://www.example.com/landing',
+          temporary: true,
+          protocolDowngrade: true,
+        },
+        {
+          url: 'http://www.example.com/landing',
+          status: 308,
+          location: 'https://www.example.com/final',
+          temporary: false,
+        },
+      ]);
     }
   });
 

@@ -120,4 +120,27 @@ describe('parseRobotsTxt (RFC 9309)', () => {
     expect(r.isAllowed('https://example.test/private', 'CrawlVet-check')).toBe(false);
     expect(r.isAllowed('https://example.test/public', 'CrawlVet-check')).toBe(true);
   });
+
+  it('ignores User-agent: * for AdsBot-Google and Mediapartners-Google unless explicitly named', () => {
+    const wildcardOnly = parseRobotsTxt(['User-agent: *', 'Disallow: /'].join('\n'));
+    expect(wildcardOnly.isAllowedFor('Googlebot', '/')).toBe(false);
+    expect(wildcardOnly.isAllowedFor('GPTBot', '/')).toBe(false);
+    expect(wildcardOnly.isAllowedFor('AdsBot-Google', '/')).toBe(true);
+    expect(wildcardOnly.isAllowedFor('Mediapartners-Google', '/')).toBe(true);
+
+    const explicit = parseRobotsTxt(
+      [
+        'User-agent: *',
+        'Allow: /',
+        'User-agent: AdsBot-Google',
+        'Disallow: /checkout',
+        'User-agent: Mediapartners-Google',
+        'Disallow: /members',
+      ].join('\n'),
+    );
+    expect(explicit.isAllowedFor('AdsBot-Google', '/checkout')).toBe(false);
+    expect(explicit.isAllowedFor('AdsBot-Google', '/')).toBe(true);
+    expect(explicit.isAllowedFor('Mediapartners-Google', '/members')).toBe(false);
+    expect(explicit.isAllowedFor('Mediapartners-Google', '/')).toBe(true);
+  });
 });

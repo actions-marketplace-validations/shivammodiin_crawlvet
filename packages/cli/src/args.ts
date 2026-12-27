@@ -34,6 +34,9 @@ export interface CheckCommand {
   config?: string;
   out?: string;
   contact?: string;
+  baseUrl?: string;
+  title?: string;
+  notes?: string;
   allowLocal: boolean;
   explain: boolean;
   noColor: boolean;
@@ -44,10 +47,19 @@ export interface DiffCommand {
   kind: 'diff';
   before: string;
   after: string;
+  profile: ProfileArg;
+  profileExplicit: boolean;
   format: DiffFormat;
   failOn?: DiffFailOn;
   config?: string;
   label?: string;
+  contact?: string;
+  baseUrl?: string;
+  saveBefore?: string;
+  saveAfter?: string;
+  title?: string;
+  notes?: string;
+  allowLocal: boolean;
   allowTargetMapping: boolean;
   out?: string;
   noColor: boolean;
@@ -61,6 +73,7 @@ export interface RobotsCommand {
   paths: string[];
   format: SimpleFormat;
   allowLocal: boolean;
+  explain: boolean;
   out?: string;
   noColor: boolean;
   quiet: boolean;
@@ -98,6 +111,8 @@ export interface RenderCommand {
   file: string;
   format: CheckFormat;
   explain: boolean;
+  title?: string;
+  notes?: string;
   out?: string;
   noColor: boolean;
   quiet: boolean;
@@ -271,9 +286,93 @@ function normalizePathList(raw: string): string[] {
   return normalized;
 }
 
+const MAX_TITLE_CHARS = 160;
+const MAX_NOTES_CHARS = 2000;
+
+function stripMetadataControlChars(value: string, allowNewlines: boolean): string {
+  const normalized = value.replace(/\r\n?/g, '\n');
+  let out = '';
+  for (let i = 0; i < normalized.length; i += 1) {
+    const code = normalized.charCodeAt(i);
+    if (code === 0x0a) {
+      out += allowNewlines ? '\n' : ' ';
+      continue;
+    }
+    if (code === 0x09) {
+      out += ' ';
+      continue;
+    }
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      continue;
+    }
+    out += normalized[i];
+  }
+  return out.trim();
+}
+
+function validateMetaFlag(
+  flag: 'title' | 'notes',
+  value: string | undefined,
+  maxLength: number,
+  allowNewlines: boolean,
+): { ok: true; value?: string } | { ok: false; error: string } {
+  if (value === undefined) {
+    return { ok: true };
+  }
+  const cleaned = stripMetadataControlChars(value, allowNewlines);
+  if (cleaned.length < 1 || cleaned.length > maxLength) {
+    return {
+      ok: false,
+      error: `Option --${flag} must be between 1 and ${maxLength} characters after removing control characters`,
+    };
+  }
+  return { ok: true, value: cleaned };
+}
+
+function validateBaseUrlFlag(
+  value: string | undefined,
+): { ok: true; value?: string } | { ok: false; error: string } {
+  if (value === undefined) {
+    return { ok: true };
+  }
+  const trimmed = value.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      ok: false,
+      error: `Invalid value for --base-url: '${value}' (expected an http:// or https:// URL)`,
+    };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      ok: false,
+      error: `Invalid value for --base-url: '${value}' (expected http:// or https://)`,
+    };
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return {
+      ok: false,
+      error: 'Option --base-url must not contain embedded credentials',
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
 function parseCheck(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['profile', 'format', 'fail-on', 'config', 'out', 'contact'],
+    values: [
+      'profile',
+      'format',
+      'fail-on',
+      'config',
+      'out',
+      'contact',
+      'base-url',
+      'title',
+      'notes',
+    ],
     booleans: ['allow-local', 'explain', 'no-color', 'quiet'],
     shortBooleans: { q: 'quiet' },
   };
@@ -312,6 +411,18 @@ function parseCheck(tokens: string[]): ParseResult {
     }
     failOn = parsed.value;
   }
+  const baseUrl = validateBaseUrlFlag(raw.values.get('base-url'));
+  if (!baseUrl.ok) {
+    return baseUrl;
+  }
+  const title = validateMetaFlag('title', raw.values.get('title'), MAX_TITLE_CHARS, false);
+  if (!title.ok) {
+    return title;
+  }
+  const notes = validateMetaFlag('notes', raw.values.get('notes'), MAX_NOTES_CHARS, true);
+  if (!notes.ok) {
+    return notes;
+  }
   const config = raw.values.get('config');
   return {
     ok: true,
@@ -325,6 +436,9 @@ function parseCheck(tokens: string[]): ParseResult {
       ...(config !== undefined ? { config } : {}),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       ...(raw.values.has('contact') ? { contact: raw.values.get('contact') } : {}),
+      ...(baseUrl.value !== undefined ? { baseUrl: baseUrl.value } : {}),
+      ...(title.value !== undefined ? { title: title.value } : {}),
+      ...(notes.value !== undefined ? { notes: notes.value } : {}),
       allowLocal: raw.booleans.has('allow-local'),
       explain: raw.booleans.has('explain'),
       noColor: raw.booleans.has('no-color'),
@@ -335,8 +449,21 @@ function parseCheck(tokens: string[]): ParseResult {
 
 function parseDiff(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['format', 'fail-on', 'config', 'label', 'out'],
-    booleans: ['no-color', 'quiet', 'allow-target-mapping'],
+    values: [
+      'profile',
+      'format',
+      'fail-on',
+      'config',
+      'label',
+      'contact',
+      'base-url',
+      'save-before',
+      'save-after',
+      'title',
+      'notes',
+      'out',
+    ],
+    booleans: ['allow-local', 'no-color', 'quiet', 'allow-target-mapping'],
     shortBooleans: { q: 'quiet' },
   };
   const raw = parseRaw(tokens, spec, 'diff');
@@ -349,7 +476,7 @@ function parseDiff(tokens: string[]): ParseResult {
   if (raw.positionals.length < 2) {
     return {
       ok: false,
-      error: "Missing required arguments: 'crawlvet diff <before.json> <after.json>'",
+      error: "Missing required arguments: 'crawlvet diff <before> <after>'",
     };
   }
   if (raw.positionals.length > 2) {
@@ -360,8 +487,19 @@ function parseDiff(tokens: string[]): ParseResult {
   if (before === undefined || after === undefined) {
     return {
       ok: false,
-      error: "Missing required arguments: 'crawlvet diff <before.json> <after.json>'",
+      error: "Missing required arguments: 'crawlvet diff <before> <after>'",
     };
+  }
+  if (before === '-' && after === '-') {
+    return {
+      ok: false,
+      error: "Cannot read both <before> and <after> from stdin ('-')",
+    };
+  }
+  const profileExplicit = raw.values.has('profile');
+  const profile = requireOneOf('profile', raw.values.get('profile'), CHECK_PROFILES, 'auto');
+  if (!profile.ok) {
+    return profile;
   }
   const format = requireOneOf('format', raw.values.get('format'), DIFF_FORMATS, 'pretty');
   if (!format.ok) {
@@ -376,6 +514,18 @@ function parseDiff(tokens: string[]): ParseResult {
     }
     failOn = parsed.value;
   }
+  const baseUrl = validateBaseUrlFlag(raw.values.get('base-url'));
+  if (!baseUrl.ok) {
+    return baseUrl;
+  }
+  const title = validateMetaFlag('title', raw.values.get('title'), MAX_TITLE_CHARS, false);
+  if (!title.ok) {
+    return title;
+  }
+  const notes = validateMetaFlag('notes', raw.values.get('notes'), MAX_NOTES_CHARS, true);
+  if (!notes.ok) {
+    return notes;
+  }
   const config = raw.values.get('config');
   return {
     ok: true,
@@ -383,10 +533,19 @@ function parseDiff(tokens: string[]): ParseResult {
       kind: 'diff',
       before,
       after,
+      profile: profile.value,
+      profileExplicit,
       format: format.value,
       ...(failOn !== undefined ? { failOn } : {}),
       ...(config !== undefined ? { config } : {}),
       ...(raw.values.has('label') ? { label: raw.values.get('label') } : {}),
+      ...(raw.values.has('contact') ? { contact: raw.values.get('contact') } : {}),
+      ...(baseUrl.value !== undefined ? { baseUrl: baseUrl.value } : {}),
+      ...(raw.values.has('save-before') ? { saveBefore: raw.values.get('save-before') } : {}),
+      ...(raw.values.has('save-after') ? { saveAfter: raw.values.get('save-after') } : {}),
+      ...(title.value !== undefined ? { title: title.value } : {}),
+      ...(notes.value !== undefined ? { notes: notes.value } : {}),
+      allowLocal: raw.booleans.has('allow-local'),
       allowTargetMapping: raw.booleans.has('allow-target-mapping'),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
@@ -398,7 +557,7 @@ function parseDiff(tokens: string[]): ParseResult {
 function parseRobots(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
     values: ['paths', 'format', 'out'],
-    booleans: ['allow-local', 'no-color', 'quiet'],
+    booleans: ['allow-local', 'explain', 'no-color', 'quiet'],
     shortBooleans: { q: 'quiet' },
   };
   const raw = parseRaw(tokens, spec, 'robots');
@@ -448,6 +607,7 @@ function parseRobots(tokens: string[]): ParseResult {
       paths,
       format: format.value,
       allowLocal: raw.booleans.has('allow-local'),
+      explain: raw.booleans.has('explain'),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
       quiet: raw.booleans.has('quiet'),
@@ -573,7 +733,7 @@ function parseBatch(tokens: string[]): ParseResult {
 
 function parseRender(tokens: string[]): ParseResult {
   const spec: FlagSpec = {
-    values: ['format', 'out'],
+    values: ['format', 'out', 'title', 'notes'],
     booleans: ['no-color', 'explain', 'quiet'],
     shortBooleans: { q: 'quiet' },
   };
@@ -598,6 +758,14 @@ function parseRender(tokens: string[]): ParseResult {
   if (!format.ok) {
     return format;
   }
+  const title = validateMetaFlag('title', raw.values.get('title'), MAX_TITLE_CHARS, false);
+  if (!title.ok) {
+    return title;
+  }
+  const notes = validateMetaFlag('notes', raw.values.get('notes'), MAX_NOTES_CHARS, true);
+  if (!notes.ok) {
+    return notes;
+  }
   return {
     ok: true,
     command: {
@@ -605,6 +773,8 @@ function parseRender(tokens: string[]): ParseResult {
       file,
       format: format.value,
       explain: raw.booleans.has('explain'),
+      ...(title.value !== undefined ? { title: title.value } : {}),
+      ...(notes.value !== undefined ? { notes: notes.value } : {}),
       ...(raw.values.has('out') ? { out: raw.values.get('out') } : {}),
       noColor: raw.booleans.has('no-color'),
       quiet: raw.booleans.has('quiet'),

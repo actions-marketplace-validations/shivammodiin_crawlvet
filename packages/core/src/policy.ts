@@ -27,13 +27,20 @@ export const POLICY_FAIL_ON_VALUES = ['never', 'warn', 'fail', 'regression'] as 
 export const COVERAGE_LOSS_VALUES = ['warn', 'ignore'] as const;
 export const ROBOTS_EXPECTATIONS = ['allow', 'disallow', 'observe'] as const;
 
+/** Target profile controlling monetization gating and CI policy defaults. */
 export type PolicyProfile = (typeof POLICY_PROFILES)[number];
+/** Config-level failure threshold (`never`, `warn`, `fail`, or `regression`). */
 export type PolicyFailOn = (typeof POLICY_FAIL_ON_VALUES)[number];
+/** Effective failure threshold including CLI diff `'any-change'` mode. */
 export type EffectiveFailOn = PolicyFailOn | 'any-change';
+/** Handling policy for `COVERAGE_LOST` transitions (`warn` or `ignore`). */
 export type CoverageLossPolicy = (typeof COVERAGE_LOSS_VALUES)[number];
+/** Expected `robots.txt` access outcome for a canonical crawler token. */
 export type RobotsExpectation = (typeof ROBOTS_EXPECTATIONS)[number];
+/** Canonical crawler token name supported in `expect.robots`. */
 export type CanonicalRobotsToken = (typeof CANONICAL_ROBOTS_TOKENS)[number];
 
+/** Parsed IAB Tech Lab `ads.txt` seller record line. */
 export interface AdsTxtSellerLine {
   readonly domain: string;
   readonly publisherId: string;
@@ -41,11 +48,13 @@ export interface AdsTxtSellerLine {
   readonly certAuthorityId?: string;
 }
 
+/** Documented ignore rule for a specific check ID (`1..20`); never mutates raw evidence. */
 export interface IgnoreRule {
   readonly checkId: CheckId;
   readonly reason: string;
 }
 
+/** Declarative expected-state assertions checked against an observed report or diff. */
 export interface CrawlVetConfigExpect {
   readonly canonicalHost?: string;
   readonly indexablePaths?: readonly string[];
@@ -55,11 +64,13 @@ export interface CrawlVetConfigExpect {
   };
 }
 
+/** Policy threshold settings defined inside a CrawlVet v1 config file. */
 export interface CrawlVetConfigPolicy {
   readonly failOn?: PolicyFailOn;
   readonly coverageLoss?: CoverageLossPolicy;
 }
 
+/** Validated CrawlVet v1 declarative configuration object. */
 export interface CrawlVetConfig {
   readonly version: 1;
   readonly profile?: PolicyProfile;
@@ -84,6 +95,7 @@ export interface CliPolicyFlags {
   readonly coverageLoss?: CoverageLossPolicy;
 }
 
+/** Fully resolved runtime policy combining CLI flags, config file, and profile defaults. */
 export interface EffectivePolicy {
   readonly profile: PolicyProfile;
   readonly failOn: EffectiveFailOn;
@@ -107,6 +119,7 @@ export interface EffectivePolicy {
   readonly ssrfGuardEnabled: true;
 }
 
+/** Machine-readable validation error code emitted by {@link validateConfig}. */
 export type ConfigValidationIssueCode =
   | 'INVALID_TYPE'
   | 'MISSING_REQUIRED'
@@ -118,6 +131,7 @@ export type ConfigValidationIssueCode =
   | 'INVALID_SUBSET'
   | 'INVALID_LENGTH';
 
+/** Single structured config validation failure mapped to CLI exit code `2`. */
 export interface ConfigValidationIssue {
   readonly code: ConfigValidationIssueCode;
   readonly path: string;
@@ -125,6 +139,7 @@ export interface ConfigValidationIssue {
   readonly exitCode: 2;
 }
 
+/** Discriminated result returned by {@link validateConfig}. */
 export type ConfigValidationResult =
   | {
       readonly ok: true;
@@ -139,6 +154,7 @@ export type ConfigValidationResult =
       readonly issues: readonly ConfigValidationIssue[];
     };
 
+/** Observed mismatch against a declared `expect.*` rule in a CrawlVet config. */
 export interface ExpectationViolation {
   readonly kind: 'canonicalHost' | 'indexablePath' | 'robots' | 'adsTxt';
   readonly subject: string;
@@ -147,6 +163,7 @@ export interface ExpectationViolation {
   readonly message: string;
 }
 
+/** Finding suppressed from exit failure by a documented `ignore` rule (raw status preserved). */
 export interface IgnoredFinding {
   readonly checkId: CheckId;
   readonly originalStatus: CheckStatus;
@@ -154,6 +171,7 @@ export interface IgnoredFinding {
   readonly evidence: readonly string[];
 }
 
+/** Outcome of {@link evaluatePolicy} with deterministic CLI exit code (`0` or `3`). */
 export interface PolicyEvaluation {
   readonly shouldFail: boolean;
   readonly exitCode: 0 | 3;
@@ -215,6 +233,7 @@ export interface PolicyCanonicalizationInput {
   readonly alternate?: string;
 }
 
+/** Structural CheckReport v3 input accepted by {@link evaluatePolicy}. */
 export interface PolicyCheckReportInput {
   readonly results: readonly PolicyCheckResultInput[];
   readonly pages?: readonly PolicyPageInput[];
@@ -261,6 +280,7 @@ export interface PolicyDiffBotChangeInput {
   readonly classification: 'REGRESSION' | 'IMPROVEMENT' | 'COVERAGE_LOST' | 'COVERAGE_GAINED';
 }
 
+/** Structural ReportDiff v1 input accepted by {@link evaluatePolicy}. */
 export interface PolicyDiffInput {
   readonly comparable: boolean;
   readonly reason?: string;
@@ -269,6 +289,7 @@ export interface PolicyDiffInput {
   readonly botChanges?: readonly PolicyDiffBotChangeInput[];
 }
 
+/** Union of single-run check report and before/after diff inputs accepted by {@link evaluatePolicy}. */
 export type PolicyEvaluationInput = PolicyCheckReportInput | PolicyDiffInput;
 
 const ROOT_ALLOWED_KEYS = new Set([
@@ -1625,9 +1646,13 @@ function evaluateDiff(input: PolicyDiffInput, policy: EffectivePolicy): PolicyEv
 }
 
 /**
- * Evaluate a resolved `EffectivePolicy` against either a check report or a report diff.
- * Preserves raw evidence without mutating inputs and never treats UNKNOWN or NOT_APPLICABLE
- * as PASS or verified coverage.
+ * Evaluate a resolved {@link EffectivePolicy} against either a check report or a report diff.
+ * Preserves raw evidence without mutating inputs and never treats `UNKNOWN` or `NOT_APPLICABLE`
+ * as `PASS` or verified coverage.
+ *
+ * @param input - Check report or before/after diff object to evaluate.
+ * @param policy - Resolved policy produced by {@link resolveEffectivePolicy}.
+ * @returns Policy evaluation result with `shouldFail`, `exitCode` (`0 | 3`), and diagnostics.
  */
 export function evaluatePolicy(
   input: PolicyEvaluationInput,

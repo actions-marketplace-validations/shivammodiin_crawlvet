@@ -7,7 +7,7 @@ import { makeResult } from './check-base.ts';
 import type { ChecksInput, PageProbe } from './checks.ts';
 import { usableHtmlPage } from './page-evidence.ts';
 import type { ExtractedHtml } from './parsers/html.ts';
-import type { CheckResult, UnknownReason } from './report.ts';
+import type { CheckResult, RedirectHop, UnknownReason } from './report.ts';
 
 function hasAdSignals(input: ChecksInput): boolean {
   return input.pages.some(
@@ -136,6 +136,38 @@ function transport(input: ChecksInput, pages: Sample): CheckResult {
   });
 }
 
+function stripQueryUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return url.split('?')[0] ?? url;
+  }
+}
+
+function formatRedirectChain(hops: readonly RedirectHop[], finalStatus?: number): string {
+  const parts: string[] = [];
+  for (const hop of hops) {
+    const annotations: string[] = [];
+    if (hop.temporary) annotations.push('temporary');
+    if (hop.protocolDowngrade) annotations.push('https -> http downgrade');
+    const statusText =
+      annotations.length > 0 ? `${hop.status} ${annotations.join(', ')}` : String(hop.status);
+    parts.push(`${stripQueryUrl(hop.url)} (${statusText})`);
+  }
+  const lastLocation = hops[hops.length - 1]?.location;
+  if (lastLocation) {
+    parts.push(
+      finalStatus !== undefined
+        ? `${stripQueryUrl(lastLocation)} (${finalStatus})`
+        : stripQueryUrl(lastLocation),
+    );
+  } else if (finalStatus !== undefined) {
+    parts.push(String(finalStatus));
+  }
+  return parts.join(' -> ');
+}
+
 function redirects(input: ChecksInput): CheckResult {
   const { home, canonicalization: c } = input;
   const localMode = input.localMode === true;
@@ -147,13 +179,33 @@ function redirects(input: ChecksInput): CheckResult {
     ...input.pages.flatMap((p) => (p.ok && p.redirectChain?.length ? [p.redirectChain] : [])),
   ];
   const hops = Math.max(0, ...chains.map((chain) => chain.length - 1));
+
+  const hopGroups: { hops: readonly RedirectHop[]; finalStatus?: number }[] = [];
+  if (home.redirectHops?.length) {
+    hopGroups.push({ hops: home.redirectHops, finalStatus: home.status });
+  }
+  for (const page of input.pages) {
+    if (page.ok && page.redirectHops?.length) {
+      hopGroups.push({ hops: page.redirectHops, finalStatus: page.status });
+    }
+  }
+  const allHops = hopGroups.flatMap((group) => group.hops);
+  const chainLines = [
+    ...new Set(hopGroups.map((group) => formatRedirectChain(group.hops, group.finalStatus))),
+  ].slice(0, 5);
+
   const downgrade =
     c.alternateDowngrade ||
+    allHops.some((hop) => hop.protocolDowngrade === true) ||
     chains.some((chain) =>
       chain.some((url, i) => i > 0 && /^http:/.test(url) && /^https:/.test(chain[i - 1] ?? '')),
     );
+  const hasTemporaryRedirect = allHops.some((hop) => hop.temporary);
   const evidence = `Maximum followed depth: ${hops} (review above 2); HTTP: ${c.http}; sibling: ${c.alternate} (first hop only).`;
-  if (downgrade) return makeResult(14, 'FAIL', [evidence, 'Observed HTTPS to HTTP downgrade.']);
+  const baseEvidence = [evidence, ...chainLines];
+
+  if (downgrade)
+    return makeResult(14, 'FAIL', [...baseEvidence, 'Observed HTTPS to HTTP downgrade.']);
   if (errors.includes('redirect-loop'))
     return makeResult(14, 'WARN', [
       'Observed a redirect loop for this cookie-free request; verify in a browser.',
@@ -162,10 +214,16 @@ function redirects(input: ChecksInput): CheckResult {
     return makeResult(14, 'UNKNOWN', ['Homepage redirect history unavailable.'], {
       unknownReason: home.unknownReason ?? 'not_observed',
     });
+  if (hasTemporaryRedirect) {
+    return makeResult(14, 'WARN', [
+      ...baseEvidence,
+      'Temporary redirect (302/303/307) observed; use permanent 301/308 for canonical redirects.',
+    ]);
+  }
   const probeWarn =
     !localMode &&
     [c.alternate, c.http].some((o) => o === '200-no-redirect' || o === 'redirect-elsewhere');
-  if (c.homepageOffSite || hops > 2 || probeWarn) return makeResult(14, 'WARN', [evidence]);
+  if (c.homepageOffSite || hops > 2 || probeWarn) return makeResult(14, 'WARN', baseEvidence);
   const probesKnown =
     localMode ||
     (c.http === 'redirect-to-canonical' &&
@@ -173,8 +231,8 @@ function redirects(input: ChecksInput): CheckResult {
   const known =
     probesKnown && input.pages.every((p) => p.ok && !p.challenge && p.redirectChain?.length);
   return known
-    ? makeResult(14, 'PASS', [evidence])
-    : makeResult(14, 'UNKNOWN', [evidence], {
+    ? makeResult(14, 'PASS', baseEvidence)
+    : makeResult(14, 'UNKNOWN', baseEvidence, {
         unknownReason: c.skipped ? 'budget' : 'not_observed',
       });
 }
@@ -444,15 +502,46 @@ function metadata(pages: Sample): CheckResult {
   const keys = ['title', 'description', 'ogTitle', 'ogImage'] as const;
   const missing = keys.map((k) => rows.filter((r) => !r[k]).length);
   const evidence = `Content pages: ${rows.length}; malformed JSON-LD on ${broken}, none seen on ${absent}. Missing or invalid title/description/og:title/og:image: ${missing.join('/')}.`;
+
+  const diagnostics: string[] = [];
+  let hasJsonLdWarn = false;
+  let hasHreflangWarn = false;
+
+  for (const page of pages.rows) {
+    const label = stripQueryUrl(page.requested);
+    if (page.extracted.jsonLdErrors.length > 0) {
+      hasJsonLdWarn = true;
+      diagnostics.push(`JSON-LD (${label}): ${page.extracted.jsonLdErrors.join('; ')}`);
+    }
+    const hl = page.extracted.hreflang;
+    if (hl) {
+      const issues: string[] = [];
+      if (hl.invalidCodes.length > 0) {
+        issues.push(`invalid hreflang code(s): ${hl.invalidCodes.join(', ')}`);
+      }
+      if (hl.invalidHrefs > 0) {
+        issues.push(`${hl.invalidHrefs} relative or invalid hreflang href(s)`);
+      }
+      if (!hl.hasSelfRef) {
+        issues.push('missing self-referencing hreflang');
+      }
+      if (issues.length > 0) {
+        hasHreflangWarn = true;
+        diagnostics.push(`hreflang (${label}): ${issues.join('; ')}`);
+      }
+    }
+  }
+
+  const evidenceList = [evidence, ...diagnostics.slice(0, 6)];
   const incomplete = pages.rows.some(
     (p) => !p.extracted.mayNeedJavaScript && keys.some((k) => !p.extracted.publisher[k]),
   );
   const uncertain = pages.incomplete || absent > 0 || missing.some((n) => n > 0);
-  if (broken) return makeResult(20, 'FAIL', [evidence]);
-  if (incomplete) return makeResult(20, 'WARN', [evidence]);
-  if (uncertain) return makeResult(20, 'UNKNOWN', [evidence], { unknownReason: 'not_observed' });
+  if (broken) return makeResult(20, 'FAIL', evidenceList);
+  if (incomplete || hasJsonLdWarn || hasHreflangWarn) return makeResult(20, 'WARN', evidenceList);
+  if (uncertain) return makeResult(20, 'UNKNOWN', evidenceList, { unknownReason: 'not_observed' });
   return makeResult(20, 'PASS', [
-    evidence,
+    ...evidenceList,
     'Raw HTML only; JSON syntax and field presence, not rich-result eligibility.',
   ]);
 }

@@ -1,8 +1,8 @@
 # CrawlVet
 
-CrawlVet checks the HTTP, crawl, indexing, `robots.txt`, `/llms.txt`, `ads.txt`, and metadata layer of a website before and after deployments, plugin updates, or CDN changes, flagging real regressions with coverage-aware diffs (`COVERAGE_LOST` is never treated as a recovery). It runs 20 deterministic checks over at most 10 read-only GET requests with zero accounts, zero database, zero telemetry, and an MIT license across a CLI, typed SDK, GitHub Action, portable HTML reporter, SARIF 2.1.0 emitter, and read-only MCP stdio server.
+CrawlVet is a free, MIT-licensed technical site checker that audits HTTP, crawl, indexing, `robots.txt` AI crawlers, `/llms.txt`, `ads.txt`, and metadata before and after deployments. It runs 20 deterministic checks over at most 10 SSRF-safe GET requests or offline `./dist` builds without JavaScript, cookies, accounts, or telemetry, separating regressions from coverage loss across CLI, GitHub Action, HTML, and MCP.
 
-[Sample HTML report](site/public/examples/report.html) ([live](https://shivammodiin.github.io/crawlvet/examples/report.html)) · [Browser `/compare/`](https://shivammodiin.github.io/crawlvet/compare/) · [GitHub Action](docs/github-actions.md) · [200-site study](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/)
+[Sample HTML report](site/public/examples/report.html) ([live](https://shivammodiin.github.io/crawlvet/examples/report.html)) · [Offline `/compare/`](https://shivammodiin.github.io/crawlvet/compare/) · [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/) · [GitHub Action](docs/github-actions.md) · [200-site study](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/)
 
 ```bash
 npx crawlvet@1.0.0 check https://example.com
@@ -72,51 +72,62 @@ Bot changes (1)
 
 Portable zero-JS HTML diff report ([sample](site/public/examples/report.html) · [try offline in `/compare/`](https://shivammodiin.github.io/crawlvet/compare/)).
 
-> CrawlVet reads raw HTTP responses without JavaScript execution, cookies, or browser rendering. Client-side ad scripts, analytics tags, and WAF challenges report `UNKNOWN` with an explicit reason rather than a synthetic `PASS` or `FAIL`.
+> CrawlVet reads raw HTTP responses (or static build files in `./dist`) without JavaScript execution, cookies, or browser rendering. Client-side ad scripts, analytics tags, and WAF challenges report `UNKNOWN` with an explicit reason rather than a synthetic `PASS` or `FAIL`.
 
 ---
 
-## Compare Deployments in Three Commands
+## Compare Deployments in One to Three Commands
+
+Compare saved JSON snapshots, two live URLs, mixed JSON + URL, or two static build directories:
 
 ```bash
+# Live URL vs live URL (single command; optionally persist --save-before / --save-after)
+npx crawlvet@1.0.0 diff https://staging.example.com https://example.com \
+  --allow-target-mapping --fail-on regression \
+  --title "Release 42 Audit" --notes "Staging vs production" \
+  --format html --out diff.html
+
+# Or snapshot before/after in CI or during WordPress maintenance
 npx crawlvet@1.0.0 check https://example.com --format json --out before.json
 # Deploy, update plugins, or change CDN/DNS rules
-npx crawlvet@1.0.0 check https://example.com --format json --out after.json
-npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format html --out diff.html
+npx crawlvet@1.0.0 diff before.json https://example.com --save-after after.json --fail-on regression --format html --out diff.html
 ```
 
 ```mermaid
 flowchart LR
-  B["Baseline check (before.json)"] --> D["Deploy or site update"]
-  D --> A["Post-change check (after.json)"]
+  B["Baseline (before.json, URL, or ./dist-prev)"] --> D["Deploy or site update"]
+  D --> A["Candidate (after.json, URL, or ./dist)"]
   A --> C["crawlvet diff --fail-on regression"]
   C -->|"REGRESSION or COVERAGE_LOST"| X3["Exit 3 + HTML / Markdown / GitHub"]
   C -->|"No regression"| X0["Exit 0"]
 ```
 
-You can also inspect two JSON reports offline in the browser at [`/compare/`](https://shivammodiin.github.io/crawlvet/compare/) or re-render any saved report into portable HTML (`0` `<script>`, `0` external requests; sample [report.html](site/public/examples/report.html) is `39,978` bytes):
+You can also inspect two JSON reports offline in the browser at [`/compare/`](https://shivammodiin.github.io/crawlvet/compare/) (4 instant synthetic scenarios including `wordpress-plugin-update`, Diff Explorer search/filters, and 1-click PR/Slack Markdown copy) or re-render any saved report into branded zero-JS portable HTML (`0` `<script>`, `0` external requests; sample [report.html](site/public/examples/report.html) is `39,978` bytes):
 
 ```bash
-npx crawlvet@1.0.0 render before.json --format html --out report.html
+npx crawlvet@1.0.0 render before.json --title "Client Baseline" --notes "Pre-migration snapshot" --format html --out report.html
 ```
 
 ## Common Commands
 
 ```bash
-# Scaffold crawlvet.config.json offline with $schema autocomplete
+# Scaffold crawlvet.config.json offline with $schema autocomplete (or use /config-builder/)
 npx crawlvet@1.0.0 init --profile saas
 
-# Audit with inline playbook hints and fail only on FAIL verdicts
-npx crawlvet@1.0.0 check https://example.com --profile auto --explain --fail-on fail
+# Audit a static build output directory offline (observationMode: local-files, 0 network requests)
+npx crawlvet@1.0.0 check ./dist --base-url https://example.com --fail-on fail
+
+# Audit a live URL with inline playbook hints and custom client report header
+npx crawlvet@1.0.0 check https://example.com --profile auto --explain --title "Monthly Audit" --format html --out report.html
 
 # Check a local preview server (loopback only; private/metadata IPs stay blocked)
 npx crawlvet@1.0.0 check http://127.0.0.1:3000 --allow-local --fail-on fail
 
-# Compare saved reports using policy, expectations, and reasoned ignores from config
-npx crawlvet@1.0.0 diff before.json after.json --config crawlvet.config.json --format html --out diff.html
+# Diff two live URLs, mixed JSON + URL, or two static build dirs with config policy
+npx crawlvet@1.0.0 diff before.json https://example.com --config crawlvet.config.json --save-after after.json --format html --out diff.html
 
-# Evaluate robots.txt across 10 bots (local file, URL, multiple files, or BOM-safe stdin '-')
-cat robots.txt | npx crawlvet@1.0.0 robots - --paths /,/blog,/docs
+# Debug exact winning robots.txt directives, line numbers, and AdsBot wildcard-ignore rules
+npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/docs,/api --explain --format markdown
 
 # Structural lint on one or more local ads.txt files (or BOM-safe stdin '-')
 npx crawlvet@1.0.0 ads ./public/ads.txt --format markdown
@@ -128,26 +139,26 @@ npx crawlvet@1.0.0 playbook 18 --format markdown
 npx crawlvet@1.0.0 batch --reports ./reports --format csv --out portfolio.csv
 ```
 
-All JSON and text inputs (`diff`, `--config`, `robots`, `ads`, `render`, `batch`, and stdin `-`) decode plain UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM automatically, so Windows PowerShell files work without re-encoding. See [docs/quickstart.md](docs/quickstart.md) for all subcommands, flags (`--config`, `--quiet` / `-q`, `--format`, `--contact`, `--allow-target-mapping`), and profile behavior.
+All JSON and text inputs (`diff`, `--config`, `robots`, `ads`, `render`, `batch`, and stdin `-`) decode plain UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM automatically, so Windows PowerShell files work without re-encoding. See [docs/quickstart.md](docs/quickstart.md) for all subcommands and flags.
 
 ## How CrawlVet Compares
 
-Different tools solve different layers of web quality. CrawlVet focuses specifically on bounded, static-HTTP regression diffing across crawl, indexing, crawler policy, and monetization plumbing:
+Different tools solve different layers of web quality. CrawlVet focuses specifically on bounded, static-HTTP and local-build regression diffing across crawl, indexing, crawler policy, and monetization plumbing:
 
-| Dimension | CrawlVet | Lighthouse | Lychee | UptimeRobot | Playwright |
+| Dimension | CrawlVet (MIT) | Paid SaaS SEO Monitors (Little Warden / ContentKing / Stillindexed) | Desktop Crawlers (Screaming Frog) | Lighthouse / LHCI (OSS) | Playwright / Lychee (OSS) |
 | --- | --- | --- | --- | --- | --- |
-| Primary job | Before/after static-HTTP crawl, indexing, `robots.txt`, `ads.txt`, and metadata regressions | Core Web Vitals, accessibility, and rendered-page audits | Deep multi-page broken-link checking | 24/7 external uptime polling and alerting | Headless browser E2E testing and rendered DOM assertions |
-| Browser / JS required? | No (raw HTTP GET, `<=10` requests) | Yes (Chromium) | No (async link checks) | No (HTTP/ping monitors) | Yes (Chromium/Firefox/WebKit) |
-| Before/after regression diff | Yes (`REGRESSION` vs `COVERAGE_LOST`) | Threshold budgets / LHCI | No (pass/fail link scan) | No (up/down incidents) | Snapshot / custom assertions |
-| `robots.txt` 10-bot & `ads.txt` checks | Yes (built in + offline tools) | Basic `robots.txt` validity only | No | No | Custom code required |
-| Portable offline HTML report | Yes (`0` `<script>`, `0` external requests) | Yes (interactive HTML/JSON) | Markdown/JSON/HTML link summary | Hosted dashboard | Trace viewer / HTML report |
-| CI / MCP / zero-account fit | CLI, `node24` Action, SARIF, stdio MCP, zero account | CLI / LHCI, zero account | CLI / Action, zero account | SaaS account required | CLI / Action / MCP, zero account |
+| Primary job | CI/CD & pre/post-deploy static-HTTP & `./dist` regression diffs | 24/7 cloud change monitoring & team alerting | Deep multi-thousand-URL interactive site crawls | Core Web Vitals, accessibility & rendered audits | E2E browser flows (Playwright) / exhaustive link scans (Lychee) |
+| Price & account | MIT · Free forever (`₹0/month`) · Zero accounts | Paid subscription · Hosted account required | Freemium / annual desktop license | Apache 2.0 · Free · Zero accounts | Apache / MIT · Free · Zero accounts |
+| Browser / JS required? | No (raw HTTP GET, `<=10` req, or offline `./dist`) | Varies (hosted polling / optional JS rendering) | Optional Chromium rendering | Yes (Chromium) | Playwright: Yes · Lychee: No |
+| Before/after regression diff | Yes (`REGRESSION` vs `COVERAGE_LOST`, never fake recovery) | Continuous timeline & Slack/email alerts | Manual crawl export diffs | Budget assertions / LHCI thresholds | Custom assertions / pass-fail link lists |
+| `robots.txt` 10-bot & `ads.txt` | Built in (CLI `--explain`, MCP, offline browser tools) | Tier-dependent robots/content checks | Custom extraction & robots tester | Basic `robots.txt` validity only | Custom code required |
+| CI / SARIF / MCP / HTML fit | CLI, `node24` Action, SARIF 2.1.0, 6-tool stdio MCP, zero-JS HTML | Webhooks / API integrations | CLI headless mode (paid license) | CLI / LHCI Action | CLI / Action / Playwright MCP |
 
-Use **Lighthouse** when you need Core Web Vitals (`LCP`, `CLS`, `INP`) and rendered-JS diagnostics, **Lychee** for exhaustive broken-link crawling across thousands of links, **UptimeRobot** for continuous 24/7 availability monitoring and paging, and **Playwright** for interactive flows and JS-rendered DOM verification.
+**Fairness note:** pick paid SaaS monitors (Little Warden, ContentKing, Stillindexed) for hosted 24/7 polling and team paging, **Screaming Frog** for deep interactive full-site crawls, **Lighthouse** for Core Web Vitals (`LCP`, `CLS`, `INP`), **Playwright** for rendered DOM & interactive flows, and **Lychee** for checking thousands of links. Pick **CrawlVet** for fast, SSRF-safe, zero-account regression gates in CI, local builds, agencies, and MCP coding agents.
 
-## GitHub Action and Read-Only MCP
+## GitHub Action and 6-Tool Read-Only MCP
 
-Run `shivammodiin/crawlvet@v1` (minified self-contained `node24` bundle, zero install step) in CI for live checks, PR previews, scheduled monitoring, SARIF 2.1.0 Code Scanning, or before/after diff gates:
+Run `shivammodiin/crawlvet@v1` (minified self-contained `node24` bundle, zero install step) in CI for live checks, static `./dist` audits (`base-url`), PR previews, scheduled monitoring, optional opt-in PR comments (`comment-on-pr: 'true'`, default `'false'` preserving `contents: read`), SARIF 2.1.0 Code Scanning, or before/after diff gates:
 
 ```yaml
 - uses: shivammodiin/crawlvet@v1
@@ -160,7 +171,7 @@ Run `shivammodiin/crawlvet@v1` (minified self-contained `node24` bundle, zero in
     sarif-file: reports/crawlvet.sarif
 ```
 
-Full Action inputs, outputs, hardened job-summary escaping, and workflow templates using `actions/upload-artifact@v7` (`nextjs-pr-preview.yml`, `astro-static-preview.yml`, `scheduled-site-check.yml`): [docs/github-actions.md](docs/github-actions.md).
+Build validated configs and minimal-permission workflows visually at [`/config-builder/`](https://shivammodiin.github.io/crawlvet/config-builder/) or see [docs/github-actions.md](docs/github-actions.md) for all inputs (`comment-on-pr`, `comment-id`, `allow-target-mapping`, `base-url`, `title`, `notes`), outputs (`pr-comment-url`), and workflow templates using `actions/upload-artifact@v7`.
 
 For coding agents that support local stdio MCP (`crawlvet-mcp@1.0.0`, `io.github.shivammodiin/crawlvet`, [glama.json](glama.json)):
 
@@ -175,7 +186,7 @@ For coding agents that support local stdio MCP (`crawlvet-mcp@1.0.0`, `io.github
 }
 ```
 
-It exposes 5 read-only tools (`check_url`, `diff_reports`, `check_robots_ai`, `check_ads_txt`, `get_fix_playbook`) with SSRF protection locked on and `allowLocal` permanently rejected (`-32602`). Full configs for Claude Desktop, Cursor, Windsurf, Codex CLI, and OpenCode: [docs/mcp.md](docs/mcp.md).
+It exposes **6** strictly read-only tools — `check_url` (returns ephemeral in-memory `snapshotId`), `diff_reports` (accepts full v3 JSON or `beforeSnapshotId`/`afterSnapshotId`), `diff_urls` (single-call SSRF-locked live regression diff), `check_robots_ai` (with optional `explain: true`), `check_ads_txt`, and `get_fix_playbook` — all capped under `6,400` chars (`< 2,000` tokens) with `allowLocal` permanently rejected (`-32602`). Full client configs for Claude Code, Claude Desktop, Cursor, Windsurf, Codex CLI, and OpenCode: [docs/mcp.md](docs/mcp.md).
 
 ---
 
@@ -183,7 +194,7 @@ It exposes 5 read-only tools (`check_url`, `diff_reports`, `check_robots_ai`, `c
 
 ```mermaid
 flowchart TD
-  I["URL, domain, saved JSON, or stdin"] --> G["SSRF guard + connect-time IP pinning"]
+  I["URL, domain, ./dist dir, saved JSON, or stdin"] --> G["SSRF guard + connect-time IP pinning (or offline local-files)"]
   G --> B["Polite HTTP GET client (max 10 req, no JS, no cookies)"]
   B --> E["Checker v3: 20 checks + 10-bot matrix + /llms.txt"]
   E --> V["Truthful status: PASS / WARN / FAIL / UNKNOWN / NOT_APPLICABLE"]
@@ -191,9 +202,9 @@ flowchart TD
   P --> O["Outputs: pretty, HTML, JSON, Markdown, SARIF 2.1.0, GitHub, MCP"]
 ```
 
-- **SSRF protection:** every resolved IP is screened (blocking private, link-local, metadata, reserved, multicast, and non-public ranges) and pinned at connect time to prevent DNS rebinding. Redirects (max `5`) are re-validated on each hop.
+- **SSRF protection:** every resolved IP is screened (blocking private, link-local, metadata, reserved, multicast, and non-public ranges) and pinned at connect time (including Node 24 `autoSelectFamily` lookups). Redirects (max `5`) are re-validated on each hop.
 - **Declarative config:** `crawlvet.config.json` ([schemas/config.v1.schema.json](schemas/config.v1.schema.json)) expresses expected canonical host, indexable paths, 10-bot `robots.txt` policies, required `ads.txt` lines, reasoned ignores, and fail thresholds. Config files can never enable `allowLocal`, weaken SSRF guards, bypass `robots.txt`, or exceed `MAX_REQUESTS_PER_RUN = 10`.
-- **Zero telemetry:** no accounts, no database, no remote assets, and no phone-home requests. `crawlvet@1.0.0` is free and MIT licensed (`₹0/month`).
+- **Zero telemetry:** no accounts, no database, no remote assets, and no phone-home requests. Deep dive into module boundaries, pure-core invariants, and adding new checks: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -260,11 +271,19 @@ Domains: **A** Monetization & Ad Stack · **B** Crawl & Indexing · **C** Securi
 
 ### How do I catch accidental `noindex` or canonical regressions in Next.js / Astro GitHub Actions PRs?
 
-Run `shivammodiin/crawlvet@v1` against a loopback preview server with `allow-local: "true"`, or save baseline and candidate JSON snapshots and run `crawlvet diff before.json after.json --fail-on regression`. Accidental `noindex` directives, off-origin canonicals, blocked search crawlers, and coverage loss exit with code `3` and upload portable HTML, JSON, and SARIF 2.1.0 artifacts.
+Run `shivammodiin/crawlvet@v1` against a loopback preview server (`allow-local: "true"`), audit a static build folder offline (`target: ./dist`, `base-url: https://example.com`, `0` network requests), or diff snapshots/URLs with `crawlvet diff --fail-on regression`. Accidental `noindex` directives, off-origin canonicals, blocked search crawlers, and coverage loss exit with code `3` and upload portable HTML, JSON, and SARIF 2.1.0 artifacts.
 
-### How do I check `robots.txt` for Googlebot, AdsBot-Google, OAI-SearchBot, GPTBot, and ClaudeBot offline?
+### Can CrawlVet audit a static build directory like `./dist` or `./out` offline?
 
-Run `npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/docs --format markdown` (or pipe via stdin with `-`), or paste the file into the offline [`/robots-txt-checker/`](https://shivammodiin.github.io/crawlvet/robots-txt-checker/) tool. It evaluates all 10 bots in three groups (`search_ad`, `ai_search`, `ai_training`) using exact product-token priority, longest match, and Allow tie-breaking.
+Yes. Run `npx crawlvet@1.0.0 check ./dist --base-url https://example.com` (`observationMode: "local-files"`, `requestsUsed: 0`). Local HTML pages, `robots.txt`, `sitemap.xml`, and `ads.txt` are checked deterministically while network-only checks (HSTS, redirect chains, server TTFB) report `NOT_APPLICABLE`.
+
+### Can `crawlvet diff` compare two live URLs directly without saving JSON files first?
+
+Yes. `crawlvet diff <before> <after>` accepts two JSON files, two URLs, mixed JSON + URL, or two static build directories, with optional `--save-before`, `--save-after`, `--allow-target-mapping`, `--title`, and `--notes`.
+
+### How do I debug which exact `robots.txt` line allows or blocks Googlebot, AdsBot-Google, OAI-SearchBot, GPTBot, and ClaudeBot?
+
+Run `npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/docs,/api --explain` or open [`/robots-txt-checker/`](https://shivammodiin.github.io/crawlvet/robots-txt-checker/). Both share the exact `analyzeRobotsTxt` engine and report the winning directive, line number, matched `User-agent:` group, wildcard-override warnings, and `AdsBot-Google`/`Mediapartners-Google` special-case wildcard ignore behavior.
 
 ### Why does CrawlVet return `UNKNOWN` instead of `FAIL` when Cloudflare or Akamai challenges a request?
 
@@ -272,15 +291,15 @@ HTTP `202`, `403`, `429`, or `503` challenge pages hide the underlying origin pa
 
 ### How do I verify a WordPress plugin or theme update without a SaaS monitoring account?
 
-Save a baseline with `npx crawlvet@1.0.0 check https://example.com --profile publisher --format json --out before.json`, apply one update, run the same check to `after.json`, then run `crawlvet diff before.json after.json --fail-on regression --format html --out diff.html`. The `publisher` profile enables `ads.txt` checks `8`, `9`, and `16` and prints rollback hints via `--explain` or `crawlvet playbook`.
+Save a baseline with `npx crawlvet@1.0.0 check https://example.com --profile publisher --format json --out before.json`, apply one update, then run `npx crawlvet@1.0.0 diff before.json https://example.com --profile publisher --title "WP Update" --notes "Post-plugin patch" --fail-on regression --format html --out diff.html`. The `publisher` profile enables `ads.txt` checks `8`, `9`, and `16` and prints rollback hints via `--explain` or `crawlvet playbook`.
 
 ### Can CrawlVet run against `http://localhost:3000` in CI without weakening SSRF protection?
 
-Yes on the CLI only: pass `--allow-local` to `check` or `robots` (or `allow-local: "true"` in the GitHub Action). Loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) are permitted while RFC1918 private, link-local, metadata (`169.254.169.254`), and reserved ranges stay blocked. `crawlvet.config.json` cannot enable `allowLocal`, and `crawlvet-mcp` rejects `allowLocal` permanently with JSON-RPC `-32602`.
+Yes on the CLI only: pass `--allow-local` to `check`, `diff`, or `robots` (or `allow-local: "true"` in the GitHub Action). Loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) are permitted while RFC1918 private, link-local, metadata (`169.254.169.254`), and reserved ranges stay blocked. `crawlvet.config.json` cannot enable `allowLocal`, and `crawlvet-mcp` rejects `allowLocal` permanently with JSON-RPC `-32602`.
 
 ### How do I connect CrawlVet to Claude Code, Cursor, Codex CLI, or OpenCode via MCP?
 
-Register the local stdio server `crawlvet-mcp@1.0.0` (registry name `io.github.shivammodiin/crawlvet`) with command `"npx"` and args `["-y", "crawlvet-mcp@1.0.0"]` in `.mcp.json`, `.cursor/mcp.json`, `claude_desktop_config.json`, `~/.codex/config.toml`, or `opencode.json`. It exposes 5 read-only tools with SSRF protection locked on and compact JSON responses under `6,400` chars.
+Register the local stdio server `crawlvet-mcp@1.0.0` (registry name `io.github.shivammodiin/crawlvet`) with command `"npx"` and args `["-y", "crawlvet-mcp@1.0.0"]` in `.mcp.json`, `.cursor/mcp.json`, `claude_desktop_config.json`, `~/.codex/config.toml`, or `opencode.json`. It exposes 6 read-only tools (`check_url`, `diff_reports`, `diff_urls`, `check_robots_ai`, `check_ads_txt`, `get_fix_playbook`) with SSRF protection locked on and compact JSON responses under `6,400` chars.
 
 ### Does CrawlVet execute JavaScript or measure Core Web Vitals?
 
@@ -304,21 +323,23 @@ No. CrawlVet sends read-only HTTP GET requests without JavaScript execution, coo
 
 | Doc | Contents |
 | --- | --- |
-| [docs/quickstart.md](docs/quickstart.md) | Install, commands, flags, output formats, stdin and multi-file usage |
-| [docs/compare-deployments.md](docs/compare-deployments.md) | Before/after diffing, transition classes, `--allow-target-mapping`, `/compare/` |
-| [docs/configuration.md](docs/configuration.md) | `crawlvet.config.json` v1 fields, expectations, ignores, hardcoded safety rules |
-| [docs/github-actions.md](docs/github-actions.md) | `shivammodiin/crawlvet@v1` inputs, outputs, SARIF 2.1.0, example workflows |
-| [docs/wordpress-maintenance.md](docs/wordpress-maintenance.md) | Pre/post plugin and theme update checks and common WordPress playbooks |
-| [docs/robots-and-ai-crawlers.md](docs/robots-and-ai-crawlers.md) | 10-bot matrix semantics (`Google-Extended`, `ChatGPT-User`, ad crawlers, `/llms.txt`) |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Package graph, pure-core split, 4-stage SSRF pipeline, 5×5 diff matrix, 10-min guide to adding checks |
+| [docs/roadmap.md](docs/roadmap.md) | 7 curated Good First Issues / community tracks and permanent Won't-Build scope boundaries |
+| [docs/quickstart.md](docs/quickstart.md) | Install, commands (`check ./dist`, live `diff`, `robots --explain`, `--title`/`--notes`), flags, exit codes |
+| [docs/compare-deployments.md](docs/compare-deployments.md) | Before/after diffing (JSON, URLs, mixed, build dirs), transition classes, offline `/compare/` |
+| [docs/configuration.md](docs/configuration.md) | `crawlvet.config.json` v1 fields, expectations, ignores, hardcoded safety rules, `/config-builder/` |
+| [docs/github-actions.md](docs/github-actions.md) | `shivammodiin/crawlvet@v1` inputs (incl. `comment-on-pr`, `base-url`, `title`/`notes`), outputs, SARIF 2.1.0 |
+| [docs/wordpress-maintenance.md](docs/wordpress-maintenance.md) | Pre/post plugin and theme update checks, branded client HTML reports, and WordPress playbooks |
+| [docs/robots-and-ai-crawlers.md](docs/robots-and-ai-crawlers.md) | 10-bot matrix semantics, `--explain` rule traces, `AdsBot-Google` special case, `/llms.txt` |
 | [docs/checks.md](docs/checks.md) | All 20 canonical checks (`#homepage-https` … `#structured-open-graph`) and thresholds |
-| [docs/mcp.md](docs/mcp.md) | Client configs (Claude Desktop, Cursor, Windsurf, Codex CLI, OpenCode) and 5 tools |
+| [docs/mcp.md](docs/mcp.md) | Client configs (Claude Code/Desktop, Cursor, Windsurf, Codex CLI, OpenCode) and 6 read-only tools |
 | [docs/sdk.md](docs/sdk.md) | Minimal typed TypeScript SDK exported from `crawlvet` (`dist/sdk.d.ts`, polymorphic `renderHtmlReport`) |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | Exit codes, WAF `UNKNOWN` results, coverage loss, SSRF blocks, local previews |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Exit codes, WAF `UNKNOWN` results, coverage loss, SSRF blocks, local previews, `./dist` mode |
 | [docs/methodology.md](docs/methodology.md) | Tranco `ZZ79G` Dec 26, 2026 study methodology, tables, and caveats |
 | [llms.txt](llms.txt) · [llms-full.txt](llms-full.txt) · [SKILL.md](SKILL.md) | Agent/docs discovery index (with `.md` twins), full technical digest, and workflow skill |
 | [CITATION.cff](CITATION.cff) · [glama.json](glama.json) | Citation metadata (`CFF 1.2.0`) and MCP directory maintainer metadata |
-| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) | Contribution rules, SSRF threat model, release history |
+| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md) | Contribution rules, SSRF threat model, abuse reporting, release history |
 
-Live clean Markdown twin endpoints (no HTML chrome): [`/index.md`](https://shivammodiin.github.io/crawlvet/index.md) · [`/compare/index.md`](https://shivammodiin.github.io/crawlvet/compare/index.md) · [`/robots-txt-checker/index.md`](https://shivammodiin.github.io/crawlvet/robots-txt-checker/index.md) · [`/ads-txt-checker/index.md`](https://shivammodiin.github.io/crawlvet/ads-txt-checker/index.md) · [`/playbooks/index.md`](https://shivammodiin.github.io/crawlvet/playbooks/index.md) · [`/study/200-site-crawler-report/index.md`](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/index.md)
+Live clean plain-Markdown twin endpoints (no HTML chrome): [`/index.md`](https://shivammodiin.github.io/crawlvet/index.md) · [`/compare/index.md`](https://shivammodiin.github.io/crawlvet/compare/index.md) · [`/robots-txt-checker/index.md`](https://shivammodiin.github.io/crawlvet/robots-txt-checker/index.md) · [`/ads-txt-checker/index.md`](https://shivammodiin.github.io/crawlvet/ads-txt-checker/index.md) · [`/config-builder/index.md`](https://shivammodiin.github.io/crawlvet/config-builder/index.md) · [`/playbooks/index.md`](https://shivammodiin.github.io/crawlvet/playbooks/index.md) · [`/study/200-site-crawler-report/index.md`](https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/index.md)
 
 MIT License · Node `>=22.14.0` (npm `>=11.5.1` for OIDC Trusted Publishing; `>=11.15.0` for `npm stage publish`) · [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet)

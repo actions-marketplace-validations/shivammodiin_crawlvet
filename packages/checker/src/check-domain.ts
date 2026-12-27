@@ -25,8 +25,9 @@ import { createFetcher, type Fetcher, type FetcherDeps, type FetchResult } from 
 import { classifyLlmsTxt } from './llms.ts';
 import { parseAdsTxt } from './parsers/ads-txt.ts';
 import { analyzeAdsTxt } from './parsers/ads-txt-analysis.ts';
-import { extractHtml } from './parsers/html.ts';
+import { detectRobotsConflicts, extractHtml } from './parsers/html.ts';
 import { parseRobotsTxt, type Robots } from './parsers/robots.ts';
+import { analyzeRobotsTxt, type RobotsDecisionTrace } from './parsers/robots-txt-analysis.ts';
 import { parseSitemap, type SitemapUrl } from './parsers/sitemap.ts';
 import {
   CHECKER_VERSION,
@@ -34,6 +35,7 @@ import {
   type CheckReport,
   type CheckResult,
   MAX_REQUESTS_PER_RUN,
+  type ObservationMode,
   type ReportAdsTxt,
   type ReportCanonicalization,
   type ReportLlmsTxt,
@@ -61,7 +63,9 @@ import { validateUrl } from './ssrf/hostname.ts';
 
 export { CHECKER_VERSION };
 
+/** Options accepted by {@link checkTarget} and {@link checkDomain}. */
 export type CheckTargetOptions = {
+  /** Site profile (`auto` switches to `publisher` when ad signals are observed, else `saas`). */
   profile?: CheckProfile;
   /** Explicit opt-in for loopback-only local checks. Defaults to false (strict). */
   allowLocal?: boolean;
@@ -69,13 +73,19 @@ export type CheckTargetOptions = {
   contactUrl?: string;
   /** Optional 1–3 declared same-origin paths (starting with `/`) prioritized ahead of sitemap samples. */
   criticalPaths?: readonly string[];
+  /** Maximum additional content pages sampled beyond the primary target (clamped `0..5`, default `2`). */
   maxPages?: number;
+  /** Override user agent string (defaults to `CrawlVet-check/1.0` with optional contact URL). */
   userAgent?: string;
+  /** Injectable clock function for deterministic timestamps in tests. */
   now?: () => number;
+  /** Optional dependency overrides forwarded to the polite SSRF-guarded fetcher. */
   fetcherDeps?: FetcherDeps;
+  /** Optional pre-configured {@link Fetcher} instance. */
   fetcher?: Fetcher;
 };
 
+/** Domain-friendly alias for {@link CheckTargetOptions}. */
 export type CheckDomainOptions = CheckTargetOptions;
 
 function stripQuery(url: string): string {
@@ -138,6 +148,7 @@ function buildHomeProbe(res: FetchResult): HomeProbe {
     status: res.status,
     finalUrl: stripQuery(res.finalUrl),
     redirectChain: res.redirectChain.map(stripQuery),
+    ...(res.redirectHops && res.redirectHops.length > 0 ? { redirectHops: res.redirectHops } : {}),
     https,
     timing: res.timing,
   };
@@ -187,6 +198,7 @@ function buildPageProbe(url: string, res: FetchResult): PageProbe {
     status: res.status,
     finalUrl: stripQuery(res.finalUrl),
     redirectChain: res.redirectChain.map(stripQuery),
+    ...(res.redirectHops && res.redirectHops.length > 0 ? { redirectHops: res.redirectHops } : {}),
     timing: res.timing,
     ttfbMs: res.ttfbMs,
   };
@@ -592,7 +604,17 @@ function isEmptyRobotsBody(text: string): boolean {
   return lines.length === 0;
 }
 
-function toReportPage(p: PageProbe): ReportPage {
+function sanitizeDirectiveText(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) continue;
+    out += ch;
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+function toReportPage(p: PageProbe, robotsParsed?: Robots): ReportPage {
   const e = p.extracted;
   const pubIds = e?.adsense.publisherIds.map((id) => `…${id.slice(-4)}`);
   const page: ReportPage = {
@@ -605,8 +627,22 @@ function toReportPage(p: PageProbe): ReportPage {
   if (p.challenge) page.challenge = true;
   if (p.paywall) page.paywall = true;
   if (p.challengeVendor !== undefined) page.challengeVendor = p.challengeVendor;
+  if (p.redirectHops && p.redirectHops.length > 0) page.redirectHops = p.redirectHops;
   if (e) {
     page.hasNoindex = e.hasNoindex;
+    if (e.xRobotsTag !== undefined) {
+      const cleanHeader = sanitizeDirectiveText(e.xRobotsTag);
+      if (cleanHeader !== '') page.xRobotsTag = cleanHeader;
+    }
+    if (e.metaRobots !== undefined) {
+      const cleanMeta = sanitizeDirectiveText(e.metaRobots);
+      if (cleanMeta !== '') page.metaRobots = cleanMeta;
+    }
+    const googlebotBlocked = robotsParsed
+      ? !robotsParsed.isAllowedForGooglebot(p.requested)
+      : false;
+    const conflicts = detectRobotsConflicts(e, Boolean(p.robotsBlocked || googlebotBlocked));
+    if (conflicts.length > 0) page.robotsConflicts = conflicts;
     page.canonical = e.canonical;
     page.adsenseScript = e.adsense.scriptFound;
     page.publisherIdsLast4 = pubIds;
@@ -614,6 +650,9 @@ function toReportPage(p: PageProbe): ReportPage {
     page.gtmIds = e.analytics.gtmIds;
     page.adNetworks = e.adNetworks;
     page.jsonLdTypes = e.jsonLdTypes;
+    if (e.jsonLdErrors.length > 0) page.jsonLdErrors = e.jsonLdErrors;
+    if (e.hreflang !== undefined) page.hreflang = e.hreflang;
+    if (e.contentSignal !== undefined) page.contentSignal = e.contentSignal;
     page.mayNeedJavaScript = e.mayNeedJavaScript;
   }
   if (p.htmlBytes !== undefined) page.bytes = p.htmlBytes;
@@ -649,6 +688,7 @@ function toReportRobots(
   parsed: Robots | undefined,
   origin: string,
   pages: PageProbe[],
+  analysis?: { traces: RobotsDecisionTrace[]; warnings: string[] },
 ): ReportRobots {
   const allowAll = probe.state === 'allow_all_404' || probe.state === 'empty_200';
   const paths: string[] = [];
@@ -677,6 +717,10 @@ function toReportRobots(
   }
   if (parsed) report.sitemaps = parsed.sitemaps;
   else if (allowAll) report.sitemaps = [];
+  if (analysis) {
+    report.traces = analysis.traces;
+    if (analysis.warnings.length > 0) report.warnings = analysis.warnings;
+  }
   return report;
 }
 
@@ -705,6 +749,7 @@ function invalidTargetReport(
   rawTarget: string,
   profile: CheckProfile,
   effectiveProfile: Exclude<CheckProfile, 'auto'>,
+  observationMode: ObservationMode,
   userAgent: string,
   checkedAt: string,
 ): CheckReport {
@@ -743,6 +788,7 @@ function invalidTargetReport(
     targetPath: '/',
     profile,
     effectiveProfile,
+    observationMode,
     userAgent,
     requestsUsed: 0,
     maxRequests: MAX_REQUESTS_PER_RUN,
@@ -757,6 +803,16 @@ function invalidTargetReport(
   };
 }
 
+/**
+ * Run a polite, SSRF-guarded static-HTTP v3 check against a domain or specific URL.
+ *
+ * Uses at most 10 physical GET requests per run (`robots.txt` first), executes no JavaScript,
+ * sends no cookies, and reports blocked/unavailable observations honestly as `UNKNOWN`.
+ *
+ * @param target - Domain name (e.g. `example.com`) or full `http(s):` URL.
+ * @param options - Optional profile, loopback opt-in, critical paths, budget, and DI overrides.
+ * @returns Completed Checker v3 {@link CheckReport}.
+ */
 export async function checkTarget(
   target: string,
   options: CheckTargetOptions = {},
@@ -774,6 +830,7 @@ export async function checkTarget(
       target,
       profile,
       profile === 'auto' ? 'saas' : profile,
+      allowLocal ? 'local' : 'public',
       userAgent,
       checkedAt,
     );
@@ -801,6 +858,7 @@ export async function checkTarget(
   const robotsRes = await fetcher.fetch(`${origin}/robots.txt`, { kind: 'robots' });
   const robotsProbe: RobotsProbe = { fetched: false };
   let robotsParsed: Robots | undefined;
+  let robotsAnalysis: { traces: RobotsDecisionTrace[]; warnings: string[] } | undefined;
   const robotsSkip = budgetSkip(robotsRes);
   if (robotsSkip) {
     robotsProbe.skipped = robotsSkip;
@@ -838,6 +896,10 @@ export async function checkTarget(
           robotsProbe.state = 'parsed';
           robotsProbe.robots = robotsParsed;
           robotsProbe.readable = true;
+          const analyzed = analyzeRobotsTxt(robotsRes.text, ['/']);
+          if (analyzed.ok) {
+            robotsAnalysis = { traces: analyzed.traces, warnings: analyzed.warnings };
+          }
         } catch {
           robotsProbe.state = 'malformed';
         }
@@ -1066,6 +1128,8 @@ export async function checkTarget(
 
   const timing: TimingBreakdown | undefined = home.timing ?? primaryPage?.timing;
 
+  const observationMode: ObservationMode = localMode ? 'local' : 'public';
+
   const report: CheckReport = {
     schemaVersion: SCHEMA_VERSION,
     checkSetVersion: CHECK_SET_VERSION,
@@ -1077,6 +1141,7 @@ export async function checkTarget(
     targetPath: parsed.targetPath,
     profile,
     effectiveProfile,
+    observationMode,
     userAgent,
     requestsUsed: fetcher.requestCount(),
     maxRequests: MAX_REQUESTS_PER_RUN,
@@ -1084,8 +1149,8 @@ export async function checkTarget(
     coverage,
     summary: summarize(results),
     results,
-    pages: pages.map(toReportPage),
-    robots: toReportRobots(robotsProbe, robotsParsed, origin, pages),
+    pages: pages.map((page) => toReportPage(page, robotsParsed)),
+    robots: toReportRobots(robotsProbe, robotsParsed, origin, pages, robotsAnalysis),
     adsTxt: {
       fetched: adsProbe.fetched,
       present: adsProbe.present,

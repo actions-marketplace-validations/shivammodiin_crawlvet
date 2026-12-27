@@ -822,6 +822,48 @@ describe('checks 6/7 — noindex and canonical host', () => {
     expect(byId(runChecks(baseInput({ pages: [header] })), 6).status).toBe('WARN');
   });
 
+  it('FAILs Check 6 on header_vs_meta_noindex conflict and WARNs on nofollow conflict or robots_txt_blocks_noindex crawling trap', () => {
+    const noindexConflict: PageProbe = {
+      url: POST,
+      requested: POST,
+      ok: true,
+      status: 200,
+      extracted: extractHtml(`<meta name="robots" content="index, follow">${TEXT}`, POST, {
+        'x-robots-tag': 'noindex, follow',
+      }),
+    };
+    const rFail = byId(runChecks(baseInput({ pages: [noindexConflict] })), 6);
+    expect(rFail.status).toBe('FAIL');
+    expect(rFail.evidence.join(' ')).toContain('header_vs_meta_noindex');
+
+    const nofollowConflict: PageProbe = {
+      url: POST,
+      requested: POST,
+      ok: true,
+      status: 200,
+      extracted: extractHtml(`<meta name="robots" content="index, follow">${TEXT}`, POST, {
+        'x-robots-tag': 'index, nofollow',
+      }),
+    };
+    const rNofollow = byId(runChecks(baseInput({ pages: [nofollowConflict] })), 6);
+    expect(rNofollow.status).toBe('WARN');
+    expect(rNofollow.evidence.join(' ')).toContain('header_vs_meta_nofollow');
+
+    const crawlTrap = page(POST, `<meta name="robots" content="noindex">${TEXT}`);
+    const robots = parseRobotsTxt('User-agent: Googlebot\nDisallow: /post\n');
+    const rTrap = byId(
+      runChecks(
+        baseInput({
+          robots: { fetched: true, status: 200, state: 'parsed', readable: true, robots },
+          pages: [crawlTrap],
+        }),
+      ),
+      6,
+    );
+    expect(rTrap.status).toBe('WARN');
+    expect(rTrap.evidence.join(' ')).toContain('robots_txt_blocks_noindex');
+  });
+
   it('WARNs off-host canonical and missing canonicals; PASSes same-host', () => {
     const off = page(POST, `<link rel="canonical" href="https://other.example/x">${TEXT}`);
     expect(byId(runChecks(baseInput({ pages: [off] })), 7).status).toBe('WARN');
@@ -1189,6 +1231,65 @@ describe('check 14 — redirect chains', () => {
       ).status,
     ).toBe('WARN');
   });
+
+  it('emits per-hop status chain evidence and flags temporary (302/307) or downgrade redirectHops', () => {
+    const temp = byId(
+      runChecks({
+        ...base,
+        home: {
+          ...base.home,
+          status: 200,
+          redirectChain: [
+            'https://example.com/',
+            'https://www.example.com/',
+            'https://www.example.com/home',
+          ],
+          redirectHops: [
+            {
+              url: 'https://example.com/',
+              status: 301,
+              location: 'https://www.example.com/',
+              temporary: false,
+            },
+            {
+              url: 'https://www.example.com/',
+              status: 302,
+              location: 'https://www.example.com/home',
+              temporary: true,
+            },
+          ],
+        },
+      }),
+      14,
+    );
+    expect(temp.status).toBe('WARN');
+    expect(temp.evidence.join(' ')).toContain(
+      'https://example.com/ (301) -> https://www.example.com/ (302 temporary) -> https://www.example.com/home (200)',
+    );
+
+    const downgrade = byId(
+      runChecks({
+        ...base,
+        home: {
+          ...base.home,
+          status: 200,
+          redirectChain: ['https://example.com/', 'http://example.com/'],
+          redirectHops: [
+            {
+              url: 'https://example.com/',
+              status: 301,
+              location: 'http://example.com/',
+              temporary: false,
+              protocolDowngrade: true,
+            },
+          ],
+        },
+      }),
+      14,
+    );
+    expect(downgrade.status).toBe('FAIL');
+    expect(downgrade.evidence.join(' ')).toContain('https -> http downgrade');
+  });
 });
 
 describe('check 15 — canonical integrity', () => {
@@ -1395,6 +1496,26 @@ describe('checks 19/20 — consent signals and content metadata', () => {
       `${SELF}${GRAPH.replace('https://example.com/img.jpg', 'missing')}${JSON_LD}${TEXT}`,
     );
     expect(byId(runChecks({ ...base, pages: [missingOg] }), 20).status).toBe('WARN');
+
+    const brokenCheck = byId(runChecks({ ...base, pages: [broken] }), 20);
+    expect(brokenCheck.evidence.join(' ')).toContain('block #1: invalid JSON syntax');
+
+    const missingType = page(
+      POST,
+      `${SELF}${GRAPH}<script type="application/ld+json">{"@context":"https://schema.org","name":"NoType"}</script>${TEXT}`,
+    );
+    const missingTypeCheck = byId(runChecks({ ...base, pages: [missingType] }), 20);
+    expect(missingTypeCheck.status).toBe('WARN');
+    expect(missingTypeCheck.evidence.join(' ')).toContain('block #1: missing @type');
+
+    const badHreflang = page(
+      POST,
+      `${SELF}${GRAPH}${JSON_LD}<link rel="alternate" hreflang="en_US" href="/post">${TEXT}`,
+    );
+    const hreflangCheck = byId(runChecks({ ...base, pages: [badHreflang] }), 20);
+    expect(hreflangCheck.status).toBe('WARN');
+    expect(hreflangCheck.evidence.join(' ')).toContain('invalid hreflang code(s): en_US');
+    expect(hreflangCheck.evidence.join(' ')).toContain('1 relative or invalid hreflang href(s)');
   });
 
   it('20: a page-target site treats the target path as a content page', () => {

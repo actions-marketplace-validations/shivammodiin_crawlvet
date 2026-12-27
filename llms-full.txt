@@ -1,6 +1,6 @@
 # CrawlVet — Full Technical Digest
 
-> Polite, SSRF-safe CLI (`crawlvet@1.0.0`), typed SDK, GitHub Action (`shivammodiin/crawlvet@v1`), portable HTML reporter, and read-only MCP stdio server (`crawlvet-mcp@1.0.0`). 20 deterministic checks (`v3`), 10-bot `robots.txt` matrix, non-scored `/llms.txt`, `ads.txt` lint, before/after diffs, SARIF 2.1.0; max 10 GETs/run, no JS, zero telemetry, Node.js `>=22.14.0`, MIT.
+> Polite, SSRF-safe CLI (`crawlvet@1.0.0`), typed SDK, GitHub Action (`shivammodiin/crawlvet@v1`), portable HTML reporter, and 6-tool read-only MCP stdio server (`crawlvet-mcp@1.0.0`). 20 deterministic checks (`v3`), offline `./dist` build audits, 10-bot `robots.txt` debugger (`--explain`), non-scored `/llms.txt`, `ads.txt` lint, before/after diffs, SARIF 2.1.0; max 10 GETs/run, no JS, zero telemetry, Node.js `>=22.14.0`, MIT.
 
 Note: Google Search ignores `llms.txt` for ranking; `llms.txt` and `llms-full.txt` serve purely as concise agent and documentation indexes.
 
@@ -10,21 +10,25 @@ Repository: `https://github.com/shivammodiin/crawlvet` · Pages: `https://shivam
 
 ```text
 crawlvet init [--profile auto|saas|publisher|docs|ci] [--out crawlvet.config.json] [--force]
-crawlvet check <url-or-domain> [--profile auto|saas|publisher|docs|ci] [--format pretty|html|json|markdown|sarif|github] [--fail-on never|warn|fail] [--config <file>] [--out <file>] [--contact <https-url>] [--allow-local] [--explain] [--quiet|-q] [--no-color]
-crawlvet diff <before.json> <after.json> [--format pretty|html|json|markdown|github] [--fail-on never|regression|any-change] [--config <file>] [--label <text>] [--allow-target-mapping] [--out <file>] [--quiet|-q] [--no-color]
-crawlvet robots <file-or-url|-> [...] [--paths /,/blog] [--format pretty|json|markdown] [--allow-local] [--out <file>] [--quiet|-q] [--no-color]
+crawlvet check <url-or-domain-or-dir> [--base-url <https-url>] [--profile auto|saas|publisher|docs|ci] [--format pretty|html|json|markdown|sarif|github] [--fail-on never|warn|fail] [--config <file>] [--title <text>] [--notes <text>] [--out <file>] [--contact <https-url>] [--allow-local] [--explain] [--quiet|-q] [--no-color]
+crawlvet diff <before> <after> [--profile auto|saas|publisher|docs|ci] [--format pretty|html|json|markdown|github] [--fail-on never|regression|any-change] [--config <file>] [--label <text>] [--title <text>] [--notes <text>] [--allow-target-mapping] [--allow-local] [--contact <https-url>] [--save-before <file>] [--save-after <file>] [--out <file>] [--quiet|-q] [--no-color]
+crawlvet robots <file-or-url|-> [...] [--paths /,/blog] [--explain] [--format pretty|json|markdown] [--allow-local] [--out <file>] [--quiet|-q] [--no-color]
 crawlvet ads <file|-> [...] [--format pretty|json|markdown] [--out <file>] [--quiet|-q] [--no-color]
 crawlvet playbook [id|key|all] [--format pretty|json|markdown] [--out <file>] [--quiet|-q] [--no-color]
 crawlvet batch --reports <dir> [--format json|csv] [--out <file>] [--quiet|-q]
-crawlvet render <report.json> [--format pretty|html|json|markdown|sarif|github] [--explain] [--out <file>] [--quiet|-q] [--no-color]
+crawlvet render <report.json> [--format pretty|html|json|markdown|sarif|github] [--title <text>] [--notes <text>] [--explain] [--out <file>] [--quiet|-q] [--no-color]
 crawlvet help [command] | --help | -h | --version | -v
 ```
 
 Notes:
+- `crawlvet check ./dist [--base-url https://example.com]` audits static build outputs completely offline (`observationMode: 'local-files'`, `requestsUsed: 0`); network-only checks (HSTS, redirect chains, server TTFB, host canonicalization) report `NOT_APPLICABLE`.
+- `crawlvet diff <before> <after>` supports two JSON files, two live URLs, mixed JSON + URL, or two static build directories, with optional `--profile`, `--allow-local`, `--contact`, `--save-before`, `--save-after`, `--title`, and `--notes`.
+- `crawlvet robots <source> --explain` prints the exact winning directive (`Allow`/`Disallow`), line number, matched `User-agent:` group, `AdsBot-Google`/`Mediapartners-Google` special-case wildcard ignore, and wildcard-override warnings.
+- `check`, `diff`, and `render` accept `--title <text>` and `--notes <text>` for agency/client zero-JS portable HTML reports (`0` `<script>`, `0` external assets).
 - `crawlvet init` scaffolds a self-validated `crawlvet.config.json` offline with `"$schema": "./node_modules/crawlvet/schemas/config.v1.schema.json"`; exits `2` if the target file already exists without `--force`.
 - `--config <file>` auto-detects `./crawlvet.config.json` when omitted; `diff --config` honors `ignore[]` (preserving raw evidence and ignore reason), `policy.failOn`, and `policy.coverageLoss`.
 - All CLI file and stdin (`-`) reads (`diff`, `--config`, `robots`, `ads`, `render`, `batch`) decode UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM cleanly for Windows PowerShell compatibility.
-- Markdown table rendering escapes pipes, line breaks, and markup safely across reports, diffs, and `$GITHUB_STEP_SUMMARY`.
+- Markdown table rendering escapes pipes, line breaks, and markup safely across reports, diffs, PR comments, and `$GITHUB_STEP_SUMMARY`.
 - `robots` and `ads` accept stdin (`-`) or multiple positional arguments (never mixed together).
 - `--allow-target-mapping` permits diffing reports from different targets/domains.
 - `--format html` emits a self-contained portable HTML report (strict CSP `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';`, `0` `<script>`, `0` external requests; sample `site/public/examples/report.html` is `39,978` bytes).
@@ -80,9 +84,10 @@ Key v3 rules: WAF/paywall/budget/robots/JS-only → `UNKNOWN` with `unknownReaso
 
 ## 10-bot matrix & `/llms.txt`
 
-- `search_ad`: `Googlebot`, `AdsBot-Google` (special-case ad landing-page crawler), `Mediapartners-Google` (special-case AdSense crawler).
+- `search_ad`: `Googlebot`, `AdsBot-Google` (special-case ad landing-page crawler; ignores `*` unless explicitly named), `Mediapartners-Google` (special-case AdSense crawler; ignores `*` unless explicitly named).
 - `ai_search`: `OAI-SearchBot`, `ChatGPT-User` (user-initiated fetch token), `PerplexityBot`.
 - `ai_training`: `Google-Extended` (product-use control token for Gemini/Vertex AI, not a Search indexing control), `GPTBot`, `ClaudeBot`, `CCBot`.
+- `analyzeRobotsTxt(text, paths)` (`packages/checker/src/parsers/robots-txt-analysis.ts`) returns `{ ok: true, warnings, sitemaps, bots, traces: RobotsDecisionTrace[], groups } | { ok: false, reason }` where each `RobotsDecisionTrace` has `{ bot, path, allowed, matchedGroup, matchedGroupLine, winningRule: { directive: 'Allow' | 'Disallow', pattern, line } | null, reason }`.
 - `/llms.txt`: optional, non-scored (`valid_markdown|404|soft_404_html|waf|paywall|error|skipped_budget|not_checked`). Google Search ignores `llms.txt` for ranking.
 
 ## Schemas & Typed SDK
@@ -94,13 +99,14 @@ Key v3 rules: WAF/paywall/budget/robots/JS-only → `UNKNOWN` with `unknownReaso
 
 ## MCP server (`crawlvet-mcp@1.0.0`, `server.json`: `io.github.shivammodiin/crawlvet`, `glama.json`)
 
-Zero-dependency stdio JSON-RPC 2.0 server (`packages/mcp/dist/bin.js`). Local stdio only (does NOT one-click install in hosted ChatGPT). All 5 tools set `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `additionalProperties: false`, action-oriented descriptions, and parameter examples; responses compact JSON `<6,400` chars.
+Zero-dependency stdio JSON-RPC 2.0 server (`packages/mcp/dist/bin.js`). Local stdio only (does NOT one-click install in hosted ChatGPT). All **6** tools set `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `additionalProperties: false`, action-oriented descriptions, and parameter examples; responses compact JSON `<6,400` chars (`<2,000` tokens).
 
 | tool | parameters | network |
 | --- | --- | --- |
-| `check_url` | `url` req, `profile?` `auto\|saas\|publisher\|docs\|ci` | public `http(s)` only, max `10` GETs |
-| `diff_reports` | `before`, `after` req full `CheckReport` v3 objects (from CLI `--format json`, not `check_url` compact output), `label?` `<=200` chars | none |
-| `check_robots_ai` | `content` req `<=512 KiB`, `paths?` `<=50` strings | none |
+| `check_url` | `url` req, `profile?` `auto\|saas\|publisher\|docs\|ci` | public `http(s)` only, max `10` GETs; returns ephemeral in-memory `snapshotId` |
+| `diff_reports` | `before`+`after` full v3 objects OR `beforeSnapshotId`+`afterSnapshotId`, `label?`, `allowTargetMapping?` | none |
+| `diff_urls` | `beforeUrl`, `afterUrl` req public `http(s)` URLs, `profile?`, `label?`, `allowTargetMapping?` | public `http(s)` only (`allowLocal` permanently rejected `-32602`) |
+| `check_robots_ai` | `content` req `<=512 KiB`, `paths?` `<=50` strings, `explain?` `boolean` | none |
 | `check_ads_txt` | `content` req `<=128 KiB` | none |
 | `get_fix_playbook` | `checkId` int `1..20` req | none |
 
@@ -110,16 +116,18 @@ Error semantics (`diff_reports`): malformed report objects return `isError: true
 ## GitHub Action (`shivammodiin/crawlvet@v1`, `action.yml`)
 
 JavaScript action (`runs.using: 'node24'`, `main: 'packages/cli/action/dist/run.mjs'`) executing the minified committed self-contained Action bundle (zero `node_modules`, zero install step) with hardened `$GITHUB_STEP_SUMMARY` escaping.
-Inputs: `mode`, `target`, `baseline-path` (deprecated alias `before`), `after`, `config`, `profile`, `fail-on` (default `fail`), `allow-local`, `contact`, `label`, `json-file`, `html-file`, `sarif-file`, `annotations`, `summary`, `node-version` (default `'24'`, deprecated and ignored).
-Outputs: `status`, `fail-count`, `warn-count`, `regression-count`, `report-json-path`, `report-html-path` (+ compat `exit-code`, `report-path`, `sarif-path`).
+Inputs: `mode`, `target`, `base-url`, `baseline-path` (deprecated alias `before`), `after`, `config`, `profile`, `fail-on` (default `fail`), `allow-local`, `allow-target-mapping`, `contact`, `label`, `title`, `notes`, `comment-on-pr` (default `'false'`, preserves `contents: read`), `comment-id`, `json-file`, `html-file`, `sarif-file`, `annotations`, `summary`, `node-version` (default `'24'`, deprecated and ignored).
+Outputs: `status`, `fail-count`, `warn-count`, `regression-count`, `report-json-path`, `report-html-path`, `pr-comment-url` (+ compat `exit-code`, `report-path`, `sarif-path`).
 Examples (`actions/upload-artifact@v7`): `examples/nextjs-pr-preview.yml`, `examples/astro-static-preview.yml`, `examples/scheduled-site-check.yml`.
 
 ## Offline browser tools & Markdown twins (`https://shivammodiin.github.io/crawlvet/`)
 
 Open Graph card: `/og.png` (`1200×630` PNG). Citation metadata: `CITATION.cff` (`CFF 1.2.0`).
-- `/compare/` (`index.md`): offline JSON diff viewer with 3 synthetic scenarios (`#example=accidental-noindex`, `#example=coverage-lost`, `#example=clean-release`) and BOM-safe UTF-8/UTF-16 JSON reading.
-- `/examples/report.html`: sample portable HTML report (`39,978` bytes, `0` `<script>`, `0` external requests).
-- `/robots-txt-checker/` (`index.md`), `/ads-txt-checker/` (`index.md`), `/playbooks/` (`index.md`), `/study/200-site-crawler-report/` (`index.md`), `/index.md`.
+- `/compare/` (`index.md`): offline JSON diff workbench with 4 synthetic scenarios (`#example=accidental-noindex`, `#example=wordpress-plugin-update`, `#example=coverage-lost`, `#example=clean-release`), pure-DOM Diff Explorer, PR/Slack Markdown copy, and BOM-safe UTF-8/UTF-16 JSON reading.
+- `/robots-txt-checker/` (`index.md`): bundled directly from `@crawlvet/checker` `analyzeRobotsTxt`, winning-rule inspector, line jump, 4 presets, and `expect.robots` config export.
+- `/ads-txt-checker/` (`index.md`): BOM-safe structural linter, clickable `Line N` jumps, active line highlight strip, and `expect.adsTxt.requiredLines` config export.
+- `/config-builder/` (`index.md`): interactive `config.v1` + GitHub Actions YAML + CLI builder validated live with `@crawlvet/core` (`validateConfig`, 4 presets).
+- `/playbooks/` (`index.md`), `/study/200-site-crawler-report/` (`index.md`), `/index.md`, `/examples/report.html` (`39,978` bytes, `0` `<script>`).
 
 ## 200-site aggregate study (Tranco `ZZ79G`, December 26, 2026)
 

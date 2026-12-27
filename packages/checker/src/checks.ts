@@ -2,13 +2,14 @@ import { AI_SEARCH_BOTS, AI_TRAINING_BOTS, SEARCH_AD_BOTS } from './bots.ts';
 import { makeResult } from './check-base.ts';
 import { usableHtmlPage } from './page-evidence.ts';
 import { type AdsTxt, findGoogleSeller } from './parsers/ads-txt.ts';
-import { type ExtractedHtml, noindexSource } from './parsers/html.ts';
+import { detectRobotsConflicts, type ExtractedHtml, noindexSource } from './parsers/html.ts';
 import type { Robots } from './parsers/robots.ts';
 import type { SitemapUrl } from './parsers/sitemap.ts';
 import { publisherChecks } from './publisher-checks.ts';
 import type {
   CheckProfile,
   CheckResult,
+  RedirectHop,
   RobotsState,
   TimingBreakdown,
   UnknownReason,
@@ -47,6 +48,7 @@ export type PageProbe = {
   status?: number;
   finalUrl?: string;
   redirectChain?: string[];
+  redirectHops?: RedirectHop[];
   robotsBlocked?: boolean;
   skipped?: 'budget' | 'deadline';
   challenge?: boolean;
@@ -68,6 +70,7 @@ export type HomeProbe = {
   status?: number;
   finalUrl?: string;
   redirectChain?: string[];
+  redirectHops?: RedirectHop[];
   https: boolean;
   hsts?: string | null;
   redirectError?: 'redirect-loop' | 'too-many-redirects';
@@ -760,7 +763,7 @@ function check5Pages(pages: PageProbe[]): CheckResult {
   return makeResult(5, 'PASS', evidence);
 }
 
-function check6Noindex(pages: PageProbe[]): CheckResult {
+function check6Noindex(pages: PageProbe[], robots?: Robots): CheckResult {
   const fetched = pages.filter(usableHtmlPage);
   if (fetched.length === 0) {
     return makeResult(6, 'UNKNOWN', ['no sampled page HTML available'], {
@@ -768,16 +771,42 @@ function check6Noindex(pages: PageProbe[]): CheckResult {
     });
   }
   const noindexed: string[] = [];
+  const conflictEvidence: string[] = [];
+  let hasNoindexConflict = false;
+
   for (const p of fetched) {
+    const path = safePath(p.requested);
     if (p.extracted.hasNoindex) {
       const src = noindexSource(p.extracted) ?? 'source unavailable';
-      noindexed.push(`${safePath(p.requested)} (${src})`);
+      noindexed.push(`${path} (${src})`);
+    }
+    const googlebotBlocked = robots ? !robots.isAllowedForGooglebot(p.requested) : false;
+    const conflicts = detectRobotsConflicts(
+      p.extracted,
+      Boolean(p.robotsBlocked || googlebotBlocked),
+    );
+    for (const conflict of conflicts) {
+      if (conflict.kind === 'header_vs_meta_noindex') hasNoindexConflict = true;
+      conflictEvidence.push(`${path}: ${conflict.kind} — ${conflict.detail}`);
     }
   }
-  if (noindexed.length > 0) {
-    return makeResult(6, 'WARN', [`noindex on: ${noindexed.join(', ')}`], {
-      whitelistCandidate: true,
-    });
+
+  if (hasNoindexConflict) {
+    const evidence: string[] = [];
+    if (noindexed.length > 0) evidence.push(`noindex on: ${noindexed.join(', ')}`);
+    evidence.push(...conflictEvidence);
+    return makeResult(6, 'FAIL', evidence, { whitelistCandidate: true });
+  }
+  if (noindexed.length > 0 || conflictEvidence.length > 0) {
+    const evidence: string[] = [];
+    if (noindexed.length > 0) evidence.push(`noindex on: ${noindexed.join(', ')}`);
+    evidence.push(...conflictEvidence);
+    return makeResult(
+      6,
+      'WARN',
+      evidence,
+      noindexed.length > 0 ? { whitelistCandidate: true } : {},
+    );
   }
   return makeResult(6, 'PASS', ['no noindex on sampled content pages']);
 }
@@ -1054,7 +1083,7 @@ export function runChecks(input: ChecksInput): CheckResult[] {
     check3Robots(input.robots, input.pages),
     check4Sitemap(input.sitemap),
     check5Pages(input.pages),
-    check6Noindex(input.pages),
+    check6Noindex(input.pages, input.robots.robots),
     check7Canonical(input.pages),
     check8AdsTxtReachable(input.adsTxt, monetizationActive),
     check9AdsTxtGoogle(input.adsTxt, input.pages, monetizationActive),

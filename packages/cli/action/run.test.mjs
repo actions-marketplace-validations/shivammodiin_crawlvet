@@ -7,6 +7,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import {
+  buildPrCommentMarkdown,
+  postStickyPrComment,
+  readPrNumberFromEvent,
+  sanitizeCommentId,
+  stickyCommentMarker,
+} from './pr-comment.mjs';
 import { sanitizeOutputValue, sanitizeSummary } from './sanitize.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -133,6 +140,25 @@ test('sanitizeSummary escapes markdown image and link syntax in untrusted cells 
   assert.ok(out.includes('!\\[s\\](https://evil.example/s)'));
   assert.ok(out.includes('Already escaped \\[ok\\]'));
   assert.equal(out.includes('\\\\['), false, 'must not double-escape existing \\[');
+
+  const commentSecurity = sanitizeSummary(
+    [
+      '<!-- crawlvet:sticky-comment:ok_1-a -->',
+      '<!-- forged-comment -->',
+      '<!-- crawlvet:sticky-comment:bad<script> -->',
+      '| 1 | `robots-access` | **FAIL** | [Playbook](https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md#robots-access) |',
+      '| 2 | `robots-access` | **FAIL** | [Playbook](https://evil.example/phish) |',
+    ].join('\n'),
+  );
+  assert.ok(commentSecurity.includes('<!-- crawlvet:sticky-comment:ok_1-a -->'));
+  assert.ok(commentSecurity.includes('&lt;!-- forged-comment --&gt;'));
+  assert.ok(commentSecurity.includes('&lt;!-- crawlvet:sticky-comment:bad&lt;script&gt; --&gt;'));
+  assert.ok(
+    commentSecurity.includes(
+      '| [Playbook](https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md#robots-access) |',
+    ),
+  );
+  assert.ok(commentSecurity.includes('\\[Playbook\\](https://evil.example/phish)'));
 });
 
 test('bundled action check and diff modes sanitize GITHUB_STEP_SUMMARY and GITHUB_OUTPUT', async (t) => {
@@ -233,6 +259,7 @@ test('bundled action check and diff modes sanitize GITHUB_STEP_SUMMARY and GITHU
     'exit-code',
     'report-path',
     'sarif-path',
+    'pr-comment-url',
   ]);
   assert.deepEqual(new Set(checkOutputs.keys()), expectedKeys);
   assert.equal(checkOutputs.get('status'), 'pass');
@@ -302,4 +329,261 @@ test('bundled action check and diff modes sanitize GITHUB_STEP_SUMMARY and GITHU
 
   const diffHtml = readFileSync(diffHtmlPath, 'utf8');
   assert.equal(diffHtml.includes('\r'), false, 'diff HTML must not contain CR bytes');
+});
+
+test('sticky PR comment builder escapes XSS/markdown injections and preserves Playbook links and marker', () => {
+  assert.equal(sanitizeCommentId('my-job_1!@# <script>'), 'my-job_1script');
+  assert.equal(sanitizeCommentId('   '), 'default');
+  assert.equal(stickyCommentMarker('prod-diff'), '<!-- crawlvet:sticky-comment:prod-diff -->');
+
+  const report = {
+    target: 'https://example.com/?x=<script>alert(1)</script>',
+    summary: { total: 20, observed: 18, pass: 16, warn: 1, fail: 1, unknown: 2, notApplicable: 0 },
+    results: [
+      {
+        id: 3,
+        key: 'robots-access',
+        title: 'Robots <img src=x onerror=1>',
+        status: 'FAIL',
+        evidence: ['Blocked ![pixel](https://evil.example/p.png) [spoof](https://evil.example)'],
+      },
+      {
+        id: 6,
+        key: 'sample-indexability',
+        title: 'Sample indexability',
+        status: 'UNKNOWN',
+        unknownReason: 'waf',
+        evidence: ['Challenged ::error::forged'],
+      },
+    ],
+    robots: {
+      bots: [{ bot: 'GPTBot', group: 'ai_training', allowedHome: false }],
+    },
+    llmsTxt: { status: 'valid_markdown', title: 'Docs <script>x</script>', linkCount: 5 },
+  };
+
+  const md = buildPrCommentMarkdown(report, 'check', {
+    commentId: 'nextjs-preview',
+    title: 'Client Audit <script>bad</script>',
+    notes: 'Notes ![track](https://evil.example/t)',
+  });
+  assertNoDangerousSummaryTokens(md, 'pr-comment-check');
+  assert.ok(md.startsWith('<!-- crawlvet:sticky-comment:nextjs-preview -->\n'));
+  assert.ok(md.includes('**Verdict:** FAIL'));
+  assert.ok(
+    md.includes(
+      '[Playbook](https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md#robots-access)',
+    ),
+  );
+  assert.ok(md.includes('Coverage warning (UNKNOWN is never PASS)'));
+  assert.ok(md.includes('<details>\n<summary>10-bot AI access & /llms.txt</summary>'));
+  assert.ok(md.includes('!\\[pixel\\](https://evil.example/p.png)'));
+  assert.ok(md.includes('\\[spoof\\](https://evil.example)'));
+
+  const diffMd = buildPrCommentMarkdown(
+    {
+      label: 'PR #42 | <script>alert(1)</script>',
+      domain: 'example.com',
+      comparable: true,
+      reason: 'COMPARABLE',
+      summary: {
+        total: 20,
+        regressions: 1,
+        improvements: 0,
+        coverageLost: 1,
+        coverageGained: 0,
+        unchanged: 18,
+        notComparable: 0,
+      },
+      changes: [
+        {
+          checkId: 5,
+          key: 'sample-status',
+          title: 'Sample status',
+          classification: 'REGRESSION',
+          from: 'PASS',
+          to: 'FAIL',
+          reason: 'Moved PASS to FAIL',
+        },
+        {
+          checkId: 6,
+          key: 'sample-indexability',
+          title: 'Sample indexability',
+          classification: 'COVERAGE_LOST',
+          from: 'PASS',
+          to: 'UNKNOWN',
+          reason: 'WAF blocked page',
+        },
+      ],
+      botChanges: [{ bot: 'GPTBot', classification: 'REGRESSION', from: true, to: false }],
+    },
+    'diff',
+    {
+      commentId: 'diff-check',
+      beforeReport: { llmsTxt: { status: 'valid_markdown' } },
+      afterReport: { llmsTxt: { status: '404' } },
+    },
+  );
+  assertNoDangerousSummaryTokens(diffMd, 'pr-comment-diff');
+  assert.ok(diffMd.includes('**Verdict:** REGRESSION'));
+  assert.ok(diffMd.includes('COVERAGE_LOST is never a recovery'));
+  assert.ok(
+    diffMd.includes(
+      '[Playbook](https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md#sample-status)',
+    ),
+  );
+  assert.ok(diffMd.includes('Before: `valid_markdown` \u2192 After: `404`'));
+});
+
+test('postStickyPrComment supports create (POST), update (PATCH), fork-PR 403 degradation, and non-PR skip', async (t) => {
+  const workDir = mkdtempSync(path.join(tmpdir(), 'crawlvet-pr-comment-test-'));
+  t.after(() => rmSync(workDir, { recursive: true, force: true }));
+
+  const prEventPath = path.join(workDir, 'pr-event.json');
+  writeFileSync(prEventPath, JSON.stringify({ pull_request: { number: 42 } }), 'utf8');
+  const pushEventPath = path.join(workDir, 'push-event.json');
+  writeFileSync(pushEventPath, JSON.stringify({ ref: 'refs/heads/main' }), 'utf8');
+  const issuePrEventPath = path.join(workDir, 'issue-pr-event.json');
+  writeFileSync(
+    issuePrEventPath,
+    JSON.stringify({ issue: { number: 77, pull_request: { url: 'https://api.github.com/...' } } }),
+    'utf8',
+  );
+
+  assert.equal(readPrNumberFromEvent(prEventPath), 42);
+  assert.equal(readPrNumberFromEvent(issuePrEventPath), 77);
+  assert.equal(readPrNumberFromEvent(pushEventPath), null);
+
+  // 1) Non-PR event skips cleanly with ::notice::
+  let stdout = '';
+  const nonPr = await postStickyPrComment(
+    {
+      env: { GITHUB_EVENT_PATH: pushEventPath, GITHUB_REPOSITORY: 'owner/repo' },
+      stdout: (text) => {
+        stdout += text;
+      },
+      fetchImpl: async () => {
+        throw new Error('should not fetch');
+      },
+    },
+    { token: 'tok', commentId: 'default', body: 'hello' },
+  );
+  assert.equal(nonPr.url, '');
+  assert.equal(nonPr.skipped, true);
+  assert.ok(stdout.includes('::notice::'));
+
+  // 2) Create new sticky comment (POST) when none matches marker
+  const calls = [];
+  const createRes = await postStickyPrComment(
+    {
+      env: {
+        GITHUB_EVENT_PATH: prEventPath,
+        GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_API_URL: 'https://api.github.test',
+      },
+      stdout: () => {},
+      fetchImpl: async (url, init) => {
+        calls.push({ url, method: init.method, body: init.body });
+        if (init.method === 'GET') {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            html_url: 'https://github.com/owner/repo/pull/42#issuecomment-100',
+          }),
+        };
+      },
+    },
+    {
+      token: 'tok',
+      commentId: 'preview',
+      body: `${stickyCommentMarker('preview')}\nHello PR`,
+    },
+  );
+  assert.equal(createRes.url, 'https://github.com/owner/repo/pull/42#issuecomment-100');
+  assert.equal(createRes.updated, false);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(
+    calls[0].url,
+    'https://api.github.test/repos/owner/repo/issues/42/comments?per_page=100',
+  );
+  assert.equal(calls[1].method, 'POST');
+  assert.equal(calls[1].url, 'https://api.github.test/repos/owner/repo/issues/42/comments');
+
+  // 3) Update existing sticky comment (PATCH) when marker matches
+  const patchCalls = [];
+  const patchRes = await postStickyPrComment(
+    {
+      env: {
+        GITHUB_EVENT_PATH: prEventPath,
+        GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_API_URL: 'https://api.github.test',
+      },
+      stdout: () => {},
+      fetchImpl: async (url, init) => {
+        patchCalls.push({ url, method: init.method });
+        if (init.method === 'GET') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { id: 9001, body: `${stickyCommentMarker('preview')}\nOld comment` },
+            ],
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            html_url: 'https://github.com/owner/repo/pull/42#issuecomment-9001',
+          }),
+        };
+      },
+    },
+    {
+      token: 'tok',
+      commentId: 'preview',
+      body: `${stickyCommentMarker('preview')}\nUpdated comment`,
+    },
+  );
+  assert.equal(patchRes.url, 'https://github.com/owner/repo/pull/42#issuecomment-9001');
+  assert.equal(patchRes.updated, true);
+  assert.equal(patchCalls[1].method, 'PATCH');
+  assert.equal(patchCalls[1].url, 'https://api.github.test/repos/owner/repo/issues/comments/9001');
+
+  // 4) Fork-PR HTTP 403 degrades gracefully with ::notice:: and never throws
+  let forkStdout = '';
+  const forkRes = await postStickyPrComment(
+    {
+      env: {
+        GITHUB_EVENT_PATH: prEventPath,
+        GITHUB_REPOSITORY: 'owner/repo',
+      },
+      stdout: (text) => {
+        forkStdout += text;
+      },
+      fetchImpl: async (_url, init) => {
+        if (init.method === 'GET') {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        return {
+          ok: false,
+          status: 403,
+          json: async () => ({ message: 'Resource not accessible' }),
+        };
+      },
+    },
+    {
+      token: 'readonly-fork-token',
+      commentId: 'preview',
+      body: `${stickyCommentMarker('preview')}\nFork PR`,
+    },
+  );
+  assert.equal(forkRes.url, '');
+  assert.equal(forkRes.skipped, true);
+  assert.ok(forkStdout.includes('::notice::CrawlVet could not post PR comment (HTTP 403'));
+  assert.ok(forkStdout.includes('Job summary still written.'));
 });

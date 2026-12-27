@@ -127,6 +127,7 @@ export interface ReportSummaryInput {
   readonly attention?: number;
 }
 
+/** Structural CheckReport v3 input accepted by {@link buildCheckViewModel} and {@link renderHtmlReport}. */
 export interface CheckReportInput {
   readonly schemaVersion?: string;
   readonly checkSetVersion?: string;
@@ -190,6 +191,7 @@ export interface DiffSummaryInput {
   readonly notComparable: number;
 }
 
+/** Structural ReportDiff v1 input accepted by {@link buildDiffViewModel} and {@link renderHtmlReport}. */
 export interface ReportDiffInput {
   readonly schemaVersion?: string;
   readonly label?: string;
@@ -214,20 +216,32 @@ export interface ReportDiffInput {
   readonly afterReport?: CheckReportInput;
 }
 
+/** Options accepted by {@link buildCheckViewModel} and {@link buildDiffViewModel}. */
 export interface ViewModelOptions {
+  /** Short badge label rendered in the report header (e.g. deploy SHA or release name). */
   readonly label?: string;
+  /** Optional custom heading and `<title>` text (sanitized, max 160 chars). */
+  readonly title?: string;
+  /** Optional plain-text executive notes rendered as paragraphs (sanitized, max 2,000 chars). */
+  readonly notes?: string;
+  /** Marks the report as a synthetic example with a header badge. */
   readonly synthetic?: boolean;
+  /** Optional fix playbooks indexed by check ID for FAIL/WARN disclosures. */
   readonly playbooks?: readonly PlaybookLike[];
+  /** Optional baseline report supplying before-evidence and bot states for diff views. */
   readonly beforeReport?: CheckReportInput;
+  /** Optional current report supplying after-evidence, coverage, and metadata for diff views. */
   readonly afterReport?: CheckReportInput;
 }
 
+/** Single KPI counter rendered in the portable report summary grid. */
 export interface SummaryCounter {
   readonly label: string;
   readonly value: number;
   readonly tone: SummaryTone;
 }
 
+/** Rendered check or diff item card with evidence and optional fix playbook. */
 export interface ReportItemViewModel {
   readonly checkId: number;
   readonly key: string;
@@ -298,9 +312,12 @@ export interface TimingViewModel {
   readonly totalTtfbMs?: number;
 }
 
+/** Complete pure view model rendered into a portable HTML check or diff document. */
 export interface ReportViewModel {
   readonly mode: 'check' | 'diff';
   readonly title: string;
+  readonly customTitle?: string;
+  readonly notes?: readonly string[];
   readonly subtitle: string;
   readonly domain: string;
   readonly target?: string;
@@ -527,8 +544,74 @@ const DIFF_REASON_LABELS: Readonly<Record<string, string>> = {
   DOMAIN_MISMATCH: 'The baseline and current reports target different domains.',
   SCHEMA_MISMATCH: 'The baseline and current reports use different report schema versions.',
   CHECK_SET_MISMATCH: 'The baseline and current reports use different check set versions.',
+  OBSERVATION_MODE_MISMATCH:
+    'The baseline and current reports were collected in different observation modes (public, local, or local-files).',
   INVALID_REPORT: 'One or both inputs did not pass structural report validation.',
 };
+
+const MAX_CUSTOM_TITLE_LENGTH = 160;
+const MAX_NOTES_LENGTH = 2_000;
+
+/**
+ * Sanitize and bound an optional custom report title: normalizes line breaks and tabs to spaces,
+ * strips control characters, trims, and caps at 160 characters.
+ *
+ * @param raw - Untrusted optional title text.
+ * @returns Normalized title or `undefined` when empty.
+ */
+export function normalizeCustomTitle(raw: string | undefined): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const normalizedLines = raw.replace(/\r\n?/g, ' ').replace(/[\n\t]/g, ' ');
+  let clean = '';
+  for (const ch of normalizedLines) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) continue;
+    clean += ch;
+  }
+  const trimmed = clean.trim().slice(0, MAX_CUSTOM_TITLE_LENGTH).trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+/**
+ * Sanitize and split optional plain-text report notes into non-empty paragraphs: normalizes
+ * CRLF/CR to LF, strips control characters, caps at 2,000 total characters, and splits on newlines.
+ *
+ * @param raw - Untrusted optional notes text.
+ * @returns Non-empty list of plain-text paragraphs, or `undefined` when empty.
+ */
+export function normalizeReportNotes(raw: string | undefined): readonly string[] | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const normalizedLf = raw.replace(/\r\n?/g, '\n');
+  let clean = '';
+  for (const ch of normalizedLf) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code === 0x09) {
+      clean += ' ';
+      continue;
+    }
+    if (code !== 0x0a && (code < 0x20 || (code >= 0x7f && code <= 0x9f))) continue;
+    clean += ch;
+  }
+  const trimmed = clean.trim();
+  if (trimmed === '') return undefined;
+
+  const paragraphs: string[] = [];
+  let remaining = MAX_NOTES_LENGTH;
+  for (const segment of trimmed.split(/\n+/)) {
+    if (remaining <= 0) break;
+    const paragraph = segment.trim();
+    if (paragraph === '') continue;
+    if (paragraph.length <= remaining) {
+      paragraphs.push(paragraph);
+      remaining -= paragraph.length;
+    } else {
+      const clipped = paragraph.slice(0, remaining).trim();
+      if (clipped !== '') paragraphs.push(clipped);
+      remaining = 0;
+    }
+  }
+  return paragraphs.length > 0 ? paragraphs : undefined;
+}
 
 function statusTone(status: CheckStatus): SummaryTone {
   switch (status) {
@@ -1122,10 +1205,14 @@ export function buildCheckViewModel(
 
   const llmsTxt = buildLlmsTxt(report.llmsTxt);
   const timing = buildTiming(report.timing);
+  const customTitle = normalizeCustomTitle(options?.title);
+  const notes = normalizeReportNotes(options?.notes);
 
   return {
     mode: 'check',
     title: `CrawlVet Check Report — ${report.domain}`,
+    ...(customTitle !== undefined ? { customTitle } : {}),
+    ...(notes !== undefined ? { notes } : {}),
     subtitle: `Public static-HTTP diagnostic (${report.effectiveProfile} profile)`,
     domain: report.domain,
     target: report.target,
@@ -1423,10 +1510,14 @@ export function buildDiffViewModel(
   const timing = buildTiming(afterReport?.timing ?? diff.timing);
   const label = options?.label ?? diff.label;
   const domain = diff.domain || afterReport?.domain || beforeReport?.domain || 'unknown';
+  const customTitle = normalizeCustomTitle(options?.title);
+  const notes = normalizeReportNotes(options?.notes);
 
   return {
     mode: 'diff',
     title: `CrawlVet Diff Report — ${domain}`,
+    ...(customTitle !== undefined ? { customTitle } : {}),
+    ...(notes !== undefined ? { notes } : {}),
     subtitle: diff.comparable
       ? 'Before / after static-HTTP comparison'
       : `Before / after comparison refused (${diff.reason})`,

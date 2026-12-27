@@ -61,6 +61,8 @@ jobs:
             'site/dist/llms.txt',
             'site/dist/index.md',
             'site/dist/compare/index.md',
+            'site/dist/config-builder/index.html',
+            'site/dist/config-builder/index.md',
             'site/dist/robots-txt-checker/index.md',
             'site/dist/ads-txt-checker/index.md',
             'site/dist/playbooks/index.md',
@@ -100,3 +102,47 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+      - name: Verify live Pages /config-builder/ routes
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
+        run: |
+          node -e "
+          const base = (process.env.PAGE_URL || 'https://shivammodiin.github.io/crawlvet').trim().replace(/\/+$/, '');
+          const targets = [
+            base + '/config-builder/',
+            base + '/config-builder/index.md',
+          ];
+          async function fetchWithRetry(url) {
+            let lastStatus = 0;
+            let lastErr = '';
+            for (let attempt = 1; attempt <= 5; attempt += 1) {
+              try {
+                const res = await fetch(url, { redirect: 'follow' });
+                lastStatus = res.status;
+                if (res.status === 200) {
+                  return await res.text();
+                }
+              } catch (err) {
+                lastErr = err instanceof Error ? err.message : String(err);
+              }
+              if (attempt < 5) {
+                await new Promise((r) => setTimeout(r, attempt * 2000));
+              }
+            }
+            throw new Error('Expected HTTP 200 for ' + url + ', got status=' + lastStatus + (lastErr ? ' (' + lastErr + ')' : ''));
+          }
+          (async () => {
+            for (const url of targets) {
+              const body = await fetchWithRetry(url);
+              const staleCrawlvetDev = body.includes('crawlvet.dev');
+              if (staleCrawlvetDev) {
+                throw new Error(url + ' failed live check: staleCrawlvetDev=True');
+              }
+              console.log('verified live Pages route ' + url + ' (HTTP 200, staleCrawlvetDev=False)');
+            }
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          "

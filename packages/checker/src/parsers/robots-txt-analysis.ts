@@ -12,20 +12,47 @@ const RULE_LIMIT = 2_048;
 const MAX_LINES = 20_000;
 const MAX_RULES = 10_000;
 
-export type RobotsRule = { allow: boolean; pattern: string };
-export type RobotsGroup = { agents: string[]; rules: RobotsRule[]; crawlDelay: string | null };
+const SPECIAL_WILDCARD_IGNORING_BOTS = new Set(['adsbot-google', 'mediapartners-google']);
 
+/** Single Allow or Disallow rule parsed from `robots.txt` with its 1-indexed line number. */
+export type RobotsRule = { allow: boolean; pattern: string; line: number };
+
+/** Logical `User-agent` stanza parsed from `robots.txt` with per-agent line numbers and rules. */
+export type RobotsGroup = {
+  agents: string[];
+  agentLines: Record<string, number>;
+  rules: RobotsRule[];
+  crawlDelay: string | null;
+};
+
+/** Reason explaining how a `robots.txt` access decision was determined for a bot and path. */
+export type RobotsDecisionReason =
+  | 'matched_rule'
+  | 'tie_break_allow_wins'
+  | 'default_allow_no_matching_rule'
+  | 'default_allow_no_matching_group'
+  | 'special_bot_ignores_wildcard';
+
+/** Winning-rule and line-number trace for a single `(bot, path)` evaluation against `robots.txt`. */
+export type RobotsDecisionTrace = {
+  bot: string;
+  path: string;
+  allowed: boolean;
+  matchedGroup: string | null;
+  matchedGroupLine: number | null;
+  winningRule: { directive: 'Allow' | 'Disallow'; pattern: string; line: number } | null;
+  reason: RobotsDecisionReason;
+};
+
+/** Result of offline `robots.txt` parsing, warnings, 10-bot matrix, and per-path decision traces. */
 export type RobotsAnalysis =
   | {
       ok: true;
       warnings: string[];
       sitemaps: string[];
       bots: BotMatrixEntry[];
-      groups: {
-        agents: string[];
-        rules: { allow: boolean; pattern: string }[];
-        crawlDelay: string | null;
-      }[];
+      traces: RobotsDecisionTrace[];
+      groups: RobotsGroup[];
     }
   | { ok: false; reason: string };
 
@@ -41,14 +68,7 @@ function hasControl(value: string): boolean {
   return false;
 }
 
-function parseGroups(text: string):
-  | {
-      ok: true;
-      groups: RobotsGroup[];
-      sitemaps: string[];
-      warnings: string[];
-    }
-  | { ok: false; reason: string } {
+function parseGroups(text: string): ParsedModel {
   if (typeof text !== 'string') return { ok: false, reason: 'Provide robots.txt text.' };
   if (text.length > ROBOTS_LIMIT || new TextEncoder().encode(text).length > ROBOTS_LIMIT) {
     return { ok: false, reason: 'Use at most 512 KiB of robots.txt text.' };
@@ -60,7 +80,7 @@ function parseGroups(text: string):
   const sitemaps: string[] = [];
   const seenSitemaps = new Set<string>();
   const warnings: string[] = [];
-  let current: { agents: string[]; rules: RobotsRule[]; crawlDelay: string | null } | null = null;
+  let current: RobotsGroup | null = null;
   let hasRuleDirective = false;
   let totalRules = 0;
 
@@ -71,6 +91,7 @@ function parseGroups(text: string):
     if (current && current.agents.length > 0) {
       groups.push({
         agents: current.agents,
+        agentLines: current.agentLines,
         rules: current.rules,
         crawlDelay: current.crawlDelay,
       });
@@ -80,11 +101,12 @@ function parseGroups(text: string):
   }
 
   for (const [index, raw] of lines.entries()) {
+    const lineNumber = index + 1;
     const line = (raw.split('#', 1)[0] ?? '').trim();
     if (line === '') continue;
     const colon = line.indexOf(':');
     if (colon <= 0) {
-      warn(`Line ${index + 1}: ignored a line without a directive name.`);
+      warn(`Line ${lineNumber}: ignored a line without a directive name.`);
       continue;
     }
     const field = line.slice(0, colon).trim().toLowerCase();
@@ -92,29 +114,32 @@ function parseGroups(text: string):
 
     if (field === 'user-agent') {
       if (value === '' || value.length > 200 || hasControl(value)) {
-        warn(`Line ${index + 1}: ignored an invalid user-agent value.`);
+        warn(`Line ${lineNumber}: ignored an invalid user-agent value.`);
         continue;
       }
-      if (!current) current = { agents: [], rules: [], crawlDelay: null };
+      if (!current) current = { agents: [], agentLines: {}, rules: [], crawlDelay: null };
       else if (hasRuleDirective || current.crawlDelay !== null) {
         flush();
-        current = { agents: [], rules: [], crawlDelay: null };
+        current = { agents: [], agentLines: {}, rules: [], crawlDelay: null };
       }
       const token = value.toLowerCase();
-      if (!current.agents.includes(token)) current.agents.push(token);
+      if (!current.agents.includes(token)) {
+        current.agents.push(token);
+        current.agentLines[token] = lineNumber;
+      }
       continue;
     }
 
     if (field === 'allow' || field === 'disallow') {
       if (!current) {
-        warn(`Line ${index + 1}: ignored ${field} before any user-agent group.`);
+        warn(`Line ${lineNumber}: ignored ${field} before any user-agent group.`);
         continue;
       }
       hasRuleDirective = true;
       // An empty Disallow means "allow everything" and an empty Allow adds no rule.
       if (value === '') continue;
       if (value.length > RULE_LIMIT || hasControl(value)) {
-        warn(`Line ${index + 1}: ignored an over-long or control-character rule.`);
+        warn(`Line ${lineNumber}: ignored an over-long or control-character rule.`);
         continue;
       }
       if (totalRules >= MAX_RULES) {
@@ -122,7 +147,7 @@ function parseGroups(text: string):
         continue;
       }
       totalRules += 1;
-      current.rules.push({ allow: field === 'allow', pattern: value });
+      current.rules.push({ allow: field === 'allow', pattern: value, line: lineNumber });
       continue;
     }
 
@@ -131,7 +156,7 @@ function parseGroups(text: string):
         current.crawlDelay = value;
         continue;
       }
-      warn(`Line ${index + 1}: ignored an invalid crawl-delay.`);
+      warn(`Line ${lineNumber}: ignored an invalid crawl-delay.`);
       continue;
     }
 
@@ -147,15 +172,58 @@ function parseGroups(text: string):
             sitemaps.push(url.href);
           }
         } catch {
-          warn(`Line ${index + 1}: ignored a Sitemap line that is not a valid URL.`);
+          warn(`Line ${lineNumber}: ignored a Sitemap line that is not a valid URL.`);
         }
       } else {
-        warn(`Line ${index + 1}: ignored a Sitemap line that is not an absolute http(s) URL.`);
+        warn(`Line ${lineNumber}: ignored a Sitemap line that is not an absolute http(s) URL.`);
       }
     }
     // Unknown directives are intentionally ignored, as RFC 9309 requires.
   }
   flush();
+
+  // Warn when explicit bot stanzas override User-agent: * without repeating its Disallow rules.
+  const wildcardDisallows = new Set<string>();
+  const rulesByAgent = new Map<string, { firstLine: number; rules: RobotsRule[] }>();
+  for (const group of groups) {
+    for (const agent of group.agents) {
+      if (agent === '*') {
+        for (const rule of group.rules) {
+          if (!rule.allow) wildcardDisallows.add(rule.pattern);
+        }
+      } else {
+        const line = group.agentLines[agent] ?? 1;
+        let bucket = rulesByAgent.get(agent);
+        if (!bucket) {
+          bucket = { firstLine: line, rules: [] };
+          rulesByAgent.set(agent, bucket);
+        }
+        bucket.rules.push(...group.rules);
+      }
+    }
+  }
+  if (wildcardDisallows.size > 0) {
+    for (const [agent, info] of rulesByAgent) {
+      if (SPECIAL_WILDCARD_IGNORING_BOTS.has(agent)) continue;
+      const hasBlanketDisallow =
+        info.rules.some((rule) => !rule.allow && rule.pattern === '/') &&
+        !info.rules.some((rule) => rule.allow);
+      if (hasBlanketDisallow) continue;
+      const explicitDisallows = new Set(
+        info.rules.filter((rule) => !rule.allow).map((rule) => rule.pattern),
+      );
+      let missingCount = 0;
+      for (const pattern of wildcardDisallows) {
+        if (!explicitDisallows.has(pattern)) missingCount += 1;
+      }
+      if (missingCount > 0) {
+        warn(
+          `Group 'User-agent: ${agent}' (line ${info.firstLine}) overrides 'User-agent: *' rather than inheriting its Disallow rules (${missingCount} rule(s) not repeated).`,
+        );
+      }
+    }
+  }
+
   return { ok: true, groups, sitemaps, warnings };
 }
 
@@ -192,6 +260,9 @@ function wildcardMatch(pattern: string, text: string): boolean {
 
 type CompiledRule = {
   allow: boolean;
+  pattern: string;
+  line: number;
+  groupLine: number;
   length: number;
   anchored: boolean;
   hasWildcard: boolean;
@@ -203,7 +274,20 @@ type CompiledRule = {
   minLength: number;
 };
 
-function compileRule(pattern: string, allow: boolean): CompiledRule {
+type CachedDecision = {
+  allowed: boolean;
+  matchedGroup: string | null;
+  matchedGroupLine: number | null;
+  winningRule: { directive: 'Allow' | 'Disallow'; pattern: string; line: number } | null;
+  reason: RobotsDecisionReason;
+};
+
+function compileRule(
+  pattern: string,
+  allow: boolean,
+  line: number,
+  groupLine: number,
+): CompiledRule {
   const anchored = pattern.endsWith('$');
   const body = anchored ? pattern.slice(0, -1) : pattern;
   const hasWildcard = body.includes('*');
@@ -219,6 +303,9 @@ function compileRule(pattern: string, allow: boolean): CompiledRule {
   }
   return {
     allow,
+    pattern,
+    line,
+    groupLine,
     length: pattern.length,
     anchored,
     hasWildcard,
@@ -231,22 +318,36 @@ function compileRule(pattern: string, allow: boolean): CompiledRule {
   };
 }
 
-function compileSelectedRules(groups: readonly RobotsGroup[]): CompiledRule[] {
-  const byPattern = new Map<string, boolean>();
+function compileSelectedRules(
+  groups: readonly RobotsGroup[],
+  matchedAgent: string,
+): CompiledRule[] {
+  const deduped = new Map<
+    string,
+    { allow: boolean; pattern: string; line: number; groupLine: number }
+  >();
   for (const group of groups) {
+    const groupLine = group.agentLines[matchedAgent] ?? 1;
     for (const rule of group.rules) {
-      const prev = byPattern.get(rule.pattern);
-      if (prev === undefined || (rule.allow && !prev)) {
-        byPattern.set(rule.pattern, rule.allow);
+      const key = `${rule.allow ? 'A' : 'D'}:${rule.pattern}`;
+      if (!deduped.has(key)) {
+        deduped.set(key, {
+          allow: rule.allow,
+          pattern: rule.pattern,
+          line: rule.line,
+          groupLine,
+        });
       }
     }
   }
   const compiled: CompiledRule[] = [];
-  for (const [pattern, allow] of byPattern) {
-    compiled.push(compileRule(pattern, allow));
+  for (const entry of deduped.values()) {
+    compiled.push(compileRule(entry.pattern, entry.allow, entry.line, entry.groupLine));
   }
-  // Sort by longest pattern first, with Allow before Disallow on ties, so first match wins.
-  compiled.sort((a, b) => b.length - a.length || Number(b.allow) - Number(a.allow));
+  // Sort by longest pattern first, with Allow before Disallow on ties, then earliest line.
+  compiled.sort(
+    (a, b) => b.length - a.length || Number(b.allow) - Number(a.allow) || a.line - b.line,
+  );
   return compiled;
 }
 
@@ -261,14 +362,53 @@ function matchesCompiledRule(rule: CompiledRule, path: string): boolean {
   return wildcardMatch(rule.matchPattern, path);
 }
 
-function evaluateCompiledRules(rules: readonly CompiledRule[], path: string): boolean {
-  for (const rule of rules) {
-    if (matchesCompiledRule(rule, path)) return rule.allow;
+function evaluateCompiledRules(
+  rules: readonly CompiledRule[],
+  path: string,
+  matchedGroup: string,
+  defaultGroupLine: number,
+): CachedDecision {
+  for (let i = 0; i < rules.length; i += 1) {
+    const rule = rules[i];
+    if (!rule || !matchesCompiledRule(rule, path)) continue;
+    let reason: RobotsDecisionReason = 'matched_rule';
+    if (rule.allow) {
+      for (let j = i + 1; j < rules.length; j += 1) {
+        const candidate = rules[j];
+        if (!candidate || candidate.length < rule.length) break;
+        if (!candidate.allow && matchesCompiledRule(candidate, path)) {
+          reason = 'tie_break_allow_wins';
+          break;
+        }
+      }
+    }
+    return {
+      allowed: rule.allow,
+      matchedGroup,
+      matchedGroupLine: rule.groupLine,
+      winningRule: {
+        directive: rule.allow ? 'Allow' : 'Disallow',
+        pattern: rule.pattern,
+        line: rule.line,
+      },
+      reason,
+    };
   }
-  return true;
+  return {
+    allowed: true,
+    matchedGroup,
+    matchedGroupLine: defaultGroupLine,
+    winningRule: null,
+    reason: 'default_allow_no_matching_rule',
+  };
 }
 
-/** Normalise a path input (URL → path+query, relative → leading slash). */
+/**
+ * Normalize a path or full URL input into a leading-slash path+query string.
+ *
+ * @param input - Raw path or absolute `http(s):` URL string.
+ * @returns Normalized path starting with `/`, or `null` when invalid or oversized.
+ */
 export function normalizeRobotsPath(input: string): string | null {
   const trimmed = input.trim();
   if (trimmed === '' || trimmed.length > 1_024 || hasControl(trimmed)) return null;
@@ -284,17 +424,29 @@ export function normalizeRobotsPath(input: string): string | null {
 }
 
 /**
- * Analyze robots.txt text, returning the groups, sitemaps, warnings and the 10-bot matrix.
- * `paths` (optional) adds per-path decisions to each `allowedPaths` map; `allowedHome`
- * always evaluates `/`.
+ * Analyze `robots.txt` text, returning parsed groups with line numbers, sitemaps, warnings,
+ * the 10-bot matrix, and per-(bot, path) winning-rule traces.
+ *
+ * `AdsBot-Google` and `Mediapartners-Google` ignore `User-agent: *` unless named explicitly.
+ *
+ * @param text - Raw `robots.txt` document text (at most 512 KiB).
+ * @param paths - Optional extra paths to evaluate alongside `/` in `allowedPaths` and `traces`.
+ * @returns Parsed `RobotsAnalysis` or `{ ok: false, reason }` on invalid/oversized input.
  */
 export function analyzeRobotsTxt(text: string, paths: string[] = []): RobotsAnalysis {
   const parsed: ParsedModel = parseGroups(text);
   if (!parsed.ok) return parsed;
 
-  const normalizedPaths = paths
-    .map((path) => normalizeRobotsPath(path))
-    .filter((path): path is string => path !== null);
+  const normalizedPaths: string[] = [];
+  const seenNormalized = new Set<string>();
+  for (const rawPath of paths) {
+    const normalized = normalizeRobotsPath(rawPath);
+    if (normalized !== null && !seenNormalized.has(normalized)) {
+      seenNormalized.add(normalized);
+      normalizedPaths.push(normalized);
+    }
+  }
+  const tracePaths = ['/', ...normalizedPaths.filter((path) => path !== '/')];
 
   const groupsByAgent = new Map<string, RobotsGroup[]>();
   for (const group of parsed.groups) {
@@ -309,51 +461,120 @@ export function analyzeRobotsTxt(text: string, paths: string[] = []): RobotsAnal
   }
 
   const compiledByKey = new Map<string, CompiledRule[]>();
-  const decisionCache = new Map<string, Map<string, boolean>>();
+  const decisionCache = new Map<string, Map<string, CachedDecision>>();
 
-  const rulesForKey = (key: string, selected: readonly RobotsGroup[]): CompiledRule[] => {
+  const rulesForKey = (
+    key: string,
+    selected: readonly RobotsGroup[],
+    matchedAgent: string,
+  ): CompiledRule[] => {
     let compiled = compiledByKey.get(key);
     if (!compiled) {
-      compiled = compileSelectedRules(selected);
+      compiled = compileSelectedRules(selected, matchedAgent);
       compiledByKey.set(key, compiled);
     }
     return compiled;
   };
 
-  const isAllowedForKey = (
+  const evaluateForKey = (
     key: string,
     selected: readonly RobotsGroup[],
+    matchedAgent: string | null,
+    noGroupReason: 'default_allow_no_matching_group' | 'special_bot_ignores_wildcard',
     path: string,
-  ): boolean => {
+  ): CachedDecision => {
     let perPath = decisionCache.get(key);
     if (!perPath) {
-      perPath = new Map<string, boolean>();
+      perPath = new Map<string, CachedDecision>();
       decisionCache.set(key, perPath);
     }
     const cached = perPath.get(path);
     if (cached !== undefined) return cached;
-    const allowed = evaluateCompiledRules(rulesForKey(key, selected), path);
-    perPath.set(path, allowed);
-    return allowed;
+
+    let decision: CachedDecision;
+    if (matchedAgent === null || selected.length === 0) {
+      decision = {
+        allowed: true,
+        matchedGroup: null,
+        matchedGroupLine: null,
+        winningRule: null,
+        reason: noGroupReason,
+      };
+    } else {
+      const defaultGroupLine = selected[0]?.agentLines[matchedAgent] ?? 1;
+      decision = evaluateCompiledRules(
+        rulesForKey(key, selected, matchedAgent),
+        path,
+        matchedAgent,
+        defaultGroupLine,
+      );
+    }
+    perPath.set(path, decision);
+    return decision;
   };
 
   const wildcardGroups = groupsByAgent.get('*') ?? [];
+  const traces: RobotsDecisionTrace[] = [];
 
   const bots: BotMatrixEntry[] = BOT_MATRIX.map(({ bot, group }) => {
     const token = bot.trim().toLowerCase().split(/[\s/]/, 1)[0] ?? '';
     const specific = groupsByAgent.get(token);
     const hasSpecific = specific !== undefined && specific.length > 0;
-    const selected = hasSpecific ? specific : wildcardGroups;
-    const effectiveKey = hasSpecific ? `s:${token}` : wildcardGroups.length > 0 ? 'w:*' : 'none';
-    const allowedHome = isAllowedForKey(effectiveKey, selected, '/');
-    const entry: BotMatrixEntry = { bot, group, allowedHome };
+    const isSpecial = SPECIAL_WILDCARD_IGNORING_BOTS.has(token);
+
+    let selected: readonly RobotsGroup[];
+    let matchedAgent: string | null;
+    let effectiveKey: string;
+    let noGroupReason: 'default_allow_no_matching_group' | 'special_bot_ignores_wildcard' =
+      'default_allow_no_matching_group';
+
+    if (hasSpecific) {
+      selected = specific;
+      matchedAgent = token;
+      effectiveKey = `s:${token}`;
+    } else if (isSpecial) {
+      selected = [];
+      matchedAgent = null;
+      noGroupReason =
+        wildcardGroups.length > 0
+          ? 'special_bot_ignores_wildcard'
+          : 'default_allow_no_matching_group';
+      effectiveKey = wildcardGroups.length > 0 ? 'special:ignore-wildcard' : 'none';
+    } else if (wildcardGroups.length > 0) {
+      selected = wildcardGroups;
+      matchedAgent = '*';
+      effectiveKey = 'w:*';
+    } else {
+      selected = [];
+      matchedAgent = null;
+      effectiveKey = 'none';
+    }
+
+    const homeDecision = evaluateForKey(effectiveKey, selected, matchedAgent, noGroupReason, '/');
+    const entry: BotMatrixEntry = { bot, group, allowedHome: homeDecision.allowed };
+
     if (normalizedPaths.length > 0) {
       const allowedPaths: Record<string, boolean | null> = {};
       for (const path of normalizedPaths) {
-        allowedPaths[path] = isAllowedForKey(effectiveKey, selected, path);
+        const decision = evaluateForKey(effectiveKey, selected, matchedAgent, noGroupReason, path);
+        allowedPaths[path] = decision.allowed;
       }
       entry.allowedPaths = allowedPaths;
     }
+
+    for (const path of tracePaths) {
+      const decision = evaluateForKey(effectiveKey, selected, matchedAgent, noGroupReason, path);
+      traces.push({
+        bot,
+        path,
+        allowed: decision.allowed,
+        matchedGroup: decision.matchedGroup,
+        matchedGroupLine: decision.matchedGroupLine,
+        winningRule: decision.winningRule ? { ...decision.winningRule } : null,
+        reason: decision.reason,
+      });
+    }
+
     return entry;
   });
 
@@ -362,9 +583,15 @@ export function analyzeRobotsTxt(text: string, paths: string[] = []): RobotsAnal
     warnings: parsed.warnings,
     sitemaps: parsed.sitemaps,
     bots,
+    traces,
     groups: parsed.groups.map((group) => ({
       agents: [...group.agents],
-      rules: group.rules.map((rule) => ({ allow: rule.allow, pattern: rule.pattern })),
+      agentLines: { ...group.agentLines },
+      rules: group.rules.map((rule) => ({
+        allow: rule.allow,
+        pattern: rule.pattern,
+        line: rule.line,
+      })),
       crawlDelay: group.crawlDelay,
     })),
   };

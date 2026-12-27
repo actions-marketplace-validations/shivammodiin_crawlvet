@@ -13,6 +13,7 @@ import {
   type CliDiff,
   type CliReport,
   type CliRobotsAnalysis,
+  type CliRobotsTrace,
   countStatuses,
   explainHintForId,
   reportCheckTotal,
@@ -500,16 +501,53 @@ export function renderPrettyDiff(
   return `${lines.join('\n')}\n`;
 }
 
+function formatTraceReason(reason: string): string {
+  const safe = sanitizeTerminalText(reason);
+  if (safe === 'special_bot_ignores_wildcard') {
+    return `${safe} (ignores User-agent: *)`;
+  }
+  return safe;
+}
+
+function renderRobotsTraceLines(traces: readonly CliRobotsTrace[], colors: Colors): string[] {
+  if (traces.length === 0) {
+    return ['  No decision trace entries available.'];
+  }
+  const lines: string[] = [];
+  for (const trace of traces) {
+    const decision = formatDecision(trace.allowed ? 'allow' : 'block', colors);
+    const groupText =
+      trace.matchedGroup !== null
+        ? `User-agent: ${sanitizeTerminalText(trace.matchedGroup)}${trace.matchedGroupLine !== null ? ` (line ${trace.matchedGroupLine})` : ''}`
+        : 'none';
+    const ruleText =
+      trace.winningRule !== null
+        ? `${trace.winningRule.directive}: ${sanitizeTerminalText(trace.winningRule.pattern)} (line ${trace.winningRule.line})`
+        : 'none';
+    lines.push(
+      `  ${colors.bold(sanitizeTerminalText(trace.bot))}  ${sanitizeTerminalText(trace.path)}  ${decision}  group=${groupText}  rule=${ruleText}  reason=${formatTraceReason(trace.reason)}`,
+    );
+  }
+  return lines;
+}
+
 export function renderPrettyRobots(
   analysis: CliRobotsAnalysis,
-  options: { colors?: Colors; quiet?: boolean } = {},
+  options: { colors?: Colors; quiet?: boolean; explain?: boolean } = {},
 ): string {
   const colors = defaultColors(options.colors);
   if (options.quiet === true) {
-    if (analysis.warnings.length === 0) {
+    const quietLines: string[] = [];
+    if (options.explain === true && analysis.traces.length > 0) {
+      quietLines.push(...renderRobotsTraceLines(analysis.traces, colors));
+    }
+    for (const warning of analysis.warnings) {
+      quietLines.push(`  - ${sanitizeTerminalText(warning)}`);
+    }
+    if (quietLines.length === 0) {
       return '';
     }
-    return `${analysis.warnings.map((warning) => `  - ${sanitizeTerminalText(warning)}`).join('\n')}\n`;
+    return `${quietLines.join('\n')}\n`;
   }
   const lines: string[] = [];
   lines.push(colors.bold('CrawlVet robots.txt analysis'));
@@ -525,6 +563,12 @@ export function renderPrettyRobots(
       analysis.paths.length > 0 ? analysis.paths : undefined,
     ),
   );
+
+  if (options.explain === true) {
+    lines.push('');
+    lines.push(colors.bold(`Decision trace (${analysis.traces.length})`));
+    lines.push(...renderRobotsTraceLines(analysis.traces, colors));
+  }
 
   if (analysis.sitemaps.length > 0) {
     lines.push('');

@@ -16,18 +16,23 @@ export {
   MAX_TOOL_TEXT_CHARS,
 } from './compact.ts';
 export {
+  createServerSession,
   handleLine,
   handleRequest,
   JSONRPC_VERSION,
   type JsonRpcError,
   type JsonRpcResponse,
+  type McpServerSession,
   type ServeStdioOptions,
   serveStdio,
 } from './server.ts';
 export {
   callTool,
+  createSnapshotStore,
   defaultToolDeps,
+  MAX_SESSION_SNAPSHOTS,
   type ScreenedTarget,
+  type SnapshotStore,
   screenTargetUrl,
   TOOL_DEFINITIONS,
   type ToolAnnotations,

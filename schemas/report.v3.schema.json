@@ -65,6 +65,10 @@
       "type": "string",
       "enum": ["saas", "publisher", "docs", "ci"]
     },
+    "observationMode": {
+      "type": "string",
+      "enum": ["public", "local", "local-files"]
+    },
     "userAgent": {
       "type": "string",
       "minLength": 1
@@ -284,6 +288,24 @@
         "hasNoindex": {
           "type": "boolean"
         },
+        "xRobotsTag": {
+          "type": "string"
+        },
+        "metaRobots": {
+          "type": "string"
+        },
+        "robotsConflicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/robotsDirectiveConflict"
+          }
+        },
+        "redirectHops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/redirectHop"
+          }
+        },
         "canonical": {
           "oneOf": [
             {
@@ -340,6 +362,18 @@
           "items": {
             "type": "string"
           }
+        },
+        "jsonLdErrors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hreflang": {
+          "$ref": "#/$defs/hreflangSummary"
+        },
+        "contentSignal": {
+          "type": "string"
         },
         "mayNeedJavaScript": {
           "type": "boolean"
@@ -420,6 +454,171 @@
           "items": {
             "$ref": "#/$defs/botMatrixEntry"
           }
+        },
+        "traces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/robotsDecisionTrace"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "redirectHop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "status", "temporary"],
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 399
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1
+        },
+        "temporary": {
+          "type": "boolean"
+        },
+        "protocolDowngrade": {
+          "type": "boolean"
+        }
+      }
+    },
+    "robotsDirectiveConflict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "effectiveDirective", "detail"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["header_vs_meta_noindex", "header_vs_meta_nofollow", "robots_txt_blocks_noindex"]
+        },
+        "headerValue": {
+          "type": "string"
+        },
+        "metaValue": {
+          "type": "string"
+        },
+        "effectiveDirective": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "hreflangSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "hasSelfRef", "hasXDefault", "invalidCodes", "invalidHrefs"],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasSelfRef": {
+          "type": "boolean"
+        },
+        "hasXDefault": {
+          "type": "boolean"
+        },
+        "invalidCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "invalidHrefs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "robotsDecisionTrace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bot",
+        "path",
+        "allowed",
+        "matchedGroup",
+        "matchedGroupLine",
+        "winningRule",
+        "reason"
+      ],
+      "properties": {
+        "bot": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowed": {
+          "type": "boolean"
+        },
+        "matchedGroup": {
+          "type": ["string", "null"]
+        },
+        "matchedGroupLine": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "winningRule": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["directive", "pattern", "line"],
+              "properties": {
+                "directive": {
+                  "type": "string",
+                  "enum": ["Allow", "Disallow"]
+                },
+                "pattern": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "matched_rule",
+            "tie_break_allow_wins",
+            "default_allow_no_matching_rule",
+            "default_allow_no_matching_group",
+            "special_bot_ignores_wildcard"
+          ]
         }
       }
     },

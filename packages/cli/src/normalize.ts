@@ -814,6 +814,22 @@ export function reportCheckTotal(results: readonly CliCheckResult[]): number {
   return Math.max(CHECK_COUNT, results.length);
 }
 
+export interface CliRobotsWinningRule {
+  directive: 'Allow' | 'Disallow';
+  pattern: string;
+  line: number;
+}
+
+export interface CliRobotsTrace {
+  bot: string;
+  path: string;
+  allowed: boolean;
+  matchedGroup: string | null;
+  matchedGroupLine: number | null;
+  winningRule: CliRobotsWinningRule | null;
+  reason: string;
+}
+
 export interface CliRobotsAnalysis {
   ok: boolean;
   reason?: string;
@@ -821,6 +837,7 @@ export interface CliRobotsAnalysis {
   bots: CliBotEntry[];
   warnings: string[];
   sitemaps: string[];
+  traces: CliRobotsTrace[];
 }
 
 function toStringList(raw: unknown, limit: number): string[] {
@@ -846,6 +863,57 @@ function toStringList(raw: unknown, limit: number): string[] {
   return list;
 }
 
+function normalizeRobotsTraces(raw: unknown): CliRobotsTrace[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const traces: CliRobotsTrace[] = [];
+  for (const item of raw) {
+    const record = asRecord(item);
+    if (record === undefined) {
+      continue;
+    }
+    const bot = readString(record, ['bot']);
+    const tracePath = readString(record, ['path']);
+    if (bot === undefined || tracePath === undefined) {
+      continue;
+    }
+    const allowed = record['allowed'] === true;
+    const matchedGroup = typeof record['matchedGroup'] === 'string' ? record['matchedGroup'] : null;
+    const matchedGroupLine =
+      typeof record['matchedGroupLine'] === 'number' && Number.isInteger(record['matchedGroupLine'])
+        ? record['matchedGroupLine']
+        : null;
+    const rawRule = asRecord(record['winningRule']);
+    let winningRule: CliRobotsWinningRule | null = null;
+    if (rawRule !== undefined) {
+      const directive =
+        rawRule['directive'] === 'Allow' || rawRule['directive'] === 'Disallow'
+          ? rawRule['directive']
+          : undefined;
+      const pattern = typeof rawRule['pattern'] === 'string' ? rawRule['pattern'] : undefined;
+      const line =
+        typeof rawRule['line'] === 'number' && Number.isInteger(rawRule['line'])
+          ? rawRule['line']
+          : undefined;
+      if (directive !== undefined && pattern !== undefined && line !== undefined) {
+        winningRule = { directive, pattern, line };
+      }
+    }
+    const reason = readString(record, ['reason']) ?? 'default_allow_no_matching_rule';
+    traces.push({
+      bot,
+      path: tracePath,
+      allowed,
+      matchedGroup,
+      matchedGroupLine,
+      winningRule,
+      reason,
+    });
+  }
+  return traces;
+}
+
 export function normalizeRobotsAnalysis(
   raw: unknown,
   fallbackPaths?: readonly string[],
@@ -854,7 +922,7 @@ export function normalizeRobotsAnalysis(
   if (record['ok'] === false) {
     const reason =
       readString(record, ['reason', 'error', 'message']) ?? 'robots.txt could not be analyzed';
-    return { ok: false, reason, paths: [], bots: [], warnings: [], sitemaps: [] };
+    return { ok: false, reason, paths: [], bots: [], warnings: [], sitemaps: [], traces: [] };
   }
   const pathsSource = record['paths'];
   const paths: string[] = [];
@@ -886,7 +954,8 @@ export function normalizeRobotsAnalysis(
     record['sitemaps'] ?? record['sitemapUrls'] ?? record['sitemap'],
     20,
   );
-  return { ok: true, paths, bots, warnings, sitemaps };
+  const traces = normalizeRobotsTraces(record['traces']);
+  return { ok: true, paths, bots, warnings, sitemaps, traces };
 }
 
 export interface CliAdsIssue {

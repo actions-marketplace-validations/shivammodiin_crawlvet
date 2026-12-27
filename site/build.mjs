@@ -1,9 +1,10 @@
 /**
  * CrawlVet static site generator.
  *
- * Reads the real playbooks from packages/playbooks and the exact CSV study datasets from
- * site/data, bundles the browser-only /compare/ controller with esbuild, renders six routes
- * with inline SVG charts, copies public assets and mirrors repo-root discovery files.
+ * Reads the real playbooks from packages/playbooks, CITATION.cff from repo root, and the exact
+ * CSV study datasets from site/data; bundles the browser-only /compare/, /robots-txt-checker/,
+ * and /config-builder/ controllers with esbuild; renders 7 HTML routes + 7 clean .md twins with
+ * inline WCAG 2.2 AA SVG charts; copies public assets and mirrors repo-root discovery files.
  * No network access, no third-party scripts, no telemetry.
  */
 import {
@@ -29,6 +30,7 @@ const ASSETS_DIR = join(SITE_DIR, 'assets');
 const PUBLIC_DIR = join(SITE_DIR, 'public');
 
 const LAST_MOD = '2026-12-27';
+const REPO_URL = 'https://github.com/shivammodiin/crawlvet';
 const DEFAULT_BASE_URL = 'https://shivammodiin.github.io/crawlvet';
 const rawBaseUrl = (process.env.SITE_BASE_URL ?? DEFAULT_BASE_URL).trim();
 let parsedBase;
@@ -87,8 +89,9 @@ const botRows = parseCsv('robots-10-bot-disallow.csv');
 const llmsRows = parseCsv('llms-txt-and-402.csv');
 const timingRows = parseCsv('timing-breakdown.csv');
 const defectRows = parseCsv('defect-prevalence.csv');
+const citationCffText = readFileSync(join(ROOT_DIR, 'CITATION.cff'), 'utf8').trim();
 
-function figureBlock({ id, title, desc, width, height, content, legend, note }) {
+function figureBlock({ id, title, desc, width, height, content, legend, note, wide = false }) {
   const legendHtml = legend
     ? `<ul class="chart-legend">${legend
         .map(
@@ -97,12 +100,15 @@ function figureBlock({ id, title, desc, width, height, content, legend, note }) 
         )
         .join('')}</ul>`
     : '';
-  return `<figure class="figure-wrap">
-  <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="${id}-title ${id}-desc" preserveAspectRatio="xMidYMid meet">
-    <title id="${id}-title">${esc(title)}</title>
-    <desc id="${id}-desc">${esc(desc)}</desc>
-    ${content}
-  </svg>
+  return `<figure class="figure-wrap${wide ? ' figure-wide' : ''}">
+  <div class="figure-scroll">
+    <svg viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="${id}-title ${id}-desc" preserveAspectRatio="xMidYMid meet">
+      <title id="${id}-title">${esc(title)}</title>
+      <desc id="${id}-desc">${esc(desc)}</desc>
+      ${content}
+    </svg>
+  </div>
+  <p class="figure-scroll-hint" aria-hidden="true">Scroll horizontally to inspect full chart →</p>
   <figcaption>
     <div class="figure-title">${esc(title)}</div>
     ${legendHtml}
@@ -113,10 +119,10 @@ function figureBlock({ id, title, desc, width, height, content, legend, note }) 
 
 function buildBucketChart() {
   const width = 760;
-  const height = 360;
-  const left = 46;
+  const height = 370;
+  const left = 48;
   const right = 14;
-  const top = 34;
+  const top = 40;
   const bottom = 78;
   const plotW = width - left - right;
   const plotH = height - top - bottom;
@@ -126,15 +132,15 @@ function buildBucketChart() {
     { key: 'v3_waf_pct_of_50', cls: 'chart-bar-warn', label: 'v3 WAF-class %' },
   ];
   const groupW = plotW / bucketRows.length;
-  const barW = 26;
-  const gap = 6;
+  const barW = 28;
+  const gap = 7;
   const clusterW = series.length * barW + (series.length - 1) * gap;
   const parts = [];
   for (const tick of [0, 25, 50, 75, 100]) {
     const y = top + plotH - (tick / 100) * plotH;
     parts.push(
-      `<line class="chart-grid" x1="${left}" y1="${y.toFixed(1)}" x2="${left + plotW}" y2="${y.toFixed(1)}"></line>`,
-      `<text class="chart-text-muted" x="${left - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end">${tick}%</text>`,
+      `<line class="chart-grid" aria-hidden="true" x1="${left}" y1="${y.toFixed(1)}" x2="${left + plotW}" y2="${y.toFixed(1)}"></line>`,
+      `<text class="chart-text-muted" x="${left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${tick}%</text>`,
     );
   }
   bucketRows.forEach((row, index) => {
@@ -147,7 +153,7 @@ function buildBucketChart() {
       const y = top + plotH - h;
       parts.push(
         `<rect class="${entry.cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="2"><title>${esc(row.bucket)} — ${esc(entry.label)}: ${value.toFixed(1)}%</title></rect>`,
-        `<text class="chart-text-muted" x="${(x + barW / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle">${value.toFixed(1)}</text>`,
+        `<text class="chart-text-muted" x="${(x + barW / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle">${value.toFixed(1)}%</text>`,
       );
     });
     parts.push(
@@ -160,7 +166,7 @@ function buildBucketChart() {
     desc: 'Grouped vertical bar chart of v2 HTTP 200 percentage, v3 HTTP 200 percentage and v3 WAF-class percentage for Publishers, SaaS, E-commerce, Long-Tail and Overall cohorts.',
     width,
     height,
-    content: parts.join('\n    '),
+    content: parts.join('\n      '),
     legend: [
       ['swatch-muted', 'v2 HTTP 200 %'],
       ['swatch-primary', 'v3 HTTP 200 %'],
@@ -171,20 +177,20 @@ function buildBucketChart() {
 }
 
 function buildCdnChart() {
-  const rowH = 36;
-  const top = 46;
+  const rowH = 38;
+  const top = 44;
   const width = 780;
-  const height = top + cdnRows.length * rowH + 42;
+  const height = top + cdnRows.length * rowH + 44;
   const labelX = 0;
-  const plotX = 148;
-  const plotW = 420;
-  const valueX = 586;
+  const plotX = 152;
+  const plotW = 396;
+  const valueX = 564;
   const axisY = top + cdnRows.length * rowH;
   const parts = [];
   for (const tick of [0, 25, 50, 75, 100]) {
     const x = plotX + (tick / 100) * plotW;
     parts.push(
-      `<line class="chart-grid" x1="${x.toFixed(1)}" y1="${top - 6}" x2="${x.toFixed(1)}" y2="${axisY}"></line>`,
+      `<line class="chart-grid" aria-hidden="true" x1="${x.toFixed(1)}" y1="${top - 6}" x2="${x.toFixed(1)}" y2="${axisY}"></line>`,
       `<text class="chart-text-muted" x="${x.toFixed(1)}" y="${axisY + 18}" text-anchor="middle">${tick}%</text>`,
     );
   }
@@ -193,19 +199,22 @@ function buildCdnChart() {
     const isCloudflare = row.cdn === 'Cloudflare';
     if (isCloudflare) {
       parts.push(
-        `<rect x="${labelX}" y="${y}" width="${width - 10}" height="${rowH - 4}" rx="4" fill="var(--accent-soft)"></rect>`,
+        `<rect x="${labelX}" y="${y}" width="${width - 6}" height="${rowH - 4}" rx="4" fill="var(--accent-soft)" aria-hidden="true"></rect>`,
+        `<rect x="${labelX}" y="${y}" width="3" height="${rowH - 4}" rx="1.5" fill="var(--accent)" aria-hidden="true"></rect>`,
       );
     }
     parts.push(
-      `<text class="chart-text" x="${labelX + 8}" y="${y + 16}" font-weight="${isCloudflare ? '750' : '550'}">${esc(row.cdn)}</text>`,
-      `<text class="chart-text-muted" x="${labelX + 8}" y="${y + 30}">n=${esc(row.total)}</text>`,
+      `<text class="chart-text" x="${labelX + 10}" y="${y + 16}" font-weight="${isCloudflare ? '750' : '550'}">${esc(row.cdn)}</text>`,
+      `<text class="chart-text-muted" x="${labelX + 10}" y="${y + 31}">n=${esc(row.total)}</text>`,
     );
     const pct2 = Number.parseFloat(row.v2_200_pct);
     const pct3 = Number.parseFloat(row.v3_200_pct);
+    const w2 = pct2 === 0 ? 2 : Math.max(2, (pct2 / 100) * plotW);
+    const w3 = pct3 === 0 ? 2 : Math.max(2, (pct3 / 100) * plotW);
     parts.push(
-      `<rect class="chart-bar-muted" x="${plotX}" y="${y + 6}" width="${((pct2 / 100) * plotW).toFixed(1)}" height="11" rx="2"><title>${esc(row.cdn)} v2 HTTP 200: ${row.v2_200_pct}%</title></rect>`,
-      `<rect class="chart-bar-primary" x="${plotX}" y="${y + 20}" width="${((pct3 / 100) * plotW).toFixed(1)}" height="11" rx="2"><title>${esc(row.cdn)} v3 HTTP 200: ${row.v3_200_pct}%</title></rect>`,
-      `<text class="chart-text" x="${valueX}" y="${y + 17}">${esc(row.v2_200_pct)}% → ${esc(row.v3_200_pct)}%</text>`,
+      `<rect class="chart-bar-muted" x="${plotX}" y="${y + 6}" width="${w2.toFixed(1)}" height="11" rx="2"><title>${esc(row.cdn)} v2 HTTP 200: ${row.v2_200_pct}%</title></rect>`,
+      `<rect class="chart-bar-primary" x="${plotX}" y="${y + 20}" width="${w3.toFixed(1)}" height="11" rx="2"><title>${esc(row.cdn)} v3 HTTP 200: ${row.v3_200_pct}%</title></rect>`,
+      `<text class="chart-text" x="${valueX}" y="${y + 16}">${esc(row.v2_200_pct)}% → ${esc(row.v3_200_pct)}%</text>`,
     );
     const delta = Number.parseFloat(row.delta_200_pct_pts);
     const rawDelta = row.delta_200_pct_pts.replace('-', '−');
@@ -222,81 +231,120 @@ function buildCdnChart() {
     desc: 'Paired horizontal bar chart comparing v2 and v3 HTTP 200 survival percentages for ten edge or CDN groups. Cloudflare declined from 67.06 percent to 65.88 percent.',
     width,
     height,
-    content: parts.join('\n    '),
+    content: parts.join('\n      '),
     legend: [
       ['swatch-muted', 'v2 HTTP 200 %'],
       ['swatch-primary', 'v3 HTTP 200 %'],
     ],
-    note: 'Sites grouped by edge or CDN family; percentage returning HTTP 200 in v2 vs v3. Cloudflare moved from 57/85 (67.06%) to 56/85 (65.88%) — net −1 site (−1.18 pts). Unprobed/Error (16) counts hosts with 0% HTTP 200 in both passes and no edge/CDN bucket; the v3 probe summary counts 17 unreachable hosts (200 − 183) because DNS/TLS/timeout/SSRF failures also included a host classified outside Unprobed/Error (see the 1 v2-200 → v3-timeout regression).',
+    note: 'Sites grouped by edge or CDN family; percentage returning HTTP 200 in v2 vs v3. Cloudflare moved from 57/85 (67.06%) to 56/85 (65.88%) — net −1 site (−1.18 pts). Hairline 2 px baseline ticks mark 0.0% entries. Unprobed/Error (16) counts hosts with 0% HTTP 200 in both passes and no edge/CDN bucket; the v3 probe summary counts 17 unreachable hosts (200 − 183) because DNS/TLS/timeout/SSRF failures also included a host classified outside Unprobed/Error (see the 1 v2-200 → v3-timeout regression).',
   });
 }
 
 function buildBotsChart() {
-  const rowH = 36;
-  const top = 46;
+  const rowH = 38;
+  const groupTagH = 22;
+  const top = 36;
   const width = 780;
-  const height = top + botRows.length * rowH + 46;
   const labelX = 0;
-  const plotX = 164;
-  const plotW = 410;
-  const valueX = 590;
-  const axisY = top + botRows.length * rowH;
+  const plotX = 178;
+  const plotW = 394;
+  const valueX = 588;
+
+  const groupStart = new Map([
+    [0, 'Search & Ad'],
+    [3, 'AI Search'],
+    [6, 'AI Training'],
+  ]);
+
+  let cursorY = top;
+  const positioned = botRows.map((row, index) => {
+    const tag = groupStart.get(index) ?? null;
+    let dividerY = null;
+    let tagY = null;
+    if (tag !== null) {
+      if (index > 0) {
+        dividerY = cursorY + 4;
+        cursorY += 12;
+      }
+      tagY = cursorY + 13;
+      cursorY += groupTagH;
+    }
+    const y = cursorY;
+    cursorY += rowH;
+    return { row, y, dividerY, tag, tagY };
+  });
+
+  const axisY = cursorY + 4;
+  const height = axisY + 34;
   const parts = [];
   for (const tick of [0, 25, 50, 75, 100]) {
     const x = plotX + (tick / 100) * plotW;
     parts.push(
-      `<line class="chart-grid" x1="${x.toFixed(1)}" y1="${top - 6}" x2="${x.toFixed(1)}" y2="${axisY}"></line>`,
-      `<text class="chart-text-muted" x="${x.toFixed(1)}" y="${axisY + 18}" text-anchor="middle">${tick}%</text>`,
+      `<line class="chart-grid" aria-hidden="true" x1="${x.toFixed(1)}" y1="${top - 6}" x2="${x.toFixed(1)}" y2="${axisY}"></line>`,
+      `<text class="chart-text-muted" x="${x.toFixed(1)}" y="${axisY + 19}" text-anchor="middle">${tick}%</text>`,
     );
   }
-  botRows.forEach((row, index) => {
-    const y = top + index * rowH;
+
+  for (const item of positioned) {
+    if (item.dividerY !== null) {
+      parts.push(
+        `<line class="chart-divider" aria-hidden="true" x1="${labelX}" y1="${item.dividerY}" x2="${width - 10}" y2="${item.dividerY}"></line>`,
+      );
+    }
+    if (item.tag !== null && item.tagY !== null) {
+      parts.push(
+        `<text class="chart-group-tag" x="${labelX}" y="${item.tagY}">${esc(item.tag)}</text>`,
+      );
+    }
+    const { row, y } = item;
     const overall = Number.parseFloat(row.overall_disallowed_pct);
     const publisher = Number.parseFloat(row.publisher_disallowed_pct);
+    const overallW = overall === 0 ? 2 : Math.max(2, (overall / 100) * plotW);
+    const publisherW = publisher === 0 ? 2 : Math.max(2, (publisher / 100) * plotW);
     parts.push(
-      `<text class="chart-text" x="${labelX}" y="${y + 21}">${esc(row.bot)}</text>`,
-      `<rect class="chart-bar-muted" x="${plotX}" y="${y + 6}" width="${((overall / 100) * plotW).toFixed(1)}" height="11" rx="2"><title>${esc(row.bot)} overall disallow rate: ${row.overall_disallowed_pct}% (${row.overall_disallowed}/${row.overall_parsed})</title></rect>`,
-      `<rect class="chart-bar-primary" x="${plotX}" y="${y + 20}" width="${((publisher / 100) * plotW).toFixed(1)}" height="11" rx="2"><title>${esc(row.bot)} publisher disallow rate: ${row.publisher_disallowed_pct}% (${row.publisher_disallowed}/${row.publisher_parsed})</title></rect>`,
+      `<text class="chart-text" x="${labelX}" y="${y + 22}">${esc(row.bot)}</text>`,
+      `<rect class="chart-bar-muted" x="${plotX}" y="${y + 6}" width="${overallW.toFixed(1)}" height="11" rx="2"><title>${esc(row.bot)} overall disallow rate: ${row.overall_disallowed_pct}% (${row.overall_disallowed}/${row.overall_parsed})</title></rect>`,
+      `<rect class="chart-bar-primary" x="${plotX}" y="${y + 20}" width="${publisherW.toFixed(1)}" height="11" rx="2"><title>${esc(row.bot)} publisher disallow rate: ${row.publisher_disallowed_pct}% (${row.publisher_disallowed}/${row.publisher_parsed})</title></rect>`,
       `<text class="chart-text" x="${valueX}" y="${y + 22}">${esc(row.overall_disallowed_pct)}% / ${esc(row.publisher_disallowed_pct)}%</text>`,
     );
-  });
+  }
   return figureBlock({
     id: 'chart-bots',
     title: '10-bot robots.txt disallow rate: all parsed vs publishers',
-    desc: 'Paired horizontal bar chart showing the percentage of parsed robots.txt files that disallow each of ten search, ad, AI-search and AI-training bots, for all parsed files and for publisher files.',
+    desc: 'Paired horizontal bar chart showing the percentage of parsed robots.txt files that disallow each of ten search, ad, AI-search and AI-training bots, grouped into Search and Ad, AI Search, and AI Training cohorts.',
     width,
     height,
-    content: parts.join('\n    '),
+    content: parts.join('\n      '),
     legend: [
       ['swatch-muted', 'All parsed (n=158)'],
       ['swatch-primary', 'Publishers (n=46)'],
     ],
-    note: 'Share of parsed robots.txt files that disallow the bot. Values show overall% / publisher%. Parsed states: 158 (155 parsed 200s, 1 empty 200, 2 404 allow-all); 42/200 were UNKNOWN.',
+    note: 'Share of parsed robots.txt files that disallow the bot (overall% / publisher%). Hairline 2 px baseline ticks indicate 0.0% disallow rates. Parsed states: 158 (155 parsed 200s, 1 empty 200, 2 404 allow-all); 42/200 were UNKNOWN.',
   });
 }
 
 function buildLlmsChart() {
   const width = 760;
-  const height = 336;
-  const left = 46;
+  const height = 358;
+  const left = 48;
   const right = 14;
-  const top = 54;
-  const bottom = 70;
+  const top = 56;
+  const bottom = 84;
   const plotW = width - left - right;
   const plotH = height - top - bottom;
   const groupW = plotW / llmsRows.length;
-  const barW = 46;
+  const barW = 48;
   const parts = [];
   for (const tick of [0, 25, 50, 75, 100]) {
     const y = top + plotH - (tick / 100) * plotH;
     parts.push(
-      `<line class="chart-grid" x1="${left}" y1="${y.toFixed(1)}" x2="${left + plotW}" y2="${y.toFixed(1)}"></line>`,
-      `<text class="chart-text-muted" x="${left - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end">${tick}%</text>`,
+      `<line class="chart-grid" aria-hidden="true" x1="${left}" y1="${y.toFixed(1)}" x2="${left + plotW}" y2="${y.toFixed(1)}"></line>`,
+      `<text class="chart-text-muted" x="${left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${tick}%</text>`,
     );
   }
   parts.push(
-    `<rect x="${width - 240}" y="8" width="226" height="30" rx="6" fill="var(--warn-soft)" stroke="var(--warn)"></rect>`,
-    `<text class="chart-text" x="${width - 127}" y="28" text-anchor="middle" fill="var(--warn)" font-weight="700">HTTP 402 = 0/200 (0.0%)</text>`,
+    `<rect x="${width - 252}" y="8" width="238" height="32" rx="6" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.2"></rect>`,
+    `<text class="chart-badge-warn" x="${width - 133}" y="29" text-anchor="middle">HTTP 402 = 0/200 (0.0%)</text>`,
   );
   llmsRows.forEach((row, index) => {
     const groupX = left + index * groupW;
@@ -304,19 +352,21 @@ function buildLlmsChart() {
     const h = (value / 100) * plotH;
     const x = groupX + (groupW - barW) / 2;
     const y = top + plotH - h;
+    const centerX = (groupX + groupW / 2).toFixed(1);
     parts.push(
       `<rect class="${row.segment === 'Overall' ? 'chart-bar-warn' : 'chart-bar-primary'}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="2"><title>${esc(row.segment)} /llms.txt valid Markdown: ${row.llms_valid_markdown}/${row.n} (${row.llms_valid_pct}%)</title></rect>`,
-      `<text class="chart-text-muted" x="${(x + barW / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle">${value.toFixed(1)}%</text>`,
-      `<text class="chart-text" x="${(groupX + groupW / 2).toFixed(1)}" y="${height - bottom + 26}" text-anchor="middle">${esc(row.segment)}</text>`,
+      `<text class="chart-text" x="${(x + barW / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-weight="650">${value.toFixed(1)}%</text>`,
+      `<text class="chart-text" x="${centerX}" y="${height - bottom + 24}" text-anchor="middle">${esc(row.segment)}</text>`,
+      `<text class="chart-text-muted" x="${centerX}" y="${height - bottom + 41}" text-anchor="middle">${esc(row.llms_valid_markdown)}/${esc(row.n)}</text>`,
     );
   });
   return figureBlock({
     id: 'chart-llms',
     title: '/llms.txt valid Markdown adoption by segment',
-    desc: 'Vertical bar chart of valid Markdown responses at /llms.txt by cohort: Publishers 14.0 percent, SaaS 70.0 percent, E-commerce 28.0 percent, Long-Tail 16.0 percent, Overall 32.0 percent. HTTP 402 was 0 of 200.',
+    desc: 'Vertical bar chart of valid Markdown responses at /llms.txt by cohort: Publishers 7/50 (14.0%), SaaS 35/50 (70.0%), E-commerce 14/50 (28.0%), Long-Tail 8/50 (16.0%), Overall 64/200 (32.0%). HTTP 402 was 0/200.',
     width,
     height,
-    content: parts.join('\n    '),
+    content: parts.join('\n      '),
     legend: [
       ['swatch-primary', 'Segment valid Markdown %'],
       ['swatch-warn', 'Overall (64/200 = 32.0%)'],
@@ -332,8 +382,8 @@ function buildTimingChart() {
   const handshake = timing.v3_handshake_dns_tcp_tls_ms;
   const share = timing.v3_handshake_share_pct;
   const width = 780;
-  const plotX = 150;
-  const plotW = 420;
+  const plotX = 154;
+  const plotW = 416;
   const valueX = 590;
   const parts = [];
   const shareY = 30;
@@ -343,65 +393,99 @@ function buildTimingChart() {
   const hsW = (hsShare / 100) * plotW;
   const srvW = plotW - hsW;
   parts.push(
-    `<text class="chart-text" x="0" y="20">p50 share of total TTFB</text>`,
+    `<text class="chart-text" x="0" y="20" font-weight="650">p50 share of total TTFB</text>`,
     `<rect class="chart-bar-warn" x="${plotX}" y="${shareY}" width="${hsW.toFixed(1)}" height="${shareH}" rx="2"><title>Handshake share of total TTFB p50: ${hsShare}%</title></rect>`,
     `<rect class="chart-bar-primary" x="${(plotX + hsW).toFixed(1)}" y="${shareY}" width="${srvW.toFixed(1)}" height="${shareH}" rx="2"><title>Server after TLS share of total TTFB p50: ${srvShare.toFixed(1)}%</title></rect>`,
-    `<text class="chart-text-muted" x="${plotX}" y="${shareY + shareH + 15}">Handshake p50 ${esc(handshake.p50)} ms (${esc(share.p50)}%)</text>`,
-    `<text class="chart-text-muted" x="${plotX + plotW}" y="${shareY + shareH + 15}" text-anchor="end">Server after TLS p50 ${esc(server.p50)} ms (${srvShare.toFixed(1)}%)</text>`,
+    `<text class="chart-text-muted" x="${plotX}" y="${shareY + shareH + 17}">Handshake p50 ${esc(handshake.p50)} ms (${esc(share.p50)}%)</text>`,
+    `<text class="chart-text-muted" x="${plotX + plotW}" y="${shareY + shareH + 17}" text-anchor="end">Server after TLS p50 ${esc(server.p50)} ms (${srvShare.toFixed(1)}%)</text>`,
   );
-  const quantTop = 106;
-  const rowH = 58;
+
+  const quantTop = 114;
+  const rowH = 54;
   const maxMs = 1400;
   const metrics = [
-    { row: total, label: 'Total TTFB', cls: 'chart-bar-primary' },
-    { row: server, label: 'Server after TLS', cls: 'chart-bar-muted' },
-    { row: handshake, label: 'DNS+TCP+TLS', cls: 'chart-bar-warn' },
+    {
+      row: total,
+      label: 'Total TTFB',
+      barClass: 'chart-bar-total',
+      colorVar: 'var(--ink-soft)',
+    },
+    {
+      row: server,
+      label: 'Server after TLS',
+      barClass: 'chart-bar-primary',
+      colorVar: 'var(--chart-primary)',
+    },
+    {
+      row: handshake,
+      label: 'DNS+TCP+TLS',
+      barClass: 'chart-bar-warn',
+      colorVar: 'var(--chart-warn)',
+    },
   ];
+
+  const axisY = quantTop + metrics.length * rowH + 6;
   parts.push(
-    `<text class="chart-text" x="0" y="${quantTop - 10}">Quantiles (n=138)</text>`,
-    `<text class="chart-text-muted" x="${valueX}" y="${quantTop - 10}">p50 / p75 / p90</text>`,
-  );
-  metrics.forEach((metric, index) => {
-    const rowY = quantTop + index * rowH;
-    parts.push(`<text class="chart-text" x="0" y="${rowY + 22}">${esc(metric.label)}</text>`);
-    ['p50', 'p75', 'p90'].forEach((quantile, qIndex) => {
-      const value = Number.parseFloat(metric.row[quantile]);
-      const barW = (Math.min(value, maxMs) / maxMs) * plotW;
-      const y = rowY + 2 + qIndex * 14;
-      const opacity = [1, 0.66, 0.36][qIndex];
-      parts.push(
-        `<rect class="${metric.cls}" x="${plotX}" y="${y}" width="${barW.toFixed(1)}" height="10" rx="2" fill-opacity="${opacity}"><title>${esc(metric.label)} ${quantile}: ${value} ms</title></rect>`,
-      );
-    });
-    parts.push(
-      `<text class="chart-text-muted" x="${plotX}" y="${rowY + 52}">p50 ${esc(metric.row.p50)} · p75 ${esc(metric.row.p75)} · p90 ${esc(metric.row.p90)} ms</text>`,
-    );
-  });
-  const axisY = quantTop + metrics.length * rowH + 4;
-  parts.push(
-    `<line class="chart-axis" x1="${plotX}" y1="${axisY}" x2="${plotX + plotW}" y2="${axisY}"></line>`,
+    `<text class="chart-text" x="0" y="${quantTop - 12}" font-weight="650">Quantiles (n=138)</text>`,
+    `<text class="chart-text-muted" x="${valueX}" y="${quantTop - 12}">p50 / p75 / p90</text>`,
   );
   for (const tick of [0, 350, 700, 1050, 1400]) {
     const x = plotX + (tick / maxMs) * plotW;
     parts.push(
-      `<line class="chart-grid" x1="${x.toFixed(1)}" y1="${axisY}" x2="${x.toFixed(1)}" y2="${axisY + 5}"></line>`,
-      `<text class="chart-text-muted" x="${x.toFixed(1)}" y="${axisY + 18}" text-anchor="middle">${tick} ms</text>`,
+      `<line class="chart-grid" aria-hidden="true" x1="${x.toFixed(1)}" y1="${quantTop - 4}" x2="${x.toFixed(1)}" y2="${axisY}"></line>`,
     );
   }
-  const height = axisY + 30;
+
+  const fmtRound = (val) => String(Math.round(Number.parseFloat(val)));
+
+  metrics.forEach((metric, index) => {
+    const rowY = quantTop + index * rowH;
+    const centerY = rowY + 22;
+    const p50 = Number.parseFloat(metric.row.p50);
+    const p75 = Number.parseFloat(metric.row.p75);
+    const p90 = Number.parseFloat(metric.row.p90);
+    const x50 = plotX + (Math.min(p50, maxMs) / maxMs) * plotW;
+    const x75 = plotX + (Math.min(p75, maxMs) / maxMs) * plotW;
+    const x90 = plotX + (Math.min(p90, maxMs) / maxMs) * plotW;
+    const dSize = 6;
+    const diamondPoints = `${x75.toFixed(1)},${(centerY - dSize).toFixed(1)} ${(x75 + dSize).toFixed(1)},${centerY.toFixed(1)} ${x75.toFixed(1)},${(centerY + dSize).toFixed(1)} ${(x75 - dSize).toFixed(1)},${centerY.toFixed(1)}`;
+    const readout = `${fmtRound(metric.row.p50)} / ${fmtRound(metric.row.p75)} / ${fmtRound(metric.row.p90)} ms`;
+
+    parts.push(
+      `<text class="chart-text" x="0" y="${centerY + 4}">${esc(metric.label)}</text>`,
+      `<line class="chart-whisker" x1="${x50.toFixed(1)}" y1="${centerY}" x2="${x90.toFixed(1)}" y2="${centerY}" aria-hidden="true"></line>`,
+      `<rect class="${metric.barClass}" x="${plotX}" y="${centerY - 6}" width="${(x50 - plotX).toFixed(1)}" height="12" rx="2"><title>${esc(metric.label)} p50: ${metric.row.p50} ms</title></rect>`,
+      `<polygon points="${diamondPoints}" fill="${metric.colorVar}" stroke="var(--surface)" stroke-width="1.5"><title>${esc(metric.label)} p75: ${metric.row.p75} ms</title></polygon>`,
+      `<circle cx="${x90.toFixed(1)}" cy="${centerY}" r="5" fill="var(--surface)" stroke="${metric.colorVar}" stroke-width="2.5"><title>${esc(metric.label)} p90: ${metric.row.p90} ms</title></circle>`,
+      `<text class="chart-text mono" x="${valueX}" y="${centerY + 4}">${esc(readout)}</text>`,
+    );
+  });
+
+  parts.push(
+    `<line class="chart-axis" aria-hidden="true" x1="${plotX}" y1="${axisY}" x2="${plotX + plotW}" y2="${axisY}"></line>`,
+  );
+  for (const tick of [0, 350, 700, 1050, 1400]) {
+    const x = plotX + (tick / maxMs) * plotW;
+    parts.push(
+      `<text class="chart-text-muted" x="${x.toFixed(1)}" y="${axisY + 19}" text-anchor="middle">${tick} ms</text>`,
+    );
+  }
+  const height = axisY + 34;
   return figureBlock({
     id: 'chart-timing',
     title: 'TTFB timing breakdown: handshake share and quantiles',
-    desc: 'Stacked bar showing handshake at 38.4 percent of median total TTFB and server after TLS at 61.6 percent, plus horizontal quantile bars for total TTFB (p50 587 ms), server after TLS (p50 393 ms) and DNS plus TCP plus TLS handshake (p50 177 ms).',
+    desc: 'Stacked bar showing handshake at 38.4 percent of median total TTFB and server after TLS at 61.6 percent, plus solid-opacity bullet quantile plots (0 to p50 bar, p50 to p90 whisker, p75 diamond, p90 ring) for Total TTFB (587 / 861 / 1347 ms), Server after TLS (393 / 573 / 1007 ms), and DNS+TCP+TLS (177 / 249 / 416 ms).',
     width,
     height,
-    content: parts.join('\n    '),
+    content: parts.join('\n      '),
     legend: [
+      ['swatch-total', 'Total TTFB'],
+      ['swatch-primary', 'Server after TLS'],
       ['swatch-warn', 'DNS+TCP+TLS handshake'],
-      ['swatch-primary', 'Total TTFB / server after TLS'],
-      ['swatch-muted', 'Server stage quantiles'],
+      ['swatch-diamond', 'p75 marker'],
+      ['swatch-ring', 'p90 marker'],
     ],
-    note: 'n=138 v3-200 responses. The share bar uses the median per-site handshake share (38.4%); stage medians (177 ms + 393 ms) do not sum to the total median (587 ms) because medians are per stage. Quantile bars use a 0–1,400 ms scale; maxima were total 9,785 ms, server 9,432 ms, handshake 1,274 ms.',
+    note: 'n=138 v3-200 responses. Every bar and marker renders at 100% solid opacity (>= 3.5:1 contrast in light and dark modes). Exact CSV quantiles: Total TTFB 587.0 / 861.0 / 1347.1 ms; Server after TLS 393.0 / 572.5 / 1007.2 ms; DNS+TCP+TLS 177.0 / 249.0 / 415.8 ms (maxima: 9,785 / 9,432 / 1,274 ms).',
   });
 }
 
@@ -427,11 +511,11 @@ function buildDefectTable() {
 
 function pipelineSvg() {
   const boxes = [
-    { title: 'Target', sub: 'URL, domain or site file' },
+    { title: 'Target', sub: 'URL, JSON, or ./dist dir' },
     { title: 'SSRF Guard', sub: 'validate · resolve · pin · ≤10 req' },
     { title: 'Checker v3', sub: '20 checks · 10 bots · /llms.txt' },
     { title: 'Truthful Verdicts', sub: 'PASS · WARN · FAIL · UNKNOWN · N/A' },
-    { title: 'Outputs', sub: 'CLI · diff · SARIF · GitHub · MCP' },
+    { title: 'Outputs', sub: 'CLI · diff · HTML · SARIF · MCP' },
   ];
   const boxW = 200;
   const boxH = 88;
@@ -443,138 +527,193 @@ function pipelineSvg() {
     const fill = index === 1 ? 'var(--accent-soft)' : 'var(--surface)';
     const stroke = index === 1 ? 'var(--accent)' : 'var(--rule-strong)';
     parts.push(
-      `<rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="10" fill="${fill}" stroke="${stroke}"></rect>`,
-      `<text x="${x + 14}" y="${y + 22}" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="var(--muted)">0${index + 1}</text>`,
-      `<text x="${x + boxW / 2}" y="${y + 46}" text-anchor="middle" font-size="14" font-weight="750" fill="var(--ink)">${esc(box.title)}</text>`,
-      `<text x="${x + boxW / 2}" y="${y + 68}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(box.sub)}</text>`,
+      `<rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="1.3"></rect>`,
+      `<text x="${x + 14}" y="${y + 22}" font-family="ui-monospace, Consolas, monospace" font-size="11.5" fill="var(--muted)">0${index + 1}</text>`,
+      `<text x="${x + boxW / 2}" y="${y + 47}" text-anchor="middle" font-size="14" font-weight="750" fill="var(--ink)">${esc(box.title)}</text>`,
+      `<text x="${x + boxW / 2}" y="${y + 69}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(box.sub)}</text>`,
     );
     if (index < boxes.length - 1) {
       const arrowX = x + boxW + 3;
       const arrowEnd = arrowX + gap - 6;
       parts.push(
-        `<line x1="${arrowX}" y1="${y + boxH / 2}" x2="${arrowEnd - 6}" y2="${y + boxH / 2}" stroke="var(--rule-strong)" stroke-width="1.5"></line>`,
-        `<polygon points="${arrowEnd - 7},${y + boxH / 2 - 5} ${arrowEnd},${y + boxH / 2} ${arrowEnd - 7},${y + boxH / 2 + 5}" fill="var(--rule-strong)"></polygon>`,
+        `<line aria-hidden="true" x1="${arrowX}" y1="${y + boxH / 2}" x2="${arrowEnd - 6}" y2="${y + boxH / 2}" stroke="var(--rule-strong)" stroke-width="1.6"></line>`,
+        `<polygon aria-hidden="true" points="${arrowEnd - 7},${y + boxH / 2 - 5} ${arrowEnd},${y + boxH / 2} ${arrowEnd - 7},${y + boxH / 2 + 5}" fill="var(--rule-strong)"></polygon>`,
       );
     }
   });
-  return `<svg viewBox="0 0 1120 176" role="img" aria-labelledby="pipeline-title-svg pipeline-desc-svg" preserveAspectRatio="xMidYMid meet">
-    <title id="pipeline-title-svg">CrawlVet architecture pipeline</title>
-    <desc id="pipeline-desc-svg">Five stages: Target, SSRF Guard with at most 10 requests, Checker v3, Truthful Verdicts, and Outputs for CLI, diff, SARIF, GitHub and MCP.</desc>
-    ${parts.join('\n    ')}
-  </svg>`;
+  return figureBlock({
+    id: 'pipeline-svg',
+    title: 'CrawlVet execution pipeline',
+    desc: 'Five stages: Target, SSRF Guard with at most 10 requests, Checker v3, Truthful Verdicts, and Outputs for CLI, diff, portable HTML, SARIF, and MCP.',
+    width: 1120,
+    height: 176,
+    wide: true,
+    content: parts.join('\n      '),
+    note: 'The same checker and diff packages power the CLI, node24 GitHub Action, and 6-tool read-only MCP server. The browser workbench runs 100% locally with zero network requests.',
+  });
 }
+
+const HOME_DIRECT_ANSWER =
+  'CrawlVet is a free, MIT-licensed technical site checker that audits HTTP, crawl, indexing, robots.txt AI crawlers, /llms.txt, ads.txt, and metadata before and after deployments. It runs 20 deterministic checks over at most 10 SSRF-safe GET requests without JavaScript, cookies, accounts, or telemetry, separating real regressions from coverage loss across CLI, GitHub Action, portable HTML, and read-only MCP.';
+
+const COMPARE_DIRECT_ANSWER =
+  'The CrawlVet offline report comparator diffs two CheckReport v3 JSON snapshots locally in your browser with zero uploads, zero network fetches, and zero browser storage. It separates real regressions from COVERAGE_LOST, filters check, page, and 10-bot changes live in the Diff Explorer, copies PR/Slack Markdown summaries, previews sandboxed zero-JS HTML reports, and decodes BOM files cleanly.';
+
+const ROBOTS_DIRECT_ANSWER =
+  'The CrawlVet robots.txt 10-bot debugger simulates Googlebot, AdsBot-Google, Mediapartners-Google, OAI-SearchBot, ChatGPT-User, PerplexityBot, Google-Extended, GPTBot, ClaudeBot, and CCBot offline in your browser using the exact @crawlvet/checker engine. Click any bot-by-path cell to inspect the winning directive, line number, matched User-agent group, special-bot wildcard-ignore rules, four presets, and one-click crawlvet.config.json expect.robots export.';
+
+const ADS_DIRECT_ANSWER =
+  'The CrawlVet ads.txt validator lints IAB Tech Lab ads.txt 1.1 syntax and structural hygiene locally in your browser with zero uploads or network fetches. It verifies DIRECT and RESELLER seller records, 16-digit Google pub- IDs, directives, placeholders, and duplicate or conflicting lines, strips UTF-8 BOM headers, jumps to flagged lines, and exports requiredLines config JSON.';
+
+const CONFIG_BUILDER_DIRECT_ANSWER =
+  'The CrawlVet Config and CI Builder generates schema-validated crawlvet.config.json v1 policies, minimal-permission GitHub Actions workflows on shivammodiin/crawlvet@v1, and ready-to-run npx crawlvet@1.0.0 CLI commands offline in your browser with zero uploads. Powered by @crawlvet/core validateConfig, it enforces canonical hosts, indexable paths, 10-bot robots rules, ads.txt seller lines, reasoned ignores, and exit thresholds automatically.';
+
+const PLAYBOOKS_DIRECT_ANSWER =
+  'CrawlVet ships 20 rollback-ready remediation playbooks mapped 1:1 to every v3 check (CV001 through CV020) across Crawl and Indexing, Monetization and Ad Stack, Security and Transport, and Performance and Metadata. Generated directly from @crawlvet/playbooks, each entry lists why it matters, Generic, WordPress, and Cloudflare fix steps, the expected re-check signal, verification window, and rollback step.';
+
+const STUDY_DIRECT_ANSWER =
+  'On December 26, 2026, CrawlVet ran an aggregate-only static-HTTP crawl across 200 Tranco ZZ79G websites (four 50-site cohorts, zero domains named, max 10 GETs per site). Valid Markdown /llms.txt reached 70.0% in SaaS versus 14.0% in publishers (32.0% overall), WAF-class blocks hit 46.0% of e-commerce, HTTP 402 was 0/200, and DNS+TCP+TLS averaged 38.4% median TTFB share.';
 
 const PERSONAS = [
   {
-    id: 'frontend',
-    label: 'Frontend / Next.js',
-    title: 'Check a preview before you ship',
-    command: 'npx crawlvet@1.0.0 check http://127.0.0.1:3000 --allow-local --profile auto',
+    id: 'frontend-ci',
+    label: 'Frontend / CI',
+    title: 'Gate PR previews and static build directories',
+    command:
+      'npx crawlvet@1.0.0 check ./dist --base-url https://example.com --fail-on fail --format html --out report.html',
+    ctaLabel: 'Generate CI YAML in Config Builder →',
+    ctaHref: '/config-builder/',
     outcome: [
-      'Loopback targets work only with --allow-local; HTTP is expected in local mode.',
-      'Canonicalization and HTTPS/HSTS checks return NOT_APPLICABLE for loopback instead of false failures.',
-      'Point at a hosted preview URL and drop the flag to test the real edge path.',
+      'Audit static build folders (./dist) completely offline (observationMode: local-files, 0 network requests) or check loopback previews with --allow-local.',
+      'GitHub Action shivammodiin/crawlvet@v1 runs natively on node24 with optional opt-in PR comments (comment-on-pr: true) and SARIF 2.1.0 Code Scanning.',
+      'Deterministic exit codes: 0 clean, 1 runtime error, 2 usage/config error, 3 policy threshold triggered.',
     ],
   },
   {
-    id: 'wordpress',
+    id: 'wordpress-agencies',
     label: 'WordPress / Agencies',
-    title: 'Give clients fixes with rollback steps',
+    title: 'Deliver branded zero-JS client reports with rollback steps',
     command:
-      'npx crawlvet@1.0.0 check https://example.com --profile publisher --explain --format markdown',
+      'npx crawlvet@1.0.0 diff before.json after.json --title "Client Update" --notes "After plugin patch" --fail-on regression --format html --out diff.html',
+    ctaLabel: 'Try WordPress Plugin Update Demo in /compare/ →',
+    ctaHref: '/compare/#example=wordpress-plugin-update',
     outcome: [
-      'The publisher profile activates ads.txt checks 8, 9 and 16 even without detected ad scripts.',
-      '--explain prints why each attention item matters, the expected signal and a rollback hint.',
-      'Playbooks include WordPress, Cloudflare and generic steps with a T+3, T+7 or T+14 re-check window.',
+      'Capture a baseline before plugin, theme, or CDN updates, then diff immediately after purging cache.',
+      'Custom --title and --notes embed cleanly into portable zero-JS HTML reports (0 <script>, 0 external assets) you can email or attach to tickets.',
+      'Every attention item links to WordPress, Cloudflare, and generic fix playbooks with rollback steps and T+3 to T+14 re-check windows.',
     ],
   },
   {
-    id: 'seo',
+    id: 'tech-seo',
     label: 'Tech SEOs',
-    title: 'Separate regressions from lost coverage',
+    title: 'Diff live URLs or snapshots without hiding coverage loss',
     command:
-      'npx crawlvet@1.0.0 check https://example.com --format json --out after.json && npx crawlvet@1.0.0 diff before.json after.json --fail-on regression',
+      'npx crawlvet@1.0.0 diff https://staging.example.com https://example.com --allow-target-mapping --fail-on regression',
+    ctaLabel: 'Open Offline /compare/ Workbench →',
+    ctaHref: '/compare/',
     outcome: [
-      'Each CheckReport v3 carries 20 statuses with evidence, the 10-bot robots.txt matrix, /llms.txt status and timing.',
-      'Diffs classify REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED and NOT_COMPARABLE.',
-      '--fail-on regression exits 3 for REGRESSION or COVERAGE_LOST; lost coverage is never shown as a recovery.',
+      'crawlvet diff accepts two saved JSON snapshots, two live URLs, mixed JSON + URL, or two build directories — with --save-before and --save-after.',
+      'Every check classifies cleanly into REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED, or NOT_COMPARABLE.',
+      'WAF challenges and timeouts stay UNKNOWN; COVERAGE_LOST is never disguised as a recovery and unresolved prior FAILs stay flagged.',
     ],
   },
   {
-    id: 'aidocs',
+    id: 'ai-docs',
     label: 'AI / Docs',
-    title: 'Know what AI crawlers are told',
-    command: 'npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/docs,/api --format markdown',
-    outcome: [
-      'Ten bots grouped into Search & Ad, AI Search and AI Training with per-path decisions.',
-      'Exact product-token group first, else the * group; longest match wins and Allow wins ties.',
-      '/llms.txt is optional and non-scored: valid_markdown, 404, soft_404_html, waf, paywall, error, skipped_budget or not_checked.',
-    ],
-  },
-  {
-    id: 'publishers',
-    label: 'Publishers / AdOps',
-    title: 'Lint the ad stack without guessing',
-    command: 'npx crawlvet@1.0.0 ads ./public/ads.txt --format json',
-    outcome: [
-      'Structural ads.txt lint: DIRECT and RESELLER counts, directive checks and line-numbered issues.',
-      'Checks 8, 9 and 16 are gated on monetization signals or the publisher profile — not applicable sites stay NOT_APPLICABLE.',
-      'Checks 10 and 11 report UNKNOWN with reason js when raw HTML lacks ad or analytics markers.',
-    ],
-  },
-  {
-    id: 'devops',
-    label: 'DevOps / SRE',
-    title: 'Gate deploys with deterministic exit codes',
+    title: 'Debug exact winning robots.txt rules and /llms.txt format',
     command:
-      'npx crawlvet@1.0.0 check https://example.com --format sarif --out crawlvet.sarif --fail-on fail',
+      'npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/docs,/api --explain --format markdown',
+    ctaLabel: 'Open 10-Bot robots.txt Debugger →',
+    ctaHref: '/robots-txt-checker/',
     outcome: [
-      'Exit codes: 0 clean or below threshold, 1 runtime error, 2 usage error, 3 threshold triggered.',
-      'SARIF 2.1.0, GitHub workflow annotations and a Markdown step summary from one check run.',
-      'The node24 GitHub Action supports check and diff modes with json-file, html-file and sarif-file outputs.',
+      '--explain prints the exact winning directive, line number, matched User-agent group, and AdsBot-Google / Mediapartners-Google special-case wildcard ignore.',
+      'Evaluates 10 bots across Search & Ad, AI Search (OAI-SearchBot, ChatGPT-User, PerplexityBot), and AI Training (Google-Extended, GPTBot, ClaudeBot, CCBot).',
+      'Classifies /llms.txt as an optional, non-scored Markdown check (Google Search ignores llms.txt for ranking).',
     ],
   },
   {
-    id: 'agents',
-    label: 'AI Coding Agents',
-    title: 'Call read-only tools over MCP',
-    command: 'npx -y crawlvet-mcp@1.0.0',
+    id: 'publishers-adops',
+    label: 'Publishers / AdOps',
+    title: 'Protect ads.txt seller lines without false positives',
+    command: 'npx crawlvet@1.0.0 ads ./public/ads.txt --format json',
+    ctaLabel: 'Open Offline ads.txt Validator →',
+    ctaHref: '/ads-txt-checker/',
     outcome: [
-      'Five read-only tools: check_url, diff_reports, check_robots_ai, check_ads_txt and get_fix_playbook.',
-      'allowLocal is permanently forbidden in crawlvet-mcp; only public http(s) targets are accepted.',
-      'Responses are compact JSON capped under 6,400 characters (under 2,000 tokens) including the envelope.',
+      'Structural IAB ads.txt 1.1 lint: DIRECT/RESELLER counts, directives, Google pub-16-digit checks, placeholder detection, and duplicate/conflicting records.',
+      'Enforce mandatory seller lines in CI with expect.adsTxt.requiredLines in crawlvet.config.json.',
+      'Checks 8, 9, and 16 activate only on publisher profiles or detected ad signals, eliminating false warnings on non-monetized sites.',
+    ],
+  },
+  {
+    id: 'mcp-agents',
+    label: 'MCP Coding Agents',
+    title: 'Give Claude Code, Cursor, Codex, and OpenCode 6 read-only tools',
+    command: 'npx -y crawlvet-mcp@1.0.0',
+    ctaLabel: 'Browse 20 Rollback-Ready Playbooks →',
+    ctaHref: '/playbooks/',
+    outcome: [
+      'Six strictly read-only stdio tools: check_url (returns ephemeral snapshotId), diff_reports (v3 JSON or snapshotId), diff_urls, check_robots_ai (with explain: true), check_ads_txt, and get_fix_playbook.',
+      'SSRF connect-time IP pinning is permanently locked ON; allowLocal is rejected with JSON-RPC -32602.',
+      'Every response is compact JSON capped under 6,400 characters (< 2,000 tokens) to preserve agent context.',
     ],
   },
 ];
 
-const FAQ = [
+const HOME_FAQ = [
   {
-    q: 'How do I catch accidental noindex or canonical regressions in Next.js / Astro GitHub Actions PRs?',
-    a: 'Run shivammodiin/crawlvet@v1 against a loopback preview server with allow-local: "true", or save baseline and candidate JSON snapshots and run crawlvet diff before.json after.json --fail-on regression. Accidental noindex directives, off-origin canonicals, blocked search crawlers, and coverage loss exit with code 3 and upload portable HTML, JSON, and SARIF 2.1.0 artifacts.',
+    q: 'How do I catch accidental noindex or canonical regressions in Next.js or Astro GitHub Actions PRs?',
+    a: 'Run shivammodiin/crawlvet@v1 against a loopback preview server (allow-local: "true") or audit a static build directory offline with target: ./dist and base-url: https://example.com (0 network requests). You can also diff two snapshots or live URLs with crawlvet diff --fail-on regression so accidental noindex directives, off-origin canonicals, blocked search bots, and coverage loss exit with code 3.',
   },
   {
-    q: 'How do I check robots.txt for Googlebot, AdsBot-Google, OAI-SearchBot, GPTBot, and ClaudeBot offline?',
-    a: 'Run npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/docs --format markdown (or pipe via stdin with -), or paste the file into the offline /robots-txt-checker/ tool. It evaluates all 10 bots in three groups (search_ad, ai_search, ai_training) using exact product-token priority, longest match, and Allow tie-breaking.',
+    q: 'How does CrawlVet compare to paid SaaS SEO monitors like Little Warden, ContentKing, or Stillindexed?',
+    a: 'Paid SaaS monitors excel at 24/7 hosted polling, team alerting, and historical cloud dashboards. CrawlVet is MIT-licensed and free forever with zero accounts or database, purpose-built for CI/CD pull requests, local static builds (./dist), portable zero-JS HTML artifacts, SARIF 2.1.0 Code Scanning, and local stdio MCP coding agents.',
+  },
+  {
+    q: 'Can CrawlVet audit a static build directory like ./dist or ./out before deploying?',
+    a: 'Yes. Run npx crawlvet@1.0.0 check ./dist --base-url https://example.com to audit local HTML files, robots.txt, sitemap.xml, and ads.txt offline (observationMode: "local-files", requestsUsed: 0). Network-only checks such as HSTS and server TTFB honestly report NOT_APPLICABLE.',
+  },
+  {
+    q: 'Can crawlvet diff compare two live URLs directly without saving JSON files first?',
+    a: 'Yes. crawlvet diff accepts two JSON snapshots, two live URLs, mixed JSON + URL, or two build directories. Pass --allow-target-mapping when comparing staging against production, and optionally persist snapshots with --save-before and --save-after.',
+  },
+  {
+    q: 'How do I debug which exact robots.txt line allows or blocks Googlebot, AdsBot-Google, OAI-SearchBot, GPTBot, and ClaudeBot?',
+    a: 'Run npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/docs,/api --explain or use the offline /robots-txt-checker/ tool. Both share the exact same analyzer, showing the winning Allow/Disallow line number, matched User-agent group, wildcard-override warnings, and AdsBot-Google/Mediapartners-Google special-case wildcard ignore behavior.',
   },
   {
     q: 'Why does CrawlVet return UNKNOWN instead of FAIL when Cloudflare or Akamai challenges a request?',
-    a: 'HTTP 202, 403, 429, or 503 challenge pages hide the underlying origin page from a static non-JS client. Marking them UNKNOWN with reason waf avoids fabricating a PASS or falsely claiming your origin broke; in diffs, observed -> UNKNOWN reports COVERAGE_LOST rather than a recovery.',
+    a: 'HTTP 202, 403, 429, or 503 challenge pages hide the origin response from a polite non-JS HTTP client. Reporting UNKNOWN with unknownReason: "waf" prevents false PASS verdicts or false origin alarms; in diffs, observed → UNKNOWN reports COVERAGE_LOST instead of a recovery.',
   },
   {
-    q: 'How do I verify a WordPress plugin or theme update without a SaaS monitoring account?',
-    a: 'Save a baseline with npx crawlvet@1.0.0 check https://example.com --profile publisher --format json --out before.json, apply one update, run the same check to after.json, then run crawlvet diff before.json after.json --fail-on regression --format html --out diff.html. The publisher profile enables ads.txt checks 8, 9, and 16 and prints rollback hints via --explain or crawlvet playbook.',
+    q: 'How do I verify a WordPress plugin or theme update and hand a clean report to a client?',
+    a: 'Capture a baseline with npx crawlvet@1.0.0 check https://example.com --profile publisher --format json --out before.json, apply updates, then run crawlvet diff before.json https://example.com --profile publisher --title "Client Update" --notes "After plugin patch" --format html --out diff.html. The zero-JS HTML file opens offline with zero external requests.',
   },
   {
-    q: 'Can CrawlVet run against http://localhost:3000 in CI without weakening SSRF protection?',
-    a: 'Yes on the CLI only: pass --allow-local to check or robots (or allow-local: "true" in the GitHub Action). Loopback hosts (localhost, 127.0.0.1, [::1]) are permitted while RFC1918 private, link-local, metadata (169.254.169.254), and reserved ranges stay blocked. crawlvet.config.json cannot enable allowLocal, and crawlvet-mcp rejects allowLocal permanently with JSON-RPC -32602.',
+    q: 'Can CrawlVet test http://127.0.0.1:3000 in CI without weakening SSRF protection?',
+    a: 'Yes on the CLI only: pass --allow-local (or allow-local: "true" in the GitHub Action) to permit loopback hosts (localhost, 127.0.0.1, [::1]) while RFC1918 private, link-local, cloud metadata (169.254.169.254), and reserved ranges stay blocked. crawlvet.config.json cannot enable allowLocal, and crawlvet-mcp rejects allowLocal permanently with JSON-RPC -32602.',
   },
   {
     q: 'How do I connect CrawlVet to Claude Code, Cursor, Codex CLI, or OpenCode via MCP?',
-    a: 'Register the local stdio server crawlvet-mcp@1.0.0 (registry name io.github.shivammodiin/crawlvet) with command "npx" and args ["-y", "crawlvet-mcp@1.0.0"] in .mcp.json, .cursor/mcp.json, claude_desktop_config.json, ~/.codex/config.toml, or opencode.json. It exposes 5 read-only tools with SSRF protection locked on and compact JSON responses under 6,400 chars.',
+    a: 'Register the local stdio server crawlvet-mcp@1.0.0 (registry name io.github.shivammodiin/crawlvet) with command "npx" and args ["-y", "crawlvet-mcp@1.0.0"]. It exposes 6 read-only tools — check_url (with ephemeral snapshotId), diff_reports, diff_urls, check_robots_ai (with explain: true), check_ads_txt, and get_fix_playbook — all capped under 6,400 chars.',
   },
   {
     q: 'Does CrawlVet execute JavaScript or measure Core Web Vitals?',
-    a: 'No. CrawlVet sends read-only HTTP GET requests without JavaScript execution, cookies, or a browser engine. Client-rendered ad scripts, analytics tags, and CMPs stay UNKNOWN with reason js, and check 18 measures post-TLS server TTFB rather than LCP, CLS, or INP. Use Lighthouse or Playwright for rendered DOM and Core Web Vitals.',
+    a: 'No. CrawlVet sends polite read-only HTTP GET requests without JavaScript execution, cookies, or a headless browser. Client-rendered ad scripts, analytics tags, and CMPs stay UNKNOWN with reason js, and check #18 measures post-TLS server TTFB rather than LCP, CLS, or INP. Pair CrawlVet with Lighthouse or Playwright for rendered DOM and Core Web Vitals.',
+  },
+];
+
+const STUDY_FAQ = [
+  {
+    q: 'Why did /llms.txt adoption reach 70.0% in SaaS/dev-docs but only 14.0% in publishers?',
+    a: 'In the December 26, 2026 Tranco ZZ79G 200-site snapshot, developer-focused documentation sites frequently published plain Markdown at /llms.txt (35/50 = 70.0%), while curated publishers served it on 7/50 (14.0%) and linked to it from only 6/138 (4.35%) v3-200 homepages overall. Existence alone does not prove model consumption or ranking impact.',
+  },
+  {
+    q: 'Did adding Accept and Accept-Language headers improve Cloudflare HTTP 200 survival?',
+    a: 'No. Across the 85 Cloudflare-fronted sites in the study, clean HTTP 200 survival moved from 57/85 (67.06%) in v2 to 56/85 (65.88%) in v3 (net −1 site, −1.18 percentage points). Only 1/200 sites overall moved directly from a WAF status to HTTP 200 (an Akamai-fronted site).',
+  },
+  {
+    q: 'Why are third-party domain names excluded from the CSV datasets?',
+    a: 'CrawlVet publishes aggregate-only study counts by design so teams can cite real industry baselines without shaming individual site operators or conflating single-IP observations with operator intent.',
   },
 ];
 
@@ -619,55 +758,64 @@ function homeBody() {
         <ul>
           ${persona.outcome.map((line) => `<li>${esc(line)}</li>`).join('\n          ')}
         </ul>
+        <a class="btn btn-small" href="${link(persona.ctaHref)}">${esc(persona.ctaLabel)}</a>
       </div>`,
   ).join('\n      ');
 
   return `<section class="hero">
     <div class="hero-copy">
-      <span class="eyebrow">Technical site checks · Portable HTML · Offline compare · CI</span>
+      <span class="eyebrow">Technical site checks · Portable HTML · Offline compare · CI &amp; MCP</span>
       <h1>See what crawlers, ad buyers and AI agents actually get.</h1>
-      <p class="lede">CrawlVet runs 20 polite, SSRF-safe checks against a public URL or local preview — at most 10 GET requests, portable zero-JS HTML reports, offline before/after diffing, and PR preview checks. Free forever (₹0/month), zero accounts, zero telemetry.</p>
-      <p class="lede">Verdicts stay honest: UNKNOWN is never promoted to PASS, WAF blocks are labeled, and every diff tells coverage loss from improvement.</p>
+      <p class="lede">${esc(HOME_DIRECT_ANSWER)}</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="${link('/compare/')}">Try Offline /compare/ Workbench →</a>
+        <a class="btn" href="${link('/config-builder/')}">Build Config &amp; CI YAML</a>
+        <a class="btn" href="${link('/study/200-site-crawler-report/')}">Read 200-Site Study</a>
+      </div>
       <div data-copy-wrap>
         <div class="copy-box">
-          <code>npx crawlvet check https://example.com</code>
-          <button class="btn btn-primary" type="button" data-copy-value="npx crawlvet check https://example.com">Copy command</button>
+          <code>npx crawlvet@1.0.0 check https://example.com</code>
+          <button class="btn" type="button" data-copy-value="npx crawlvet@1.0.0 check https://example.com">Copy command</button>
         </div>
         <p class="copy-status" role="status" aria-live="polite"></p>
       </div>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="${link('/compare/')}">Compare two JSON snapshots</a>
-        <a class="btn" href="${link('/examples/report.html')}">View sample HTML report</a>
-        <a class="btn" href="${link('/robots-txt-checker/')}">Try the robots.txt checker</a>
-        <a class="btn" href="${link('/study/200-site-crawler-report/')}">Read the 200-site study</a>
-        <a class="btn" href="${link('/playbooks/')}">Browse fix playbooks</a>
-      </div>
-      <p class="small muted">Node.js 22+ · MIT · ₹0/month · Zero accounts · Read-only GETs · Loopback checks need <code>--allow-local</code> on the CLI only.</p>
+      <p class="small muted">Node.js 22+ · MIT · ₹0/month · Zero accounts · <a href="${link('/examples/report.html')}">Inspect sample zero-JS HTML report (39.9 KB)</a></p>
     </div>
-    <aside class="hero-aside" aria-label="At a glance">
-      <h2>At a glance</h2>
+    <aside class="hero-aside" aria-label="CrawlVet contract at a glance">
+      <h2>Contract at a glance</h2>
       <div class="stat-grid">
-        <div class="stat"><span class="stat-value">20</span><span class="stat-label">deterministic checks in v3</span></div>
-        <div class="stat"><span class="stat-value">10</span><span class="stat-label">robots.txt bots in the matrix</span></div>
+        <div class="stat"><span class="stat-value">20</span><span class="stat-label">deterministic checks (v3)</span></div>
+        <div class="stat"><span class="stat-value">10</span><span class="stat-label">robots.txt bots simulated</span></div>
         <div class="stat"><span class="stat-value">≤10</span><span class="stat-label">GET requests per run</span></div>
         <div class="stat"><span class="stat-value">0</span><span class="stat-label">telemetry or accounts</span></div>
       </div>
-      <p class="small muted" style="margin-top: 0.9rem">Five verification statuses: PASS, WARN, FAIL, UNKNOWN and NOT_APPLICABLE.</p>
-      <p class="small muted">Portable HTML reports · offline /compare/ · node24 GitHub Action · SARIF 2.1.0 · read-only MCP server.</p>
+      <div class="aside-sub">
+        <span class="aside-sub-title">Five truthful verdicts</span>
+        <div class="status-legend" aria-label="Verification status legend">
+          <span class="pill pill-ok">PASS</span>
+          <span class="pill pill-warn">WARN</span>
+          <span class="pill pill-danger">FAIL</span>
+          <span class="pill">UNKNOWN</span>
+          <span class="pill">N/A</span>
+        </div>
+      </div>
+      <div class="aside-sub">
+        <span class="aside-sub-title">CI exit-code contract</span>
+        <ul class="exit-code-list">
+          <li><code>0</code> Clean / below threshold</li>
+          <li><code>1</code> Runtime error</li>
+          <li><code>2</code> Invalid usage / config</li>
+          <li><code>3</code> Policy threshold triggered</li>
+        </ul>
+      </div>
     </aside>
   </section>
 
   <section aria-labelledby="pipeline-section-title">
     <span class="eyebrow">Architecture</span>
-    <h2 id="pipeline-section-title">One bounded pipeline, from URL to evidence</h2>
-    <p class="lede">Every run validates the target, pins the connection to a screened public address, spends at most 10 GET requests, then turns observed bytes into deterministic statuses.</p>
-    <figure class="figure-wrap figure-wide">
-      ${pipelineSvg()}
-      <figcaption>
-        <div class="figure-title">CrawlVet pipeline</div>
-        <p class="figure-note">The same checker library powers the CLI, the GitHub Action and the read-only MCP server. The browser tools on this site run separately and stay fully offline.</p>
-      </figcaption>
-    </figure>
+    <h2 id="pipeline-section-title">One bounded pipeline, from URL or ./dist to evidence</h2>
+    <p class="lede">Every live check validates the target, pins connect-time DNS resolution to a screened public IP, spends at most 10 GET requests, and emits deterministic verdicts.</p>
+    ${pipelineSvg()}
   </section>
 
   <section aria-labelledby="personas-title">
@@ -682,61 +830,155 @@ function homeBody() {
   </section>
 
   <section aria-labelledby="tools-title">
-    <span class="eyebrow">Free offline tools</span>
-    <h2 id="tools-title">Four tools that run 100% in your browser</h2>
+    <span class="eyebrow">Free offline workbench</span>
+    <h2 id="tools-title">Five tools that run 100% locally in your browser</h2>
     <div class="grid grid-2">
       <a class="card card-link" href="${link('/compare/')}">
         <span class="pill pill-ok">Offline · Zero uploads</span>
         <h3>Compare two JSON snapshots</h3>
-        <p class="muted">Drop before.json and after.json to separate regressions from coverage loss, preview a sandboxed zero-JS HTML report and download it locally. Includes 3 instant synthetic scenarios and BOM-safe JSON reading.</p>
-        <span class="more">Compare reports →</span>
+        <p class="muted">Drop before.json and after.json to filter regressions vs coverage loss in the Diff Explorer, copy PR/Slack Markdown summaries, preview sandboxed zero-JS HTML, and download locally. Includes 4 instant synthetic demos.</p>
+        <span class="more">Open /compare/ workbench →</span>
       </a>
       <a class="card card-link" href="${link('/robots-txt-checker/')}">
-        <span class="pill">Offline</span>
-        <h3>robots.txt 10-bot checker</h3>
-        <p class="muted">Simulate Googlebot, AdsBot-Google, Mediapartners-Google, OAI-SearchBot, ChatGPT-User, PerplexityBot, Google-Extended, GPTBot, ClaudeBot and CCBot per path. Longest match, Allow tie-break, warnings and sitemaps.</p>
-        <span class="more">Open the checker →</span>
+        <span class="pill">Offline · Shared engine</span>
+        <h3>robots.txt 10-bot debugger</h3>
+        <p class="muted">Inspect exact winning directives, line numbers, AdsBot-Google / Mediapartners-Google wildcard-ignore rules, 4 policy presets, and 1-click copy into crawlvet.config.json expect.robots.</p>
+        <span class="more">Open robots.txt debugger →</span>
       </a>
       <a class="card card-link" href="${link('/ads-txt-checker/')}">
         <span class="pill">Offline</span>
         <h3>ads.txt validator</h3>
-        <p class="muted">Check IAB ads.txt 1.1 structure: fields, DIRECT and RESELLER records, directives, Google publisher IDs, placeholder detection and duplicate or conflicting seller records.</p>
+        <p class="muted">Lint IAB ads.txt 1.1 syntax, jump directly to flagged line numbers, strip BOM characters automatically, and export valid seller lines into crawlvet.config.json expect.adsTxt.requiredLines.</p>
         <span class="more">Validate ads.txt →</span>
       </a>
-      <a class="card card-link" href="${link('/playbooks/')}">
-        <span class="pill">Reference</span>
-        <h3>Playbooks for all 20 checks</h3>
-        <p class="muted">Every check with why it matters, Generic, WordPress and Cloudflare steps, expected re-check signal, T+3 to T+14 window, and a rollback step.</p>
-        <span class="more">Browse playbooks →</span>
+      <a class="card card-link" href="${link('/config-builder/')}">
+        <span class="pill pill-ok">New · Live validator</span>
+        <h3>Config &amp; CI Builder</h3>
+        <p class="muted">Configure crawlvet.config.json v1 with live @crawlvet/core validation, 4 framework presets (Next.js, Astro ./dist, WordPress, Scheduled cron), and copy/download ready GitHub Actions YAML.</p>
+        <span class="more">Build config &amp; CI YAML →</span>
       </a>
     </div>
-    <p class="small muted" style="margin-top: 0.9rem">Want to inspect a standalone export first? <a href="${link('/examples/report.html')}">View sample HTML report</a> — zero JavaScript, zero external requests.</p>
+    <p class="small muted" style="margin-top: 0.9rem">Looking for remediation steps? <a href="${link('/playbooks/')}">Browse all 20 rollback-ready fix playbooks</a> or <a href="${link('/examples/report.html')}">view the 39.9 KB zero-JS sample HTML report</a>.</p>
   </section>
 
   <section aria-labelledby="study-highlights-title">
     <span class="eyebrow">Aggregate study · December 26, 2026</span>
     <h2 id="study-highlights-title">What 200 sites showed on December 26, 2026</h2>
-    <p class="lede">A bounded, read-only scan of 200 Tranco-ranked sites across publishers, SaaS/dev-docs, e-commerce and long-tail cohorts. Aggregate-only: zero third-party domains named.</p>
-    <div class="stat-grid">
-      <div class="stat"><span class="stat-value">64/200</span><span class="stat-label">served valid Markdown at /llms.txt (32.0%; SaaS 70.0% vs publishers 14.0%)</span></div>
-      <div class="stat"><span class="stat-value">42/200</span><span class="stat-label">returned a WAF-class status in v3 (21.0%; e-commerce 46.0%)</span></div>
-      <div class="stat"><span class="stat-value">0/200</span><span class="stat-label">returned HTTP 402, crawler-pricing or Content-Signal headers</span></div>
-      <div class="stat"><span class="stat-value">67.06% → 65.88%</span><span class="stat-label">Cloudflare HTTP 200 survival, v2 → v3 (−1.18 pts)</span></div>
-      <div class="stat"><span class="stat-value">38.4%</span><span class="stat-label">median share of total TTFB spent in DNS + TCP + TLS</span></div>
-      <div class="stat"><span class="stat-value">197/200</span><span class="stat-label">reports had partial coverage (3 complete)</span></div>
+    <p class="lede">A bounded, aggregate-only crawl of 200 Tranco-ranked sites (list ZZ79G) across publishers, SaaS/dev-docs, e-commerce, and random long-tail cohorts. Zero third-party domains named.</p>
+    <div class="grid grid-3">
+      <div class="proof-card">
+        <span class="proof-metric">64/200 (32.0%)</span>
+        <span class="proof-title">Valid Markdown at /llms.txt</span>
+        <p class="proof-detail">SaaS/dev-docs hit 70.0% (35/50) vs 14.0% (7/50) for publishers; only 6/138 (4.35%) v3-200 homepages linked to it.</p>
+      </div>
+      <div class="proof-card">
+        <span class="proof-metric">42/200 (21.0%)</span>
+        <span class="proof-title">WAF-class 403/429/202 in v3</span>
+        <p class="proof-detail">E-commerce returned WAF-class statuses on 46.0% (23/50) vs 4.0% (2/50) for SaaS/dev-docs.</p>
+      </div>
+      <div class="proof-card">
+        <span class="proof-metric">0/200 (0.0%)</span>
+        <span class="proof-title">HTTP 402 at homepage layer</span>
+        <p class="proof-detail">Zero homepages returned HTTP 402, crawler-price, PAYMENT-REQUIRED, or Content-Signal headers on Dec 26, 2026.</p>
+      </div>
+      <div class="proof-card">
+        <span class="proof-metric">67.06% → 65.88%</span>
+        <span class="proof-title">Cloudflare Accept header A/B</span>
+        <p class="proof-detail">57/85 to 56/85 (−1 site, −1.18 pts). Adding Accept + Accept-Language did not lift Cloudflare survival.</p>
+      </div>
+      <div class="proof-card">
+        <span class="proof-metric">38.4%</span>
+        <span class="proof-title">Median handshake share of TTFB</span>
+        <p class="proof-detail">DNS+TCP+TLS p50 was 177 ms of 587 ms total TTFB (server wait after TLS p50: 393 ms across n=138 v3-200 sites).</p>
+      </div>
+      <div class="proof-card">
+        <span class="proof-metric">38.94%–45.37%</span>
+        <span class="proof-title">v2 noise eliminated in Checker v3</span>
+        <p class="proof-detail">Self-audit eliminated up to 49.72% broad raw v2 warnings, led by 133 ads.txt warnings on non-monetized sites.</p>
+      </div>
     </div>
     <div class="cta-row">
-      <a class="btn btn-primary" href="${link('/study/200-site-crawler-report/')}">Read the full report and download CSVs</a>
+      <a class="btn" href="${link('/study/200-site-crawler-report/')}">Read the full 200-site study &amp; download CSVs →</a>
     </div>
+  </section>
+
+  <section aria-labelledby="compare-tools-title">
+    <span class="eyebrow">Honest positioning</span>
+    <h2 id="compare-tools-title">How CrawlVet compares to paid monitors and OSS tools</h2>
+    <div class="table-wrap">
+      <table class="comparison-table">
+        <thead>
+          <tr>
+            <th scope="col">Dimension</th>
+            <th scope="col">CrawlVet (MIT)</th>
+            <th scope="col">Paid SaaS SEO Monitors (Little Warden / ContentKing / Stillindexed)</th>
+            <th scope="col">Desktop Crawlers (Screaming Frog)</th>
+            <th scope="col">Lighthouse / LHCI (OSS)</th>
+            <th scope="col">Playwright / Lychee (OSS)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Primary job</td>
+            <td>CI/CD &amp; pre/post-deploy static-HTTP regression diffs</td>
+            <td>24/7 cloud change monitoring &amp; team alerts</td>
+            <td>Deep multi-thousand-URL interactive site crawls</td>
+            <td>Core Web Vitals, accessibility &amp; rendered performance</td>
+            <td>E2E browser flows (Playwright) or exhaustive link scans (Lychee)</td>
+          </tr>
+          <tr>
+            <td>Price &amp; account</td>
+            <td>MIT · Free forever · Zero accounts</td>
+            <td>Paid subscription · Hosted account required</td>
+            <td>Freemium / annual desktop license</td>
+            <td>Apache 2.0 · Free · Zero accounts</td>
+            <td>Apache / MIT · Free · Zero accounts</td>
+          </tr>
+          <tr>
+            <td>JS / browser required?</td>
+            <td>No (raw GET, ≤10 req, or offline ./dist)</td>
+            <td>Varies (cloud polling / optional JS rendering)</td>
+            <td>Optional Chromium rendering</td>
+            <td>Yes (Chromium)</td>
+            <td>Playwright: Yes · Lychee: No</td>
+          </tr>
+          <tr>
+            <td>Coverage-aware diff</td>
+            <td>Yes (REGRESSION vs COVERAGE_LOST, never fake recovery)</td>
+            <td>Change timeline &amp; email/Slack alerts</td>
+            <td>Manual crawl-to-crawl export diffs</td>
+            <td>Budget assertions / score thresholds</td>
+            <td>Custom assertions / pass-fail link lists</td>
+          </tr>
+          <tr>
+            <td>10-bot robots.txt &amp; ads.txt</td>
+            <td>Built in (CLI --explain, MCP, offline browser tools)</td>
+            <td>Robots/content monitoring (tier dependent)</td>
+            <td>Custom extraction &amp; robots tester</td>
+            <td>Basic robots.txt validity only</td>
+            <td>Custom code required</td>
+          </tr>
+          <tr>
+            <td>CI / SARIF / MCP fit</td>
+            <td>CLI, node24 Action, SARIF 2.1.0, 6-tool stdio MCP, zero-JS HTML</td>
+            <td>Webhooks / API integrations</td>
+            <td>CLI headless mode (paid license)</td>
+            <td>CLI / LHCI GitHub Action</td>
+            <td>CLI / Action / Playwright MCP</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout"><strong>Fairness note — pick the right layer:</strong> choose paid SaaS monitors (Little Warden, ContentKing, Stillindexed) when you need hosted 24/7 polling and team escalation; Screaming Frog for deep full-site interactive crawls; Lighthouse for Core Web Vitals (LCP/CLS/INP); Playwright for JS-rendered DOM &amp; interactive flows; Lychee for checking thousands of links. Choose CrawlVet for fast, SSRF-safe, zero-account static-HTTP regression gates in CI, local builds, agencies, and MCP coding agents.</div>
   </section>
 
   <section aria-labelledby="automation-title">
     <span class="eyebrow">Automation</span>
-    <h2 id="automation-title">Drop it into CI or an agent runtime</h2>
+    <h2 id="automation-title">Drop it into GitHub Actions or an MCP coding agent</h2>
     <div class="grid grid-2">
       <div class="card">
-        <h3>GitHub Action</h3>
-        <p class="muted">One self-contained node24 action handles check and diff modes with HTML, SARIF, JSON, annotations and step summaries.</p>
+        <h3>GitHub Action (<code>node24</code>)</h3>
+        <p class="muted">Self-contained <code>shivammodiin/crawlvet@v1</code> supports live checks, <code>./dist</code> builds, diffs, optional PR comments (<code>comment-on-pr: 'true'</code>), portable HTML, and SARIF 2.1.0.</p>
         <div data-copy-wrap>
           <div class="copy-box">
             <pre><code>- name: CrawlVet
@@ -747,6 +989,7 @@ function homeBody() {
     profile: auto
     fail-on: fail
     json-file: crawlvet-report.json
+    html-file: crawlvet-report.html
     sarif-file: crawlvet.sarif</code></pre>
             <button class="btn btn-small" type="button" data-copy-value="- name: CrawlVet
   uses: shivammodiin/crawlvet@v1
@@ -756,21 +999,22 @@ function homeBody() {
     profile: auto
     fail-on: fail
     json-file: crawlvet-report.json
+    html-file: crawlvet-report.html
     sarif-file: crawlvet.sarif">Copy</button>
           </div>
           <p class="copy-status" role="status" aria-live="polite"></p>
         </div>
       </div>
       <div class="card">
-        <h3>MCP server</h3>
-        <p class="muted">Add the read-only stdio server to an agent runtime. Five tools; <code>allowLocal</code> is permanently forbidden.</p>
+        <h3>MCP server (6 read-only tools)</h3>
+        <p class="muted">Local stdio server (<code>crawlvet-mcp@1.0.0</code>) exposing <code>check_url</code>, <code>diff_reports</code>, <code>diff_urls</code>, <code>check_robots_ai</code>, <code>check_ads_txt</code>, and <code>get_fix_playbook</code>. <code>allowLocal</code> is permanently forbidden (<code>-32602</code>).</p>
         <div data-copy-wrap>
           <div class="copy-box">
             <pre><code>{
   "mcpServers": {
     "crawlvet": {
       "command": "npx",
-      "args": ["-y", "crawlvet-mcp"]
+      "args": ["-y", "crawlvet-mcp@1.0.0"]
     }
   }
 }</code></pre>
@@ -778,7 +1022,7 @@ function homeBody() {
   "mcpServers": {
     "crawlvet": {
       "command": "npx",
-      "args": ["-y", "crawlvet-mcp"]
+      "args": ["-y", "crawlvet-mcp@1.0.0"]
     }
   }
 }'>Copy</button>
@@ -791,20 +1035,21 @@ function homeBody() {
 
   <section aria-labelledby="faq-title" class="faq">
     <span class="eyebrow">FAQ</span>
-    <h2 id="faq-title">Questions engineers ask</h2>
-    ${FAQ.map(
+    <h2 id="faq-title">Questions engineers and SEOs ask</h2>
+    ${HOME_FAQ.map(
       (item) => `<details><summary>${esc(item.q)}</summary><p>${esc(item.a)}</p></details>`,
     ).join('\n    ')}
   </section>`;
 }
 
 function compareBody() {
-  const cliCommand = 'npx crawlvet diff before.json after.json --format html --out report.html';
+  const cliCommand =
+    'npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format html --out report.html';
   return `<section>
-    <span class="eyebrow">Offline browser tool</span>
+    <span class="eyebrow">Offline browser workbench</span>
     <h1>Compare two CrawlVet JSON reports</h1>
-    <p class="lede">Load a baseline and current CheckReport v3 JSON file to separate real regressions from lost coverage, inspect the 10-bot diff matrix and export a portable, zero-JS HTML report.</p>
-    <p class="privacy-badge">Your files stay in this browser. Zero uploads.</p>
+    <p class="lede">${esc(COMPARE_DIRECT_ANSWER)}</p>
+    <p class="privacy-badge">Your files stay in this browser. Zero uploads. Zero storage.</p>
     <noscript><div class="callout">This tool needs JavaScript to compare JSON snapshots locally. Your files never leave your device.</div></noscript>
 
     <div class="compare-drop-grid">
@@ -824,31 +1069,47 @@ function compareBody() {
 
     <div class="compare-controls">
       <div class="compare-demo-group">
-        <span class="compare-demo-label">Instant synthetic demos (no upload, no network)</span>
+        <span class="compare-demo-label">4 instant synthetic demos (no upload, no network)</span>
         <div class="compare-demo-row" role="group" aria-label="Synthetic demo scenarios">
           <button class="compare-demo-btn" type="button" data-demo-scenario="accidental-noindex" aria-pressed="false">Accidental noindex &amp; canonical drift</button>
+          <button class="compare-demo-btn" type="button" data-demo-scenario="wordpress-plugin-update" aria-pressed="false">WordPress plugin update break</button>
           <button class="compare-demo-btn" type="button" data-demo-scenario="coverage-lost" aria-pressed="false">WAF challenge — coverage lost</button>
           <button class="compare-demo-btn" type="button" data-demo-scenario="clean-release" aria-pressed="false">Clean deployment — zero regressions</button>
         </div>
-        <p class="compare-scenario-status" id="compare-scenario-status" role="status" aria-live="polite">Select a synthetic scenario or drop your own before.json and after.json files (UTF-8, UTF-8 BOM, UTF-16 LE/BE).</p>
+        <p class="compare-scenario-status" id="compare-scenario-status" role="status" aria-live="polite">Select one of the 4 synthetic scenarios or drop your own before.json and after.json files (UTF-8, UTF-8 BOM, UTF-16 LE/BE).</p>
       </div>
       <label class="compare-check-label" for="compare-allow-domain-mapping">
         <input id="compare-allow-domain-mapping" type="checkbox">
         <span>Allow comparing two different domains (staging vs production)</span>
       </label>
       <div class="tool-actions" style="margin: 0">
-        <button class="btn btn-primary" type="button" id="compare-load-demo">Try synthetic example</button>
-        <button class="btn" type="button" id="compare-download" disabled>Download portable HTML report</button>
+        <button class="btn btn-primary" type="button" id="compare-download" disabled>Download portable HTML report</button>
+        <button class="btn" type="button" id="compare-copy-md" disabled>Copy Markdown summary (PR / Slack / Email)</button>
         <button class="btn" type="button" id="compare-reset">Reset</button>
         <a class="btn btn-small" href="${link('/examples/report.html')}">View sample HTML report</a>
       </div>
-      <p class="small muted" style="margin: 0">Three embedded synthetic scenarios on <code>example.test</code>. Accepts UTF-8, UTF-8 BOM, and UTF-16 LE/BE JSON files (including PowerShell output). Hard limit: 2.00 MiB per file, enforced before parsing. Zero browser storage, zero cookies, zero network requests.</p>
+      <p class="copy-status" id="compare-copy-status" role="status" aria-live="polite" style="margin: 0"></p>
+      <p class="small muted" style="margin: 0">Four embedded synthetic scenarios on <code>example.test</code> synced with <code>#example=&lt;id&gt;</code>. Accepts UTF-8, UTF-8 BOM, and UTF-16 LE/BE JSON files (including PowerShell output). Hard limit: 2.00 MiB per file, enforced before parsing. Zero browser storage, zero cookies, zero network requests.</p>
     </div>
 
     <div class="compare-alert" id="compare-error" role="alert" hidden></div>
 
     <div class="compare-output" id="compare-output" hidden>
       <div class="compare-summary" id="compare-summary" role="status" aria-live="polite"></div>
+
+      <section class="compare-explorer" id="compare-explorer" data-playbooks-href="${link('/playbooks/')}" aria-labelledby="compare-explorer-title" style="margin: 0">
+        <h2 id="compare-explorer-title" style="font-size: 1.15rem; margin: 0">Diff Explorer</h2>
+        <div class="explorer-toolbar">
+          <div class="filter-row" id="compare-explorer-filters" role="group" aria-label="Filter diff transitions"></div>
+          <div>
+            <label class="field-label" for="compare-search">Search checks, pages, and bots</label>
+            <input id="compare-search" type="search" placeholder="Filter by #id, key, title, status, URL, or bot token…" autocomplete="off" spellcheck="false">
+          </div>
+          <p class="small muted" id="compare-explorer-count" role="status" aria-live="polite" style="margin: 0"></p>
+        </div>
+        <div id="compare-explorer-body"></div>
+      </section>
+
       <div class="compare-frame-wrap">
         <p class="small muted" style="margin: 0">Sandboxed preview of the exact zero-JS portable HTML report (<code>sandbox=""</code> — scripts, cookies and same-origin access are disabled). Disclosures expand natively without JavaScript.</p>
         <iframe id="compare-frame" class="compare-frame" sandbox="" title="CrawlVet portable diff report preview"></iframe>
@@ -859,8 +1120,8 @@ function compareBody() {
   </section>
 
   <section class="prose" aria-labelledby="compare-cli-title">
-    <h2 id="compare-cli-title">CLI equivalent</h2>
-    <p>Generate the exact same portable HTML diff report from a terminal or CI workflow:</p>
+    <h2 id="compare-cli-title">CLI equivalents</h2>
+    <p>Compare two JSON files, two live URLs, mixed JSON + URL, or two static build directories directly from a terminal or CI:</p>
     <div data-copy-wrap>
       <div class="copy-box">
         <code>${esc(cliCommand)}</code>
@@ -868,27 +1129,39 @@ function compareBody() {
       </div>
       <p class="copy-status" role="status" aria-live="polite"></p>
     </div>
-    <p class="small muted">Add <code>--fail-on regression</code> to exit with code 3 on regressions or coverage loss. See the <a href="${link('/playbooks/')}">fix playbooks</a> for remediation and rollback steps.</p>
+    <p class="small muted">Add <code>--title</code> and <code>--notes</code> for client-ready HTML headers, or run <code>npx crawlvet@1.0.0 diff https://staging.example.com https://example.com --allow-target-mapping</code> to diff two live hosts in one command. See the <a href="${link('/playbooks/')}">fix playbooks</a> for remediation and rollback steps.</p>
   </section>
 
   <section class="prose">
-    <div class="callout"><strong>Static-HTTP limitations.</strong> CrawlVet compares raw static-HTTP snapshots only: it executes no JavaScript, uses no cookies or authenticated sessions, and caps each CLI run at 10 GET requests. A status moving from PASS or FAIL to UNKNOWN means coverage was lost (for example via a WAF challenge or timeout), never that the issue was resolved. Prior FAIL items that lose coverage remain unresolved.</div>
+    <div class="callout"><strong>Static-HTTP limitations.</strong> CrawlVet compares raw static-HTTP snapshots only: it executes no JavaScript, uses no cookies or authenticated sessions, and caps each live CLI run at 10 GET requests. A status moving from PASS or FAIL to UNKNOWN means coverage was lost (for example via a WAF challenge or timeout), never that the issue was resolved. Prior FAIL items that lose coverage remain unresolved.</div>
   </section>`;
 }
 
 function robotsBody() {
-  const cliCommand = 'npx crawlvet robots robots.txt --paths /,/blog --format markdown';
+  const cliCommand =
+    'npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/api --explain --format markdown';
   return `<section>
-    <span class="eyebrow">Offline browser tool</span>
-    <h1>robots.txt 10-bot checker</h1>
-    <p class="lede">Paste a robots.txt file and see how ten search, ad, AI-search and AI-training crawlers are treated for each path. Longest-match rules, Allow-wins ties, exact product-token groups and the <code>*</code> fallback.</p>
+    <span class="eyebrow">Offline browser debugger</span>
+    <h1>robots.txt 10-bot policy debugger</h1>
+    <p class="lede">${esc(ROBOTS_DIRECT_ANSWER)}</p>
     <p class="privacy-badge">Runs 100% locally in your browser — nothing leaves this page.</p>
     <noscript><div class="callout">This tool needs JavaScript to evaluate robots.txt locally. Nothing is uploaded.</div></noscript>
+
+    <div class="compare-demo-group" style="margin-bottom: 1rem">
+      <span class="compare-demo-label">One-click policy presets</span>
+      <div class="compare-demo-row" role="group" aria-label="robots.txt policy presets">
+        <button class="compare-demo-btn" type="button" data-robots-preset="allow-search-block-ai" aria-pressed="true">Allow Search / Block AI Training</button>
+        <button class="compare-demo-btn" type="button" data-robots-preset="open-all" aria-pressed="false">Open to All</button>
+        <button class="compare-demo-btn" type="button" data-robots-preset="strict-publisher" aria-pressed="false">Strict Publisher</button>
+        <button class="compare-demo-btn" type="button" data-robots-preset="staging-disallow-trap" aria-pressed="false">Staging Disallow Trap</button>
+      </div>
+    </div>
+
     <div class="tool-grid">
       <div class="panel">
         <div class="field">
-          <label class="field-label" for="robots-input">robots.txt content <span class="field-hint">sample preloaded; paste or edit</span></label>
-          <textarea id="robots-input" spellcheck="false" autocomplete="off" rows="16" aria-describedby="robots-input-hint"></textarea>
+          <label class="field-label" for="robots-input">robots.txt content <span class="field-hint">click any matrix cell to jump to its winning line</span></label>
+          <textarea id="robots-input" spellcheck="false" autocomplete="off" rows="18" aria-describedby="robots-input-hint"></textarea>
           <p class="field-hint" id="robots-input-hint">Limits: 512 KiB, 20,000 lines. Comments start with #.</p>
         </div>
         <div class="field">
@@ -897,26 +1170,27 @@ function robotsBody() {
         </div>
         <div class="tool-actions">
           <button class="btn btn-primary" type="button" id="robots-run">Analyze robots.txt</button>
-          <button class="btn btn-small" type="button" id="robots-reset-sample">Reset sample</button>
+          <button class="btn btn-small" type="button" id="robots-reset-sample">Reset preset</button>
         </div>
       </div>
       <div class="panel" aria-live="polite">
-        <div id="robots-results"></div>
+        <div id="robots-results" data-config-builder-href="${link('/config-builder/')}"></div>
         <textarea id="robots-report-out" hidden aria-hidden="true" tabindex="-1"></textarea>
+        <textarea id="robots-config-out" hidden aria-hidden="true" tabindex="-1"></textarea>
       </div>
     </div>
     <script defer src="${link('/assets/robots-tool.js')}"></script>
   </section>
 
   <section class="prose" aria-labelledby="robots-rules-title">
-    <h2 id="robots-rules-title">What this simulator checks</h2>
-    <p>This page mirrors the offline analyzer in <code>@crawlvet/checker</code> (an RFC 9309 subset). It parses the file locally with no network request, extracts <code>Sitemap:</code> lines, reports malformed lines, and evaluates all ten bots in three groups:</p>
+    <h2 id="robots-rules-title">What this debugger checks</h2>
+    <p>This page bundles the exact <code>analyzeRobotsTxt</code> module from <code>@crawlvet/checker</code> (an RFC 9309 subset). It parses the file locally with zero network calls, extracts <code>Sitemap:</code> declarations, warns on malformed or wildcard-overridden lines, and traces all ten bots in three groups:</p>
     <ul>
-      <li><strong>Search &amp; Ad</strong>: Googlebot, AdsBot-Google, Mediapartners-Google.</li>
-      <li><strong>AI Search</strong>: OAI-SearchBot, ChatGPT-User, PerplexityBot.</li>
-      <li><strong>AI Training</strong>: Google-Extended, GPTBot, ClaudeBot, CCBot.</li>
+      <li><strong>Search &amp; Ad</strong>: <code>Googlebot</code>, <code>AdsBot-Google</code> (ignores <code>*</code> unless named explicitly), <code>Mediapartners-Google</code> (ignores <code>*</code> unless named explicitly). Only this group drives check <code>#3</code> verdicts.</li>
+      <li><strong>AI Search</strong>: <code>OAI-SearchBot</code>, <code>ChatGPT-User</code> (user-initiated fetch token), <code>PerplexityBot</code>.</li>
+      <li><strong>AI Training</strong>: <code>Google-Extended</code> (product-use control token, not Search indexing), <code>GPTBot</code>, <code>ClaudeBot</code>, <code>CCBot</code>.</li>
     </ul>
-    <p>Rule selection follows the common robots.txt contract: an exact product-token group takes precedence over the <code>*</code> group; matching rules choose the longest pattern; if an Allow and a Disallow rule have equal length, Allow wins; a pattern ending in <code>$</code> anchors the end; <code>*</code> matches any run of characters; an empty <code>Disallow:</code> allows everything; an unparseable or empty file allows every path.</p>
+    <p>Exact product-token groups take precedence over <code>*</code>; longest matching path wins; <code>Allow</code> beats <code>Disallow</code> on ties; <code>$</code> anchors end-of-path; empty <code>Disallow:</code> allows all.</p>
     <h3>CLI equivalent</h3>
     <div data-copy-wrap>
       <div class="copy-box">
@@ -925,39 +1199,41 @@ function robotsBody() {
       </div>
       <p class="copy-status" role="status" aria-live="polite"></p>
     </div>
-    <p class="small muted">The CLI can also fetch a public robots.txt through the strict SSRF guard (static HTTP, no JavaScript). See the <a href="${link('/playbooks/')}">fix playbooks</a> for check 3 remediation steps.</p>
+    <p class="small muted">Enforce your crawler matrix in CI with <a href="${link('/config-builder/')}">Config &amp; CI Builder</a>, or inspect <a href="${link('/playbooks/')}#check-3">check #3 fix playbook</a>.</p>
   </section>
 
   <section class="prose">
-    <div class="callout"><strong>Static-HTTP limitations.</strong> This tool simulates pasted rules offline. It does not execute JavaScript, cannot tell how a specific crawler handles non-standard extensions, and cannot observe whether a WAF or bot challenge blocks a crawler before <code>robots.txt</code> is served.</div>
+    <div class="callout"><strong>Static-HTTP limitations.</strong> This debugger simulates pasted rules offline. It cannot observe whether a WAF or bot challenge blocks a crawler before <code>robots.txt</code> is served, nor how crawlers interpret proprietary non-RFC extensions.</div>
   </section>`;
 }
 
 function adsBody() {
-  const cliCommand = 'npx crawlvet ads ads.txt --format json';
+  const cliCommand = 'npx crawlvet@1.0.0 ads ./public/ads.txt --format json';
   return `<section>
     <span class="eyebrow">Offline browser tool</span>
     <h1>ads.txt validator</h1>
-    <p class="lede">Paste an ads.txt file to check IAB Tech Lab ads.txt 1.1 structure and hygiene: fields, DIRECT and RESELLER records, directives, Google publisher IDs, placeholders and conflicting seller records.</p>
+    <p class="lede">${esc(ADS_DIRECT_ANSWER)}</p>
     <p class="privacy-badge">Runs 100% locally in your browser — nothing leaves this page.</p>
     <noscript><div class="callout">This tool needs JavaScript to lint ads.txt locally. Nothing is uploaded.</div></noscript>
     <div class="tool-grid">
       <div class="panel">
         <div class="field">
-          <label class="field-label" for="ads-input">ads.txt content <span class="field-hint">sample preloaded; paste or edit</span></label>
+          <label class="field-label" for="ads-input">ads.txt content <span class="field-hint">click any Line N badge on the right to highlight it here</span></label>
           <textarea id="ads-input" spellcheck="false" autocomplete="off" rows="16" aria-describedby="ads-input-hint"></textarea>
-          <p class="field-hint" id="ads-input-hint">Limits: 128 KiB, 2,500 lines. Comments start with #.</p>
+          <p class="field-hint" id="ads-input-hint">Limits: 128 KiB, 2,500 lines. Leading UTF-8 BOM is stripped automatically. Comments start with #.</p>
         </div>
+        <div class="active-line-strip" id="ads-active-line" role="status" aria-live="polite" hidden></div>
         <div class="tool-actions">
           <button class="btn btn-primary" type="button" id="ads-run">Validate ads.txt</button>
           <button class="btn btn-small" type="button" id="ads-load-clean">Load clean sample</button>
           <button class="btn btn-small" type="button" id="ads-load-issues">Load sample with issues</button>
-          <button class="btn btn-small" type="button" id="ads-reset">Reset</button>
+          <button class="btn btn-small" type="button" id="ads-clear">Clear</button>
         </div>
       </div>
       <div class="panel" aria-live="polite">
-        <div id="ads-results"></div>
+        <div id="ads-results" data-config-builder-href="${link('/config-builder/')}"></div>
         <textarea id="ads-report-out" hidden aria-hidden="true" tabindex="-1"></textarea>
+        <textarea id="ads-config-out" hidden aria-hidden="true" tabindex="-1"></textarea>
       </div>
     </div>
     <script defer src="${link('/assets/ads-tool.js')}"></script>
@@ -971,7 +1247,7 @@ function adsBody() {
       <li>Seller domains must be bare hosts (no scheme, path or port); account IDs must not contain spaces.</li>
       <li>Google seller records must use <code>pub-</code> followed by exactly 16 digits; example and placeholder IDs are flagged.</li>
       <li>Directives recognised: <code>CONTACT</code>, <code>OWNERDOMAIN</code>, <code>MANAGERDOMAIN</code>, <code>SUBDOMAIN</code>, <code>INVENTORYPARTNERDOMAIN</code>. Domain declarations must be hostnames, not full URLs.</li>
-      <li>Repeated domain and account pairs are flagged as duplicate seller records, conflicting relationships or different certificates, with the earlier line number.</li>
+      <li>Repeated domain and account pairs are flagged as duplicate seller records, conflicting relationships or different certificates, with clickable line jumps.</li>
       <li>Limits: 128 KiB of plain text and at most 2,500 lines; the first 100 issues are shown with line numbers.</li>
     </ul>
     <h3>CLI equivalent</h3>
@@ -982,8 +1258,283 @@ function adsBody() {
       </div>
       <p class="copy-status" role="status" aria-live="polite"></p>
     </div>
-    <p class="small muted">For remediation guidance see the <a href="${link('/playbooks/')}#check-16">ads.txt hygiene playbook</a>.</p>
+    <p class="small muted">Need CI enforcement? Export into <a href="${link('/config-builder/')}">Config &amp; CI Builder</a> or read the <a href="${link('/playbooks/')}#check-16">ads.txt hygiene playbook</a>.</p>
   </section>`;
+}
+
+const CONFIG_BUILDER_FAQ = [
+  {
+    q: 'Why does CrawlVet reject allowLocal, headers, or maxRequests inside crawlvet.config.json?',
+    a: 'Config files are often committed inside pull requests. Keeping SSRF guards, loopback blocking, robots.txt etiquette, and the 10-request ceiling hardcoded prevents untrusted repository changes from weakening CI security boundaries. Any forbidden key exits with code 2.',
+  },
+  {
+    q: 'Why does $schema point to ./node_modules/crawlvet/schemas/config.v1.schema.json?',
+    a: 'CrawlVet ships its strict JSON Schema draft 2020-12 files inside the npm package so editors get offline autocomplete with zero external network lookups.',
+  },
+  {
+    q: 'When should I enable comment-on-pr: true in the generated GitHub Actions workflow?',
+    a: 'Only when you want shivammodiin/crawlvet@v1 to post or update a sticky pull-request summary comment. By default comment-on-pr is false so workflows stay on minimal contents: read permissions; enabling it adds pull-requests: write.',
+  },
+];
+
+function configBuilderBody() {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebApplication',
+        name: 'CrawlVet Config & CI Builder',
+        applicationCategory: 'DeveloperApplication',
+        operatingSystem: 'Any modern browser',
+        url: canonical('/config-builder/'),
+        description:
+          'Offline browser builder for crawlvet.config.json v1 and GitHub Actions YAML with live @crawlvet/core schema validation and starter presets.',
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
+      },
+      {
+        '@type': 'HowTo',
+        name: 'Generate a validated crawlvet.config.json and GitHub Actions workflow',
+        step: [
+          {
+            '@type': 'HowToStep',
+            position: 1,
+            name: 'Pick a starter preset',
+            text: 'Choose Next.js PR Preview, Astro Static Docs, WordPress Publisher, or Scheduled Live Monitor.',
+          },
+          {
+            '@type': 'HowToStep',
+            position: 2,
+            name: 'Customize expectations and verify live validation',
+            text: 'Set criticalPaths, canonicalHost, 10-bot robots rules, ads.txt seller lines, and fail-on thresholds while validateConfig() checks config.v1 compliance in real time.',
+          },
+          {
+            '@type': 'HowToStep',
+            position: 3,
+            name: 'Copy or download config, workflow YAML, or CLI command',
+            text: 'Commit crawlvet.config.json and .github/workflows/crawlvet.yml into your repository or run the generated npx crawlvet@1.0.0 command locally.',
+          },
+        ],
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: CONFIG_BUILDER_FAQ.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: { '@type': 'Answer', text: item.a },
+        })),
+      },
+      breadcrumbList([
+        ['Home', '/'],
+        ['Config & CI Builder', '/config-builder/'],
+      ]),
+    ],
+  };
+
+  return {
+    jsonLd,
+    body: `<section>
+    <span class="eyebrow">Offline config &amp; CI generator</span>
+    <h1>Config &amp; CI Builder</h1>
+    <p class="lede">${esc(CONFIG_BUILDER_DIRECT_ANSWER)}</p>
+    <p class="privacy-badge">Runs 100% locally in your browser — zero uploads, zero storage.</p>
+    <noscript><div class="callout">This interactive builder requires JavaScript to run <code>validateConfig()</code> locally. Alternatively run <code>npx crawlvet@1.0.0 init --profile saas</code> in your terminal.</div></noscript>
+
+    <div class="compare-controls">
+      <div class="compare-demo-group">
+        <span class="compare-demo-label">4 starter presets</span>
+        <div class="compare-demo-row" role="group" aria-label="Config builder starter presets">
+          <button class="compare-demo-btn" type="button" data-cb-preset="nextjs-pr-preview" aria-pressed="true">Next.js PR Preview</button>
+          <button class="compare-demo-btn" type="button" data-cb-preset="astro-static-docs" aria-pressed="false">Astro Static Docs (./dist)</button>
+          <button class="compare-demo-btn" type="button" data-cb-preset="wordpress-publisher" aria-pressed="false">WordPress Publisher</button>
+          <button class="compare-demo-btn" type="button" data-cb-preset="scheduled-live-monitor" aria-pressed="false">Scheduled Live Monitor</button>
+        </div>
+        <p class="compare-scenario-status" id="cb-preset-summary" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <div class="cb-grid">
+      <form class="panel" id="cb-form" onsubmit="return false" aria-label="CrawlVet configuration controls">
+        <div class="cb-section">
+          <h3>Profile &amp; Policy</h3>
+          <div class="cb-two-col">
+            <div class="field">
+              <label class="field-label" for="cb-profile">Profile</label>
+              <select id="cb-profile">
+                <option value="auto">auto</option>
+                <option value="saas">saas</option>
+                <option value="publisher">publisher</option>
+                <option value="docs">docs</option>
+                <option value="ci">ci (defaults failOn: fail)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="cb-fail-on">policy.failOn</label>
+              <select id="cb-fail-on">
+                <option value="never">never</option>
+                <option value="warn">warn</option>
+                <option value="fail">fail</option>
+                <option value="regression">regression</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="cb-coverage-loss">policy.coverageLoss</label>
+            <select id="cb-coverage-loss">
+              <option value="warn">warn (fail regression gate when coverage is lost)</option>
+              <option value="ignore">ignore (tolerate WAF/timeout coverage loss)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="cb-section">
+          <h3>Paths &amp; Canonical Host</h3>
+          <div class="field">
+            <label class="field-label" for="cb-canonical-host">expect.canonicalHost <span class="field-hint">lowercase bare hostname</span></label>
+            <input id="cb-canonical-host" type="text" placeholder="example.com" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="cb-two-col">
+            <div class="field">
+              <label class="field-label" for="cb-critical-paths">criticalPaths <span class="field-hint">1–3 same-origin paths</span></label>
+              <textarea id="cb-critical-paths" class="textarea-sm" rows="3" spellcheck="false"></textarea>
+            </div>
+            <div class="field">
+              <label class="field-label" for="cb-indexable-paths">expect.indexablePaths <span class="field-hint">subset of criticalPaths</span></label>
+              <textarea id="cb-indexable-paths" class="textarea-sm" rows="3" spellcheck="false"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="cb-section">
+          <h3>10-Bot <code>expect.robots</code></h3>
+          <p class="small muted" style="margin-bottom: 0.6rem">Leave unset to omit from config, or enforce <code>allow</code>, <code>disallow</code>, or <code>observe</code> per canonical bot token.</p>
+          <div class="cb-robot-grid" id="cb-robots-grid"></div>
+        </div>
+
+        <div class="cb-section">
+          <h3>Required <code>expect.adsTxt.requiredLines</code></h3>
+          <div class="field">
+            <label class="field-label" for="cb-ads-lines">IAB seller lines <span class="field-hint">one per line</span></label>
+            <textarea id="cb-ads-lines" class="textarea-sm" rows="3" placeholder="google.com, pub-4829173056182947, DIRECT, f08c47fec0942fa0" spellcheck="false"></textarea>
+            <p class="field-hint" id="cb-ads-hint"></p>
+          </div>
+        </div>
+
+        <div class="cb-section">
+          <div class="result-head" style="margin-bottom: 0.4rem">
+            <h3 style="margin: 0">Reasoned <code>ignore[]</code></h3>
+            <button class="btn btn-small" type="button" id="cb-add-ignore">+ Add ignore rule</button>
+          </div>
+          <div id="cb-ignore-list"></div>
+        </div>
+
+        <div class="cb-section">
+          <h3>CI Workflow &amp; Report Branding</h3>
+          <div class="cb-two-col">
+            <div class="field">
+              <label class="field-label" for="cb-ci-mode">Workflow style</label>
+              <select id="cb-ci-mode">
+                <option value="loopback-preview">Loopback PR Preview</option>
+                <option value="static-dir">Static Build Dir (./dist)</option>
+                <option value="live-url">Live URL Check</option>
+                <option value="scheduled-diff">Scheduled Diff (actions/cache@v5)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="cb-ci-target">Target URL or ./dist</label>
+              <input id="cb-ci-target" type="text" spellcheck="false" autocomplete="off">
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="cb-ci-base-url">base-url <span class="field-hint">used for static build dir checks</span></label>
+            <input id="cb-ci-base-url" type="text" placeholder="https://example.com" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="cb-two-col">
+            <div class="field">
+              <label class="field-label" for="cb-ci-title">Report --title <span class="field-hint">optional</span></label>
+              <input id="cb-ci-title" type="text" placeholder="Client Release Audit">
+            </div>
+            <div class="field">
+              <label class="field-label" for="cb-ci-notes">Report --notes <span class="field-hint">optional</span></label>
+              <input id="cb-ci-notes" type="text" placeholder="After template deploy">
+            </div>
+          </div>
+          <div class="cb-checkbox-group">
+            <label class="compare-check-label" for="cb-ci-allow-local">
+              <input id="cb-ci-allow-local" type="checkbox">
+              <span><code>allow-local: 'true'</code> (loopback preview server only; never written into config JSON)</span>
+            </label>
+            <label class="compare-check-label" for="cb-ci-comment-pr">
+              <input id="cb-ci-comment-pr" type="checkbox">
+              <span><code>comment-on-pr: 'true'</code> (opt-in PR summary comment; adds <code>pull-requests: write</code>)</span>
+            </label>
+            <label class="compare-check-label" for="cb-ci-sarif">
+              <input id="cb-ci-sarif" type="checkbox">
+              <span>Upload SARIF 2.1.0 to GitHub Code Scanning (adds <code>security-events: write</code>)</span>
+            </label>
+          </div>
+        </div>
+      </form>
+
+      <div class="panel">
+        <div class="cb-validation" id="cb-validation" role="status" aria-live="polite"></div>
+
+        <div class="tabs" data-tabs style="margin-top: 0">
+          <div class="tablist" role="tablist" aria-label="Generated configuration outputs">
+            <button class="tab" type="button" role="tab" id="tab-cb-json" aria-controls="panel-cb-json" aria-selected="true" tabindex="0">crawlvet.config.json</button>
+            <button class="tab" type="button" role="tab" id="tab-cb-yaml" aria-controls="panel-cb-yaml" aria-selected="false" tabindex="-1">.github/workflows/crawlvet.yml</button>
+            <button class="tab" type="button" role="tab" id="tab-cb-cli" aria-controls="panel-cb-cli" aria-selected="false" tabindex="-1">CLI Command</button>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-cb-json" aria-labelledby="tab-cb-json" style="padding: 0.9rem">
+            <div data-copy-wrap>
+              <div class="tool-actions" style="margin-top: 0">
+                <button class="btn btn-primary btn-small" type="button" data-copy-target="#cb-copy-json-val">Copy JSON</button>
+                <button class="btn btn-small" type="button" id="cb-download-json">Download crawlvet.config.json</button>
+              </div>
+              <p class="copy-status" role="status" aria-live="polite"></p>
+            </div>
+            <pre><code id="cb-out-json"></code></pre>
+            <textarea id="cb-copy-json-val" hidden aria-hidden="true" tabindex="-1"></textarea>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-cb-yaml" aria-labelledby="tab-cb-yaml" hidden style="padding: 0.9rem">
+            <div data-copy-wrap>
+              <div class="tool-actions" style="margin-top: 0">
+                <button class="btn btn-primary btn-small" type="button" data-copy-target="#cb-copy-yaml-val">Copy Workflow YAML</button>
+                <button class="btn btn-small" type="button" id="cb-download-yaml">Download crawlvet.yml</button>
+              </div>
+              <p class="copy-status" role="status" aria-live="polite"></p>
+            </div>
+            <pre><code id="cb-out-yaml"></code></pre>
+            <textarea id="cb-copy-yaml-val" hidden aria-hidden="true" tabindex="-1"></textarea>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-cb-cli" aria-labelledby="tab-cb-cli" hidden style="padding: 0.9rem">
+            <div data-copy-wrap>
+              <div class="tool-actions" style="margin-top: 0">
+                <button class="btn btn-primary btn-small" type="button" data-copy-target="#cb-copy-cli-val">Copy CLI Command</button>
+              </div>
+              <p class="copy-status" role="status" aria-live="polite"></p>
+            </div>
+            <pre><code id="cb-out-cli"></code></pre>
+            <textarea id="cb-copy-cli-val" hidden aria-hidden="true" tabindex="-1"></textarea>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script defer src="${link('/assets/config-builder.js')}"></script>
+  </section>
+
+  <section aria-labelledby="cb-faq-title" class="faq">
+    <span class="eyebrow">Config &amp; CI FAQ</span>
+    <h2 id="cb-faq-title">Security and schema guarantees</h2>
+    ${CONFIG_BUILDER_FAQ.map(
+      (item) => `<details><summary>${esc(item.q)}</summary><p>${esc(item.a)}</p></details>`,
+    ).join('\n    ')}
+  </section>`,
+  };
 }
 
 function playbooksBody() {
@@ -1078,7 +1629,7 @@ function playbooksBody() {
     body: `<section>
     <span class="eyebrow">Reference</span>
     <h1>20 checks. 20 rollback-ready playbooks.</h1>
-    <p class="lede">Every CrawlVet v3 check with why it matters, steps for Generic, WordPress and Cloudflare stacks, the expected re-check signal, a T+3 to T+14 verification window and a rollback step. Generated from the live <code>@crawlvet/playbooks</code> package.</p>
+    <p class="lede">${esc(PLAYBOOKS_DIRECT_ANSWER)}</p>
     <div class="filters">
       <label class="field-label" for="playbook-search">Search checks and playbooks</label>
       <input id="playbook-search" type="search" data-playbook-search placeholder="Search by id, key, title, step or symptom…" autocomplete="off" spellcheck="false">
@@ -1099,16 +1650,16 @@ function playbooksBody() {
 
   <section class="prose" aria-labelledby="playbooks-note-title">
     <h2 id="playbooks-note-title">How to use a playbook</h2>
-    <p>Run <code>npx crawlvet check &lt;url&gt; --explain</code> or open the attention items in a report, find the matching check id here, apply one change at a time, then re-check inside the stated verification window. Each playbook ends with a rollback step so a change can be reverted without guesswork.</p>
+    <p>Run <code>npx crawlvet@1.0.0 check &lt;url&gt; --explain</code> or open the Diff Explorer in <a href="${link('/compare/')}"><code>/compare/</code></a>, find the matching check id here, apply one change at a time, then re-check inside the stated verification window. Each playbook ends with a rollback step so a change can be reverted without guesswork.</p>
     <h3>CLI equivalent</h3>
     <div data-copy-wrap>
       <div class="copy-box">
-        <code>npx crawlvet playbook all --format markdown</code>
-        <button class="btn btn-small" type="button" data-copy-value="npx crawlvet playbook all --format markdown">Copy</button>
+        <code>npx crawlvet@1.0.0 playbook all --format markdown</code>
+        <button class="btn btn-small" type="button" data-copy-value="npx crawlvet@1.0.0 playbook all --format markdown">Copy</button>
       </div>
       <p class="copy-status" role="status" aria-live="polite"></p>
     </div>
-    <p class="small muted">Fetch a single check with <code>npx crawlvet playbook &lt;id|key&gt; --format markdown</code>, or call the read-only MCP tool <code>get_fix_playbook</code> with <code>checkId</code> 1–20.</p>
+    <p class="small muted">Fetch a single check with <code>npx crawlvet@1.0.0 playbook &lt;id|key&gt; --format markdown</code>, or call the read-only MCP tool <code>get_fix_playbook</code> with <code>checkId</code> 1–20.</p>
   </section>`,
   };
 }
@@ -1132,6 +1683,19 @@ function studyBody() {
 
   const csvDownloads = downloadEntries.length;
 
+  const bibtexCitation = `@software{crawlvet_2026,
+  author       = {shivammodiin and {CrawlVet Contributors}},
+  title        = {{CrawlVet: Polite, SSRF-Safe Technical Site Checker and December 26, 2026 200-Site Non-JS Crawler Study}},
+  version      = {1.0.0},
+  year         = {2026},
+  month        = dec,
+  license      = {MIT},
+  url          = {${canonical('/study/200-site-crawler-report/')}},
+  repository   = {${REPO_URL}}
+}`;
+
+  const plainCitation = `CrawlVet Contributors (2026). CrawlVet (v1.0.0) and December 26, 2026 200-Site Aggregate Non-JS Crawler Study (Tranco ZZ79G, n=200). MIT License. ${canonical('/study/200-site-crawler-report/')} · ${REPO_URL}`;
+
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -1143,8 +1707,8 @@ function studyBody() {
           'Aggregate-only December 26, 2026 study of 200 Tranco-ranked sites covering /llms.txt adoption, WAF-class blocks, robots.txt AI-bot rules, Cloudflare A/B survival, timing quantiles and defect prevalence.',
         datePublished: '2026-12-26',
         dateModified: LAST_MOD,
-        author: { '@type': 'Organization', name: 'CrawlVet' },
-        publisher: { '@type': 'Organization', name: 'CrawlVet' },
+        author: { '@type': 'Organization', name: 'CrawlVet', url: canonical('/') },
+        publisher: { '@type': 'Organization', name: 'CrawlVet', url: canonical('/') },
         mainEntityOfPage: canonical('/study/200-site-crawler-report/'),
         url: canonical('/study/200-site-crawler-report/'),
       },
@@ -1152,10 +1716,26 @@ function studyBody() {
         '@type': 'Dataset',
         name: 'CrawlVet 200-site aggregate crawler study (December 26, 2026)',
         description:
-          'Six aggregate CSV datasets: bucket survival, CDN survival A/B, 10-bot robots.txt disallow rates, /llms.txt and HTTP 402 adoption, TTFB timing breakdown and defect prevalence.',
+          'Six aggregate CSV datasets sampled from Tranco daily list ZZ79G (2026-12-25, ranks #503-#98,883): bucket survival, CDN survival A/B, 10-bot robots.txt disallow rates, /llms.txt and HTTP 402 adoption, TTFB timing breakdown, and defect prevalence.',
+        version: '1.0.0',
+        license: 'https://opensource.org/licenses/MIT',
+        isAccessibleForFree: true,
+        temporalCoverage: '2026-12-26',
         datePublished: '2026-12-26',
         dateModified: LAST_MOD,
-        creator: { '@type': 'Organization', name: 'CrawlVet' },
+        measurementTechnique:
+          'Bounded read-only non-JS HTTP GET crawl from a single workstation IP (max 10 requests/site in v2 Node 24 undici baseline; max 3 requests/site in v3 Python 3.13 http.client probe with Accept + Accept-Language); aggregate counts only with zero third-party domains named.',
+        variableMeasured: [
+          'HTTP 200 survival rate by cohort (v2 vs v3)',
+          'WAF-class 403/429/202 rate by cohort and CDN',
+          '10-bot robots.txt disallow rate (all parsed vs publishers)',
+          '/llms.txt valid Markdown adoption and HTTP 402 rate',
+          'DNS+TCP+TLS handshake share and post-TLS server TTFB quantiles (p50/p75/p90)',
+          'Overlapping technical defect prevalence tiers',
+        ],
+        citation: plainCitation,
+        sameAs: [`${REPO_URL}/tree/main/site/data`, `${REPO_URL}/blob/main/CITATION.cff`],
+        creator: { '@type': 'Organization', name: 'CrawlVet', url: canonical('/') },
         distribution: [
           'bucket-survival.csv',
           'cdn-survival-ab.csv',
@@ -1168,6 +1748,14 @@ function studyBody() {
           name: file,
           encodingFormat: 'text/csv',
           contentUrl: `${BASE_URL}/study/data/${file}`,
+        })),
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: STUDY_FAQ.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: { '@type': 'Answer', text: item.a },
         })),
       },
       breadcrumbList([
@@ -1183,7 +1771,7 @@ function studyBody() {
     <header class="study-header">
       <span class="eyebrow">Aggregate study · December 26, 2026 · 200 sites</span>
       <h1>200-Site Crawler Report: llms.txt Is a SaaS Habit. WAF Blocks Are an E-Commerce Habit.</h1>
-      <p class="lede">What a polite, non-JS HTTP client actually observed across 200 Tranco-ranked websites on December 26, 2026 — and where the public AI-crawler debate diverges from live bytes.</p>
+      <p class="lede">${esc(STUDY_DIRECT_ANSWER)}</p>
       <div class="stat-grid">
         <div class="stat"><span class="stat-value">200</span><span class="stat-label">sites in four 50-site cohorts</span></div>
         <div class="stat"><span class="stat-value">183</span><span class="stat-label">reachable hosts in v3</span></div>
@@ -1235,7 +1823,7 @@ function studyBody() {
 
     <section aria-labelledby="charts-title">
       <h2 id="charts-title">Measured data</h2>
-      <p class="lede">All five charts and the defect table below are rendered at build time from the exact CSV datasets in <code>site/data/</code>.</p>
+      <p class="lede">All five WCAG 2.2 AA charts and the defect table below are rendered at build time from the exact CSV datasets in <code>site/data/</code>.</p>
       <div class="grid">
         ${buildBucketChart()}
         ${buildCdnChart()}
@@ -1265,6 +1853,45 @@ function studyBody() {
       </ol>
     </section>
 
+    <section aria-labelledby="citation-title">
+      <h2 id="citation-title">Cite this study</h2>
+      <p class="muted">Copy citation metadata sourced directly from repo-root <code>CITATION.cff</code>.</p>
+      <div class="tabs" data-tabs>
+        <div class="tablist" role="tablist" aria-label="Citation formats">
+          <button class="tab" type="button" role="tab" id="tab-cite-bibtex" aria-controls="panel-cite-bibtex" aria-selected="true" tabindex="0">BibTeX</button>
+          <button class="tab" type="button" role="tab" id="tab-cite-cff" aria-controls="panel-cite-cff" aria-selected="false" tabindex="-1">CITATION.cff</button>
+          <button class="tab" type="button" role="tab" id="tab-cite-plain" aria-controls="panel-cite-plain" aria-selected="false" tabindex="-1">Plain Text</button>
+        </div>
+        <div class="tabpanel" role="tabpanel" id="panel-cite-bibtex" aria-labelledby="tab-cite-bibtex">
+          <div data-copy-wrap>
+            <div class="copy-box">
+              <pre><code>${esc(bibtexCitation)}</code></pre>
+              <button class="btn btn-small" type="button" data-copy-value="${esc(bibtexCitation)}">Copy BibTeX</button>
+            </div>
+            <p class="copy-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="tabpanel" role="tabpanel" id="panel-cite-cff" aria-labelledby="tab-cite-cff" hidden>
+          <div data-copy-wrap>
+            <div class="copy-box">
+              <pre><code>${esc(citationCffText)}</code></pre>
+              <button class="btn btn-small" type="button" data-copy-value="${esc(citationCffText)}">Copy CITATION.cff</button>
+            </div>
+            <p class="copy-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="tabpanel" role="tabpanel" id="panel-cite-plain" aria-labelledby="tab-cite-plain" hidden>
+          <div data-copy-wrap>
+            <div class="copy-box">
+              <pre><code>${esc(plainCitation)}</code></pre>
+              <button class="btn btn-small" type="button" data-copy-value="${esc(plainCitation)}">Copy Plain Text</button>
+            </div>
+            <p class="copy-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section aria-labelledby="downloads-title">
       <h2 id="downloads-title">Download the aggregate datasets</h2>
       <p class="muted">Six CSV files — the exact source for every chart above. Aggregate-only; no individual domains.</p>
@@ -1272,6 +1899,14 @@ function studyBody() {
         ${downloads}
       </ul>
       <p class="small muted">${csvDownloads} datasets · dated December 26, 2026 · generated from verified aggregate counts.</p>
+    </section>
+
+    <section aria-labelledby="study-faq-title" class="faq">
+      <span class="eyebrow">Study FAQ</span>
+      <h2 id="study-faq-title">Methodology questions</h2>
+      ${STUDY_FAQ.map(
+        (item) => `<details><summary>${esc(item.q)}</summary><p>${esc(item.a)}</p></details>`,
+      ).join('\n      ')}
     </section>
   </article>`,
   };
@@ -1282,34 +1917,38 @@ function mdRouteFor(routePath) {
 }
 
 function buildHomeMarkdown() {
-  const faqLines = FAQ.map((item) => `### ${item.q}\n\n${item.a}`).join('\n\n');
+  const faqLines = HOME_FAQ.map((item) => `### ${item.q}\n\n${item.a}`).join('\n\n');
   const personaLines = PERSONAS.map(
     (p) =>
       `### ${p.label} — ${p.title}\n\n\`\`\`bash\n${p.command}\n\`\`\`\n\n${p.outcome.map((line) => `- ${line}`).join('\n')}`,
   ).join('\n\n');
   return `# CrawlVet
 
-> CrawlVet checks the HTTP, crawl, indexing, \`robots.txt\`, \`/llms.txt\`, \`ads.txt\`, and metadata layer of a website before and after deployments, plugin updates, or CDN changes. It runs 20 deterministic checks (\`v3\`) over at most 10 read-only GET requests, flags regressions with coverage-aware diffs (\`COVERAGE_LOST\` is never treated as a recovery), and ships as a zero-account, zero-DB, MIT-licensed CLI, typed SDK, GitHub Action, portable HTML reporter, SARIF 2.1.0 emitter, and read-only MCP stdio server.
+> ${HOME_DIRECT_ANSWER}
 
 Canonical HTML: ${canonical('/')}
 Markdown index: ${canonical('/llms.txt')}
-Source repository: https://github.com/shivammodiin/crawlvet
+Source repository: ${REPO_URL}
 
 ## Quickstart
 
 \`\`\`bash
 npx crawlvet@1.0.0 check https://example.com
+npx crawlvet@1.0.0 check ./dist --base-url https://example.com
 npx crawlvet@1.0.0 init --profile saas
 npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format html --out diff.html
+npx crawlvet@1.0.0 diff https://staging.example.com https://example.com --allow-target-mapping
 \`\`\`
 
 ## Key facts
 
 - 20 deterministic checks (\`v3\`, SARIF \`CV001\`–\`CV020\`)
-- 10-bot \`robots.txt\` matrix (\`search_ad\`, \`ai_search\`, \`ai_training\`)
+- 10-bot \`robots.txt\` matrix (\`search_ad\`, \`ai_search\`, \`ai_training\`) with \`--explain\` rule/line traces
 - Optional non-scored \`/llms.txt\` classification (Google Search ignores \`llms.txt\` for ranking)
-- At most 10 physical GET requests per run; no JavaScript execution, no cookies, zero telemetry
+- Offline static build audit (\`crawlvet check ./dist --base-url https://example.com\`, \`requestsUsed: 0\`)
+- At most 10 physical GET requests per live run; no JavaScript execution, no cookies, zero telemetry
 - Connect-time SSRF IP pinning; loopback requires CLI-only \`--allow-local\` (\`crawlvet-mcp\` rejects \`allowLocal\` with \`-32602\`)
+- 6 strictly read-only MCP stdio tools (\`check_url\`, \`diff_reports\`, \`diff_urls\`, \`check_robots_ai\`, \`check_ads_txt\`, \`get_fix_playbook\`)
 - Exit codes: \`0\` clean/below threshold · \`1\` runtime error · \`2\` usage/config error · \`3\` policy threshold triggered
 - Node.js \`>=22.14.0\` · MIT license · free (\`₹0/month\`)
 
@@ -1317,11 +1956,12 @@ npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format htm
 
 ${personaLines}
 
-## Offline browser tools & Markdown twins
+## Offline browser workbench & Markdown twins
 
 - Compare reports: ${canonical('/compare/')} (Markdown: ${canonical('/compare/index.md')})
-- robots.txt 10-bot checker: ${canonical('/robots-txt-checker/')} (Markdown: ${canonical('/robots-txt-checker/index.md')})
+- robots.txt 10-bot debugger: ${canonical('/robots-txt-checker/')} (Markdown: ${canonical('/robots-txt-checker/index.md')})
 - ads.txt validator: ${canonical('/ads-txt-checker/')} (Markdown: ${canonical('/ads-txt-checker/index.md')})
+- Config & CI Builder: ${canonical('/config-builder/')} (Markdown: ${canonical('/config-builder/index.md')})
 - Fix playbooks (20 checks): ${canonical('/playbooks/')} (Markdown: ${canonical('/playbooks/index.md')})
 - 200-site crawler report (Dec 26, 2026): ${canonical('/study/200-site-crawler-report/')} (Markdown: ${canonical('/study/200-site-crawler-report/index.md')})
 - Sample portable HTML report: ${canonical('/examples/report.html')}
@@ -1335,13 +1975,14 @@ ${faqLines}
 function buildCompareMarkdown() {
   return `# Compare Two CrawlVet JSON Reports
 
-> Offline browser comparator for \`CheckReport\` v3 JSON snapshots. Separates regressions from coverage loss, previews a sandboxed zero-JS HTML report, and downloads it locally with zero uploads and zero network calls.
+> ${COMPARE_DIRECT_ANSWER}
 
 Canonical HTML: ${canonical('/compare/')}
 
-## Embedded synthetic scenarios (no upload required)
+## 4 embedded synthetic scenarios (no upload required)
 
-- \`#example=accidental-noindex\` — Accidental noindex & canonical drift (default)
+- \`#example=accidental-noindex\` — Accidental noindex & canonical drift
+- \`#example=wordpress-plugin-update\` — WordPress plugin update break (\`/ads.txt\` 404, off-origin canonical on \`/blog/spring-guide\`, 3-hop redirect, deferred GA4 → \`UNKNOWN\`; 5 regressions · 2 coverage lost · 13 unchanged)
 - \`#example=coverage-lost\` — WAF challenge — coverage lost (shows why \`UNKNOWN\` is never a recovery)
 - \`#example=clean-release\` — Clean deployment — zero regressions (20 unchanged checks)
 
@@ -1351,10 +1992,11 @@ Canonical HTML: ${canonical('/compare/')}
 - Hard limit: \`2.00 MiB\` per file enforced before parsing.
 - Zero browser storage, zero cookies, zero network requests.
 
-## CLI equivalent
+## CLI equivalents
 
 \`\`\`bash
 npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format html --out report.html
+npx crawlvet@1.0.0 diff https://staging.example.com https://example.com --allow-target-mapping --title "Release Check" --notes "Staging vs prod" --format html --out diff.html
 \`\`\`
 
 ## Transition classes
@@ -1368,45 +2010,46 @@ npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format htm
 
 ## Static-HTTP limits
 
-Raw static HTTP snapshots only: no JavaScript execution, no cookies, max 10 GET requests per CLI run.
+Raw static HTTP snapshots only: no JavaScript execution, no cookies, max 10 GET requests per live CLI run.
 `;
 }
 
 function buildRobotsMarkdown() {
-  return `# robots.txt 10-Bot Checker
+  return `# robots.txt 10-Bot Policy Debugger
 
-> Offline browser simulator mirroring \`@crawlvet/checker\` (RFC 9309 subset). Evaluates 10 search, ad, AI-search, and AI-training bots per path with zero uploads.
+> ${ROBOTS_DIRECT_ANSWER}
 
 Canonical HTML: ${canonical('/robots-txt-checker/')}
 
 ## Bots evaluated
 
-- **Search & Ad (\`search_ad\`)**: \`Googlebot\`, \`AdsBot-Google\`, \`Mediapartners-Google\` (only these three drive check \`#3\` verdicts)
+- **Search & Ad (\`search_ad\`)**: \`Googlebot\`, \`AdsBot-Google\` (ignores \`*\` unless named explicitly), \`Mediapartners-Google\` (ignores \`*\` unless named explicitly). Only this group drives check \`#3\` verdicts.
 - **AI Search (\`ai_search\`)**: \`OAI-SearchBot\`, \`ChatGPT-User\` (user-initiated fetch token), \`PerplexityBot\`
 - **AI Training (\`ai_training\`)**: \`Google-Extended\` (product-use control token, not Search indexing), \`GPTBot\`, \`ClaudeBot\`, \`CCBot\`
 
 ## Rule semantics
 
 - Exact product-token group takes precedence over \`*\`.
+- \`AdsBot-Google\` and \`Mediapartners-Google\` ignore \`User-agent: *\` unless explicitly named.
 - Longest matching pattern wins; \`Allow\` wins ties.
 - \`$\` anchors end-of-path; \`*\` matches any run of characters; empty \`Disallow:\` allows all.
 - Limits: \`512 KiB\`, \`20,000\` lines.
 
-## CLI equivalent
+## CLI equivalents
 
 \`\`\`bash
-npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog --format markdown
-cat ./public/robots.txt | npx crawlvet@1.0.0 robots - --paths /,/blog --format json
+npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/api --explain --format markdown
+cat ./public/robots.txt | npx crawlvet@1.0.0 robots - --paths /,/blog --explain --format json
 \`\`\`
 
-PowerShell BOM-safe stdin is supported automatically. See also fix playbook \`#3\`: ${canonical('/playbooks/index.md')}#check-3
+PowerShell BOM-safe stdin is supported automatically. See also fix playbook \`#3\`: ${canonical('/playbooks/index.md')}#check-3 and Config & CI Builder: ${canonical('/config-builder/index.md')}.
 `;
 }
 
 function buildAdsMarkdown() {
   return `# ads.txt Validator
 
-> Offline structural validator mirroring IAB Tech Lab \`ads.txt\` 1.1 syntax and hygiene checks. Lints pasted rules locally with zero uploads and zero network fetches.
+> ${ADS_DIRECT_ANSWER}
 
 Canonical HTML: ${canonical('/ads-txt-checker/')}
 
@@ -1415,21 +2058,50 @@ Canonical HTML: ${canonical('/ads-txt-checker/')}
 - Seller records: \`domain, account, DIRECT|RESELLER[, certificate]\` (bare seller hostname, no scheme/path/port).
 - Google seller records: \`pub-\` followed by exactly 16 digits; placeholder IDs flagged.
 - Directives recognized: \`CONTACT\`, \`OWNERDOMAIN\`, \`MANAGERDOMAIN\`, \`SUBDOMAIN\`, \`INVENTORYPARTNERDOMAIN\`.
-- Detects duplicate seller records, conflicting relationships, and differing certification IDs with line numbers.
+- Detects duplicate seller records, conflicting relationships, and differing certification IDs with clickable line numbers.
 - Limits: \`128 KiB\`, \`2,500\` lines; displays up to \`100\` issues.
 
 ## Scope caveat
 
 Structural syntax lint only: does not fetch live bytes, execute JavaScript, or verify seller authorization, inventory ownership, or revenue.
 
-## CLI equivalent
+## CLI equivalents
 
 \`\`\`bash
 npx crawlvet@1.0.0 ads ./public/ads.txt --format json
 cat ./public/ads.txt | npx crawlvet@1.0.0 ads - --format markdown
 \`\`\`
 
-See also fix playbook \`#16\`: ${canonical('/playbooks/index.md')}#check-16
+See also fix playbook \`#16\`: ${canonical('/playbooks/index.md')}#check-16 and Config & CI Builder: ${canonical('/config-builder/index.md')}.
+`;
+}
+
+function buildConfigBuilderMarkdown() {
+  const faqLines = CONFIG_BUILDER_FAQ.map((item) => `### ${item.q}\n\n${item.a}`).join('\n\n');
+  return `# CrawlVet Config & CI Builder
+
+> ${CONFIG_BUILDER_DIRECT_ANSWER}
+
+Canonical HTML: ${canonical('/config-builder/')}
+
+## Starter presets
+
+- **Next.js PR Preview**: \`profile: "saas"\`, loopback \`http://127.0.0.1:3000\` with \`allow-local: 'true'\` and portable HTML artifacts.
+- **Astro Static Docs**: \`profile: "docs"\`, offline static build directory \`./dist\` with \`base-url: https://docs.example.com\` (\`requestsUsed: 0\`).
+- **WordPress Publisher**: \`profile: "publisher"\`, split AI crawler rules, required Google \`ads.txt\` line, and opt-in \`comment-on-pr: 'true'\`.
+- **Scheduled Live Monitor**: \`profile: "ci"\`, weekly cron check + \`actions/cache@v5\` baseline diff + SARIF 2.1.0 Code Scanning upload.
+
+## Local CLI alternative
+
+\`\`\`bash
+npx crawlvet@1.0.0 init --profile saas
+\`\`\`
+
+Every generated config uses \`"$schema": "./node_modules/crawlvet/schemas/config.v1.schema.json"\` and obeys \`additionalProperties: false\`. Security-weakening keys (\`allowLocal\`, \`headers\`, \`cookies\`, \`maxRequests\`, \`bypassRobots\`, etc.) are permanently rejected with exit \`2\`.
+
+## FAQ
+
+${faqLines}
 `;
 }
 
@@ -1457,7 +2129,7 @@ ${steps}
     .join('\n\n');
   return `# CrawlVet Fix Playbooks — All 20 Checks
 
-> Generated directly from \`@crawlvet/playbooks\`. Every CrawlVet \`v3\` check includes Generic, WordPress, and Cloudflare remediation steps, expected re-check signal, verification window (\`T+3\` to \`T+14\`), and rollback guidance.
+> ${PLAYBOOKS_DIRECT_ANSWER}
 
 Canonical HTML: ${canonical('/playbooks/')}
 
@@ -1507,12 +2179,13 @@ function buildStudyMarkdown() {
         `| \`${r.tier}\` | ${r.label} | ${r.sites} | ${r.pct_of_observed_133}% | ${r.pct_of_200}% |`,
     )
     .join('\n');
+  const faqLines = STUDY_FAQ.map((item) => `### ${item.q}\n\n${item.a}`).join('\n\n');
   return `# 200-Site Crawler Report (December 26, 2026)
 
-> Aggregate-only bounded crawl across 200 public sites from Tranco daily list \`ZZ79G\` (2026-12-25; ranks \`#503\`–\`#98,883\`, four 50-site cohorts). Zero third-party domains named. Single workstation IP, honest non-JS HTTP client, no cookies, max 10 requests/site.
+> ${STUDY_DIRECT_ANSWER}
 
 Canonical HTML: ${canonical('/study/200-site-crawler-report/')}
-Citation metadata: https://github.com/shivammodiin/crawlvet/blob/main/CITATION.cff
+Citation metadata: ${REPO_URL}/blob/main/CITATION.cff
 
 ## Five empirical takeaways
 
@@ -1577,6 +2250,10 @@ CSV: ${canonical('/study/data/defect-prevalence.csv')}
 | --- | --- | ---: | ---: | ---: |
 ${defectTable}
 
+## Study FAQ
+
+${faqLines}
+
 ## Caveats
 
 Single workstation IP, single date (December 26, 2026 UTC), non-JS raw HTML only, two HTTP stacks across passes (Node 24 + \`undici\` vs Python 3.13 \`http.client\` + \`ssl\`). Observations do not prove operator intent, rankings, traffic, or revenue.
@@ -1599,41 +2276,86 @@ const ROUTES = [
         '@context': 'https://schema.org',
         '@graph': [
           {
+            '@type': 'Organization',
+            '@id': `${canonical('/')}#organization`,
+            name: 'CrawlVet',
+            url: canonical('/'),
+            sameAs: [REPO_URL],
+          },
+          {
+            '@type': 'WebSite',
+            '@id': `${canonical('/')}#website`,
+            name: 'CrawlVet',
+            url: canonical('/'),
+            publisher: { '@id': `${canonical('/')}#organization` },
+          },
+          {
             '@type': 'SoftwareApplication',
+            '@id': `${canonical('/')}#software`,
             name: 'CrawlVet',
             softwareVersion: '1.0.0',
             applicationCategory: 'DeveloperApplication',
             operatingSystem: 'Node.js 22 or newer on any OS; MCP over stdio',
-            description:
-              'Polite, SSRF-safe technical site checker with 20 deterministic checks, a 10-bot robots.txt matrix, non-scored /llms.txt classification, ads.txt lint, portable zero-JS HTML reports, offline before/after diffs, SARIF output and a read-only MCP server.',
+            description: HOME_DIRECT_ANSWER,
             url: canonical('/'),
+            author: { '@id': `${canonical('/')}#organization` },
+            publisher: { '@id': `${canonical('/')}#organization` },
             offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
             featureList: [
               '20 deterministic checks (v3)',
-              '10-bot robots.txt matrix',
-              '/llms.txt classification (non-scored)',
+              '10-bot robots.txt policy debugger with --explain line traces',
+              'Offline static build directory audit (./dist, 0 network requests)',
+              '/llms.txt classification (optional, non-scored)',
               'ads.txt structural lint',
-              'Portable zero-JS HTML reports',
-              'Offline before/after report diffs with coverage classes',
-              'SARIF 2.1.0 and GitHub annotations',
-              'Read-only MCP server with five tools',
+              'Portable zero-JS HTML reports with custom --title and --notes',
+              'Offline & live before/after report diffs with coverage classes',
+              'SARIF 2.1.0, GitHub annotations, and opt-in PR comments',
+              'Read-only MCP stdio server with 6 tools (incl. diff_urls & snapshotId)',
             ],
           },
           {
             '@type': 'SoftwareSourceCode',
+            '@id': `${canonical('/')}#source`,
             name: 'CrawlVet',
-            codeRepository: 'https://github.com/shivammodiin/crawlvet',
+            codeRepository: REPO_URL,
             version: '1.0.0',
             description:
-              'Open-source, MIT-licensed technical site checker monorepo (CLI, pure diff engine, portable HTML renderer, playbooks, GitHub Action and read-only MCP server).',
+              'Open-source, MIT-licensed technical site checker monorepo (CLI, pure diff engine, portable HTML renderer, playbooks, GitHub Action and 6-tool read-only MCP server).',
             programmingLanguage: 'TypeScript',
             runtimePlatform: 'Node.js 22+',
             license: 'https://opensource.org/licenses/MIT',
+            author: { '@id': `${canonical('/')}#organization` },
             url: canonical('/'),
           },
           {
+            '@type': 'HowTo',
+            '@id': `${canonical('/')}#howto`,
+            name: 'Catch technical SEO regressions before and after a deployment with CrawlVet',
+            step: [
+              {
+                '@type': 'HowToStep',
+                position: 1,
+                name: 'Capture a baseline JSON snapshot',
+                text: 'Run npx crawlvet@1.0.0 check https://example.com --format json --out before.json before deploying or updating plugins.',
+              },
+              {
+                '@type': 'HowToStep',
+                position: 2,
+                name: 'Deploy your change or build preview',
+                text: 'Apply one release, WordPress plugin update, or CDN change (or build ./dist locally).',
+              },
+              {
+                '@type': 'HowToStep',
+                position: 3,
+                name: 'Run a coverage-aware regression diff',
+                text: 'Run npx crawlvet@1.0.0 diff before.json https://example.com --fail-on regression --format html --out diff.html to fail CI on real regressions or coverage loss.',
+              },
+            ],
+          },
+          {
             '@type': 'FAQPage',
-            mainEntity: FAQ.map((item) => ({
+            '@id': `${canonical('/')}#faq`,
+            mainEntity: HOME_FAQ.map((item) => ({
               '@type': 'Question',
               name: item.q,
               acceptedAnswer: { '@type': 'Answer', text: item.a },
@@ -1664,7 +2386,7 @@ const ROUTES = [
             operatingSystem: 'Any modern browser',
             url: canonical('/compare/'),
             description:
-              'Browser-only comparator for two CrawlVet CheckReport v3 JSON files. Separates regressions from coverage loss, previews a sandboxed zero-JS HTML report and exports it locally with zero uploads.',
+              'Browser-only comparator for two CrawlVet CheckReport v3 JSON files with Diff Explorer, Markdown summary export, sandboxed zero-JS HTML preview, and 4 synthetic demos.',
             offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
             isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
           },
@@ -1683,7 +2405,7 @@ const ROUTES = [
     active: 'robots',
     title: 'robots.txt 10-Bot Checker — Search, Ad & AI Crawlers',
     description:
-      'Simulate 10 search, ad, AI-search and AI-training bots against any robots.txt in your browser. Exact longest-match rules, warnings, sitemaps, zero uploads.',
+      'Simulate 10 search, ad, AI-search and AI-training bots against any robots.txt in your browser. Exact winning-line traces, presets, zero uploads.',
     buildMd: buildRobotsMarkdown,
     build: () => ({
       body: robotsBody(),
@@ -1692,18 +2414,18 @@ const ROUTES = [
         '@graph': [
           {
             '@type': 'WebApplication',
-            name: 'robots.txt 10-bot checker',
+            name: 'robots.txt 10-bot policy debugger',
             applicationCategory: 'DeveloperApplication',
             operatingSystem: 'Any modern browser',
             url: canonical('/robots-txt-checker/'),
             description:
-              'Free browser-side robots.txt simulator for ten search, ad, AI-search and AI-training crawlers with longest-match evaluation, Allow tie-break and sitemap extraction.',
+              'Free browser-side robots.txt debugger powered by @crawlvet/checker for ten search, ad, AI-search and AI-training crawlers with winning-rule line numbers and presets.',
             offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
             isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
           },
           breadcrumbList([
             ['Home', '/'],
-            ['robots.txt 10-bot checker', '/robots-txt-checker/'],
+            ['robots.txt 10-bot debugger', '/robots-txt-checker/'],
           ]),
         ],
       },
@@ -1716,7 +2438,7 @@ const ROUTES = [
     active: 'ads',
     title: 'ads.txt Validator — Syntax & Hygiene Check Offline',
     description:
-      'Lint ads.txt syntax and structural hygiene offline: DIRECT/RESELLER counts, directives, Google publisher IDs, duplicates and line-level issues. Stays local.',
+      'Lint ads.txt syntax and structural hygiene offline: DIRECT/RESELLER counts, directives, Google publisher IDs, clickable line jumps and config export.',
     buildMd: buildAdsMarkdown,
     build: () => ({
       body: adsBody(),
@@ -1730,7 +2452,7 @@ const ROUTES = [
             operatingSystem: 'Any modern browser',
             url: canonical('/ads-txt-checker/'),
             description:
-              'Browser-side ads.txt structural validator mirroring IAB ads.txt 1.1 field and directive rules, Google publisher ID checks, placeholder detection and duplicate checks.',
+              'Browser-side ads.txt structural validator mirroring IAB ads.txt 1.1 field and directive rules, Google publisher ID checks, clickable line jumps, and config export.',
             offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
             isPartOf: { '@type': 'WebSite', name: 'CrawlVet', url: canonical('/') },
           },
@@ -1741,6 +2463,17 @@ const ROUTES = [
         ],
       },
     }),
+  },
+  {
+    path: '/config-builder/',
+    file: 'config-builder/index.html',
+    mdFile: 'config-builder/index.md',
+    active: 'config',
+    title: 'CrawlVet Config & CI Builder — config.v1 & Actions YAML',
+    description:
+      'Build and validate crawlvet.config.json v1 and GitHub Actions YAML offline with @crawlvet/core presets for Next.js, Astro, WordPress and cron.',
+    buildMd: buildConfigBuilderMarkdown,
+    build: () => configBuilderBody(),
   },
   {
     path: '/playbooks/',
@@ -1781,10 +2514,10 @@ for (const route of ROUTES) {
 }
 
 const NAV_ITEMS = [
-  { path: '/', label: 'Home', key: 'home' },
   { path: '/compare/', label: 'Compare', key: 'compare' },
   { path: '/robots-txt-checker/', label: 'robots.txt', key: 'robots' },
   { path: '/ads-txt-checker/', label: 'ads.txt', key: 'ads' },
+  { path: '/config-builder/', label: 'Config', key: 'config' },
   { path: '/playbooks/', label: 'Playbooks', key: 'playbooks' },
   { path: '/study/200-site-crawler-report/', label: 'Study', key: 'study' },
 ];
@@ -1795,7 +2528,8 @@ function brandSvg() {
 
 function renderPage({ path, title, description, active, body, jsonLd, ogType = 'website' }) {
   const canonicalUrl = canonical(path);
-  const mdTwinUrl = canonical(mdRouteFor(path));
+  const mdTwinPath = mdRouteFor(path);
+  const mdTwinUrl = canonical(mdTwinPath);
   const ogImage = `${BASE_URL}/og.png`;
   const ogImageAlt =
     'CrawlVet — polite, SSRF-safe site checks: 20 deterministic checks, 10-bot robots.txt matrix, /llms.txt, ads.txt, diffs, CLI, MCP, and GitHub Action + SARIF.';
@@ -1803,9 +2537,9 @@ function renderPage({ path, title, description, active, body, jsonLd, ogType = '
     (item) =>
       `<a href="${link(item.path)}"${item.key === active ? ' aria-current="page"' : ''}>${esc(item.label)}</a>`,
   ).join('\n        ');
-  const footerNav = NAV_ITEMS.slice(1)
-    .map((item) => `<a href="${link(item.path)}">${esc(item.label)}</a>`)
-    .join('\n        ');
+  const footerRoutes = NAV_ITEMS.map(
+    (item) => `<a href="${link(item.path)}">${esc(item.label)}</a>`,
+  ).join('\n          ');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1849,7 +2583,7 @@ function renderPage({ path, title, description, active, body, jsonLd, ogType = '
   <a class="skip-link" href="#content">Skip to content</a>
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="${link('/')}">${brandSvg()}<span>CrawlVet</span></a>
+      <a class="brand" href="${link('/')}"${active === 'home' ? ' aria-current="page"' : ''}>${brandSvg()}<span>CrawlVet</span></a>
       <nav class="site-nav" aria-label="Primary">
         ${nav}
         <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme">Theme</button>
@@ -1861,10 +2595,22 @@ ${body}
   </main>
   <footer class="site-footer">
     <div class="footer-inner">
-      <p>CrawlVet — read-only, SSRF-safe site checks. No JavaScript execution, no telemetry. MIT licensed.</p>
-      <nav class="footer-nav" aria-label="Footer">
-        ${footerNav}
-      </nav>
+      <div class="footer-row">
+        <p>CrawlVet — read-only, SSRF-safe site checks. No JavaScript execution, no telemetry. MIT licensed.</p>
+        <nav class="footer-nav" aria-label="Tools and reference">
+          ${footerRoutes}
+        </nav>
+      </div>
+      <div class="footer-row">
+        <span class="small muted">Discovery &amp; machine-readable links</span>
+        <nav class="footer-nav" aria-label="Discovery">
+          <a href="${REPO_URL}">GitHub</a>
+          <a href="${link('/llms.txt')}">llms.txt</a>
+          <a href="${link('/SKILL.md')}">SKILL.md</a>
+          <a href="${REPO_URL}/blob/main/CITATION.cff">CITATION.cff</a>
+          <a href="${link(mdTwinPath)}">Markdown (.md)</a>
+        </nav>
+      </div>
     </div>
   </footer>
 </body>
@@ -1937,10 +2683,16 @@ function copyExamples() {
   return count;
 }
 
-async function buildCompareBundle() {
-  const outFile = join(DIST_DIR, 'assets', 'compare-tool.js');
+const BROWSER_ALIAS = {
+  '@crawlvet/core': join(ROOT_DIR, 'packages', 'core', 'src', 'index.ts'),
+  '@crawlvet/diff': join(ROOT_DIR, 'packages', 'diff', 'src', 'index.ts'),
+  '@crawlvet/playbooks': join(ROOT_DIR, 'packages', 'playbooks', 'src', 'index.ts'),
+};
+
+async function buildBrowserBundle(entryFile, outName) {
+  const outFile = join(DIST_DIR, 'assets', outName);
   await esbuild({
-    entryPoints: [join(SITE_DIR, 'src', 'compare-entry.ts')],
+    entryPoints: [join(SITE_DIR, 'src', entryFile)],
     bundle: true,
     format: 'iife',
     platform: 'browser',
@@ -1948,17 +2700,13 @@ async function buildCompareBundle() {
     outfile: outFile,
     minify: false,
     legalComments: 'none',
-    alias: {
-      '@crawlvet/core': join(ROOT_DIR, 'packages', 'core', 'src', 'index.ts'),
-      '@crawlvet/diff': join(ROOT_DIR, 'packages', 'diff', 'src', 'index.ts'),
-      '@crawlvet/playbooks': join(ROOT_DIR, 'packages', 'playbooks', 'src', 'index.ts'),
-    },
+    alias: BROWSER_ALIAS,
   });
   return statSync(outFile).size;
 }
 
 const PAGES_MIRRORED_FILES = new Set(['llms.txt', 'llms-full.txt', 'SKILL.md']);
-const REPO_BLOB_BASE = 'https://github.com/shivammodiin/crawlvet/blob/main/';
+const REPO_BLOB_BASE = `${REPO_URL}/blob/main/`;
 
 function rewriteLlmsLinks(markdown) {
   return markdown.replace(/\]\(([^)\s]+)\)/g, (match, target) => {
@@ -1978,7 +2726,7 @@ function rewriteLlmsLinks(markdown) {
 }
 
 function mirrorDiscoveryFiles() {
-  const liveOrigin = 'https://shivammodiin.github.io/crawlvet';
+  const liveOrigin = DEFAULT_BASE_URL;
   const llmsText = rewriteLlmsLinks(
     readFileSync(join(ROOT_DIR, 'llms.txt'), 'utf8').replaceAll(liveOrigin, BASE_URL),
   );
@@ -1986,6 +2734,36 @@ function mirrorDiscoveryFiles() {
   for (const name of ['llms-full.txt', 'SKILL.md']) {
     const text = readFileSync(join(ROOT_DIR, name), 'utf8').replaceAll(liveOrigin, BASE_URL);
     writeFileSync(join(DIST_DIR, name), text, 'utf8');
+  }
+  return llmsText;
+}
+
+function runBuildSelfChecks(llmsDistText) {
+  const badLinks = [];
+  for (const match of llmsDistText.matchAll(/\]\(([^)\s]+)\)/g)) {
+    const href = match[1] ?? '';
+    if (!href.startsWith('https://')) {
+      if (!(parsedBase.protocol === 'http:' && href.startsWith(BASE_URL))) {
+        badLinks.push(href);
+      }
+    }
+  }
+  if (badLinks.length > 0) {
+    throw new Error(
+      `Self-check failed: site/dist/llms.txt contains non-https:// markdown link(s): ${badLinks.join(', ')}`,
+    );
+  }
+  const filesToScan = [
+    join(DIST_DIR, 'llms.txt'),
+    join(DIST_DIR, 'llms-full.txt'),
+    join(DIST_DIR, 'SKILL.md'),
+    ...ROUTES.flatMap((r) => [join(DIST_DIR, r.file), join(DIST_DIR, r.mdFile)]),
+  ];
+  for (const filePath of filesToScan) {
+    const content = readFileSync(filePath, 'utf8');
+    if (/crawlvet\.dev/i.test(content)) {
+      throw new Error(`Self-check failed: forbidden crawlvet.dev URL found in ${filePath}`);
+    }
   }
 }
 
@@ -2002,11 +2780,18 @@ async function main() {
   ensureCleanDist();
   const results = ROUTES.map((route) => writeRoute(route));
   copyAssets();
-  const compareBundleBytes = await buildCompareBundle();
+  const compareBundleBytes = await buildBrowserBundle('compare-entry.ts', 'compare-tool.js');
+  const robotsBundleBytes = await buildBrowserBundle('robots-tool-entry.ts', 'robots-tool.js');
+  const configBuilderBytes = await buildBrowserBundle(
+    'config-builder-entry.ts',
+    'config-builder.js',
+  );
   writePublicFiles();
   const examplesCopied = copyExamples();
-  mirrorDiscoveryFiles();
+  const llmsDistText = mirrorDiscoveryFiles();
   copyStudyData();
+  runBuildSelfChecks(llmsDistText);
+
   const playbookCount = getAllPlaybooks().length;
   console.log(`CrawlVet site built at ${BASE_URL}`);
   for (const result of results) {
@@ -2014,6 +2799,8 @@ async function main() {
     console.log(`  /${result.mdFile}  ${result.mdBytes} bytes`);
   }
   console.log(`  /assets/compare-tool.js  ${compareBundleBytes} bytes`);
+  console.log(`  /assets/robots-tool.js  ${robotsBundleBytes} bytes`);
+  console.log(`  /assets/config-builder.js  ${configBuilderBytes} bytes`);
   console.log(`  playbooks rendered: ${playbookCount}`);
   console.log(`  examples copied: ${examplesCopied}`);
   console.log(`  study CSVs copied: ${readdirSync(join(DIST_DIR, 'study', 'data')).length}`);

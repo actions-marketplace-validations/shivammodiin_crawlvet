@@ -1,22 +1,30 @@
 # GitHub Actions & SARIF 2.1.0
 
-`shivammodiin/crawlvet@v1` is a JavaScript GitHub Action defined in [action.yml](../action.yml) with `runs.using: 'node24'` and `main: 'packages/cli/action/dist/run.mjs'`. It runs the minified, committed self-contained Action bundle directly on GitHub Actions' Node 24 runtime (zero `node_modules`, zero install step), executes the CrawlVet CLI once to save JSON, and renders portable HTML, Markdown job summaries (with hardened `$GITHUB_STEP_SUMMARY` escaping), workflow annotations, and SARIF 2.1.0 locally from that saved file (no second crawl).
+`shivammodiin/crawlvet@v1` is a JavaScript GitHub Action defined in [action.yml](../action.yml) with `runs.using: 'node24'` and `main: 'packages/cli/action/dist/run.mjs'`. It runs the minified, committed self-contained Action bundle directly on GitHub Actions' Node 24 runtime (zero `node_modules`, zero install step), executes CrawlVet once to save JSON, and renders portable HTML, Markdown job summaries (with hardened `$GITHUB_STEP_SUMMARY` escaping), optional sticky PR comments, workflow annotations, and SARIF 2.1.0 locally from that saved file (no second crawl).
+
+Generate validated workflows visually with the offline [**Config & CI Builder**](https://shivammodiin.github.io/crawlvet/config-builder/).
 
 ## Action inputs
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `mode` | `check` | `check` (live run) or `diff` (compare two saved `CheckReport` JSON files). |
-| `target` | `''` | URL or domain to check (`mode: check`). Loopback requires `allow-local: 'true'`. |
-| `baseline-path` | `''` | Baseline `CheckReport` JSON path (`mode: diff`). |
+| `mode` | `check` | `check` (live URL or local `./dist` build dir) or `diff` (compare JSON, URLs, mixed, or build dirs). |
+| `target` | `''` | URL, domain, or static build directory (`./dist`) to check (`mode: check`). Loopback requires `allow-local: 'true'`. |
+| `base-url` | `''` | Canonical public URL (`https://example.com`) used when auditing a static build directory (`./dist`, `observationMode: 'local-files'`, `0` network requests). |
+| `baseline-path` | `''` | Baseline `CheckReport` JSON path, URL, or build directory (`mode: diff`). |
 | `before` | `''` | Deprecated alias for `baseline-path` when `baseline-path` is unset. |
-| `after` | `''` | New `CheckReport` JSON path (`mode: diff`). |
+| `after` | `''` | New `CheckReport` JSON path, URL, or build directory (`mode: diff`). |
 | `config` | `''` | Optional `crawlvet.config.json` path (`check` or `diff` mode). |
 | `profile` | `auto` | `auto`, `saas`, `publisher`, `docs`, or `ci`. |
 | `fail-on` | `fail` | `never`, `warn`, `fail`, `regression`, or `any-change` (`none` aliases `never`). In `diff` mode, `fail` maps to `regression` and `warn` maps to `any-change`. |
 | `allow-local` | `'false'` | `'true'` allows loopback hosts (`localhost`, `127.0.0.1`, `[::1]`) only. |
+| `allow-target-mapping` | `'false'` | `'true'` allows `mode: diff` across two different hostnames (for example staging vs production). |
 | `contact` | `''` | Public `https://` contact URL appended to `CrawlVet-check/1.0`. |
 | `label` | `''` | Optional label recorded on a diff report. |
+| `title` | `''` | Optional custom report title embedded in portable zero-JS HTML exports. |
+| `notes` | `''` | Optional contextual notes embedded in portable zero-JS HTML exports. |
+| `comment-on-pr` | `'false'` | Opt-in `'true'` posts or updates a sticky pull-request summary comment. Defaults to `'false'` so workflows keep minimal `contents: read` permissions; enabling requires `pull-requests: write`. |
+| `comment-id` | `''` | Optional marker identifier to distinguish multiple sticky PR comments in a matrix workflow. |
 | `json-file` | `''` | Output path for the JSON report or diff. |
 | `html-file` | `''` | Output path for the portable self-contained HTML report or diff. |
 | `sarif-file` | `''` | Output path for SARIF 2.1.0 (`mode: check`). Never fabricates source file paths for external URLs. |
@@ -34,9 +42,31 @@
 | `regression-count` | Count of `summary.regressions` in diff mode (`0` in check mode); coverage losses remain separate in diff JSON and summary. |
 | `report-json-path` | Written JSON report/diff path. |
 | `report-html-path` | Written portable HTML report/diff path. |
+| `pr-comment-url` | URL of the created or updated pull-request comment when `comment-on-pr: 'true'`. |
 | `exit-code` | Compatibility alias: CLI exit code (`0`, `1`, `2`, `3`). |
 | `report-path` | Compatibility alias for `report-json-path`. |
 | `sarif-path` | Written SARIF path when `sarif-file` is set. |
+
+## Opt-in PR comments (`comment-on-pr`)
+
+By default, `comment-on-pr` is `'false'` so standard workflows run cleanly with `permissions: { contents: read }`. To post or update a sticky summary comment on pull requests, add `pull-requests: write` and opt in explicitly:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+
+steps:
+  - uses: shivammodiin/crawlvet@v1
+    with:
+      mode: check
+      target: ./dist
+      base-url: https://example.com
+      comment-on-pr: 'true'
+      comment-id: docs-preview
+      title: Docs PR Preview Audit
+      html-file: reports/report.html
+```
 
 ## Workflow examples
 

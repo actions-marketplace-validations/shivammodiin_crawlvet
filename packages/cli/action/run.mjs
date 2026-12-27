@@ -4,26 +4,49 @@
  * Bundled into packages/cli/action/dist/run.mjs with zero runtime npm deps
  * required at execution time. Invokes the CrawlVet CLI in-process via runCli().
  *
- * Runs the network check at most once (JSON output), then renders portable HTML,
- * optional SARIF, Markdown summary and GitHub annotations locally from the saved
- * report — even when --fail-on exits with code 3.
+ * Runs live checks at most once (saving JSON outputs), then renders portable HTML,
+ * optional SARIF, Markdown summary, GitHub annotations, and optional sticky PR
+ * comments locally from the saved reports — even when --fail-on exits with code 3.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runCli } from '../src/cli.ts';
+import {
+  buildPrCommentMarkdown,
+  postStickyPrComment,
+  readPrNumberFromEvent,
+  sanitizeCommentId,
+  stickyCommentMarker,
+} from './pr-comment.mjs';
 import { sanitizeOutputValue, sanitizeSummary } from './sanitize.mjs';
 
-const env = process.env;
+export {
+  buildPrCommentMarkdown,
+  postStickyPrComment,
+  readPrNumberFromEvent,
+  sanitizeCommentId,
+  stickyCommentMarker,
+};
 
-function actionInput(actionName, cvEnvName, fallback = '') {
+function makeContext(options = {}) {
+  return {
+    env: options.env ?? process.env,
+    fetchImpl: options.fetchImpl ?? globalThis.fetch,
+    stdout: options.stdout ?? ((text) => process.stdout.write(text)),
+    stderr: options.stderr ?? ((text) => process.stderr.write(text)),
+  };
+}
+
+function actionInput(ctx, actionName, cvEnvName, fallback = '') {
   const exactKey = `INPUT_${actionName.replace(/ /g, '_').toUpperCase()}`;
   const underscoreKey = `INPUT_${actionName.replace(/[- ]/g, '_').toUpperCase()}`;
   for (const key of [exactKey, underscoreKey, cvEnvName]) {
     if (!key) {
       continue;
     }
-    const value = env[key];
+    const value = ctx.env[key];
     if (typeof value === 'string' && value.trim() !== '') {
       return value.trim();
     }
@@ -31,13 +54,13 @@ function actionInput(actionName, cvEnvName, fallback = '') {
   return fallback;
 }
 
-function envValue(name, fallback = '') {
-  const value = env[name];
+function envValue(ctx, name, fallback = '') {
+  const value = ctx.env[name];
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback;
 }
 
-function boolInput(actionName, cvEnvName, fallback) {
-  const value = actionInput(actionName, cvEnvName, fallback).toLowerCase();
+function boolInput(ctx, actionName, cvEnvName, fallback) {
+  const value = actionInput(ctx, actionName, cvEnvName, fallback).toLowerCase();
   return value === 'true' || value === '1' || value === 'yes';
 }
 
@@ -54,8 +77,8 @@ function statusFromExitCode(exitCode) {
   return 'error';
 }
 
-function writeOutputs(values) {
-  const outputPath = env.GITHUB_OUTPUT;
+function writeOutputs(ctx, values) {
+  const outputPath = ctx.env.GITHUB_OUTPUT;
   if (!outputPath) {
     return;
   }
@@ -66,8 +89,8 @@ function writeOutputs(values) {
   appendFileSync(outputPath, text, 'utf8');
 }
 
-function appendSummary(markdown) {
-  const summaryPath = env.GITHUB_STEP_SUMMARY;
+function appendSummary(ctx, markdown) {
+  const summaryPath = ctx.env.GITHUB_STEP_SUMMARY;
   const sanitized = sanitizeSummary(markdown);
   if (!summaryPath || sanitized.trim() === '') {
     return;
@@ -76,9 +99,9 @@ function appendSummary(markdown) {
   appendFileSync(summaryPath, text, 'utf8');
 }
 
-function emitFailure(message, code = 2) {
-  process.stderr.write(`crawlvet action: ${message}\n`);
-  writeOutputs({
+function emitFailure(ctx, message, code = 2) {
+  ctx.stderr(`crawlvet action: ${message}\n`);
+  writeOutputs(ctx, {
     status: statusFromExitCode(code),
     'fail-count': '0',
     'warn-count': '0',
@@ -88,6 +111,7 @@ function emitFailure(message, code = 2) {
     'exit-code': String(code),
     'report-path': '',
     'sarif-path': '',
+    'pr-comment-url': '',
   });
   return code;
 }
@@ -103,82 +127,88 @@ function toCountString(value) {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? String(value) : '0';
 }
 
-function readSummaryCounts(jsonPath, mode) {
-  const counts = { failCount: '0', warnCount: '0', regressionCount: '0' };
-  if (!existsSync(jsonPath)) {
-    return counts;
+function readJsonFileSafe(jsonPath) {
+  if (!jsonPath || !existsSync(jsonPath)) {
+    return null;
   }
   try {
     const parsed = JSON.parse(readFileSync(jsonPath, 'utf8'));
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return counts;
+      return null;
     }
-    const summary = parsed.summary;
-    if (summary === null || typeof summary !== 'object' || Array.isArray(summary)) {
-      return counts;
-    }
-    if (mode === 'check') {
-      counts.failCount = toCountString(summary.fail);
-      counts.warnCount = toCountString(summary.warn);
-    } else if (mode === 'diff') {
-      counts.regressionCount = toCountString(summary.regressions);
-    }
+    return parsed;
   } catch {
-    // Keep zero defaults if report JSON cannot be parsed.
+    return null;
+  }
+}
+
+function readSummaryCounts(parsed, mode) {
+  const counts = { failCount: '0', warnCount: '0', regressionCount: '0' };
+  if (!parsed) {
+    return counts;
+  }
+  const summary = parsed.summary;
+  if (summary === null || typeof summary !== 'object' || Array.isArray(summary)) {
+    return counts;
+  }
+  if (mode === 'check') {
+    counts.failCount = toCountString(summary.fail);
+    counts.warnCount = toCountString(summary.warn);
+  } else if (mode === 'diff') {
+    counts.regressionCount = toCountString(summary.regressions);
   }
   return counts;
 }
 
-async function invokeCli(args) {
+async function invokeCli(ctx, args) {
   let stdout = '';
   const status = await runCli(args, {
     io: {
-      env: { ...env, NO_COLOR: '1' },
+      env: { ...ctx.env, NO_COLOR: '1' },
       isTty: false,
       stdout(text) {
         stdout += text;
       },
       stderr(text) {
-        process.stderr.write(text);
+        ctx.stderr(text);
       },
     },
   });
   return { status, stdout };
 }
 
-async function renderSideEffects(jsonPath, htmlPath, options) {
+async function renderSideEffects(ctx, jsonPath, htmlPath, options) {
   let writtenHtmlPath = '';
   let writtenSarifPath = '';
 
   ensureParent(htmlPath);
-  const htmlResult = await invokeCli([
-    'render',
-    jsonPath,
-    '--format',
-    'html',
-    '--out',
-    htmlPath,
-    '--no-color',
-  ]);
+  const htmlArgs = ['render', jsonPath, '--format', 'html', '--out', htmlPath, '--no-color'];
+  if (options.title !== '') {
+    htmlArgs.push('--title', options.title);
+  }
+  if (options.notes !== '') {
+    htmlArgs.push('--notes', options.notes);
+  }
+  const htmlResult = await invokeCli(ctx, htmlArgs);
   if (htmlResult.status === 0 && existsSync(htmlPath)) {
     writtenHtmlPath = htmlPath;
   } else {
-    process.stderr.write('crawlvet action: HTML report rendering failed\n');
+    ctx.stderr('crawlvet action: HTML report rendering failed\n');
   }
 
   if (options.annotations) {
-    const rendered = await invokeCli(['render', jsonPath, '--format', 'github', '--no-color']);
+    const rendered = await invokeCli(ctx, ['render', jsonPath, '--format', 'github', '--no-color']);
     if (rendered.stdout !== '') {
-      process.stdout.write(rendered.stdout);
+      ctx.stdout(rendered.stdout);
     }
     if (rendered.status !== 0) {
-      process.stderr.write('crawlvet action: github annotation rendering failed\n');
+      ctx.stderr('crawlvet action: github annotation rendering failed\n');
     }
   }
 
   if (options.sarifFile !== '') {
     ensureParent(options.sarifFile);
-    const rendered = await invokeCli([
+    const rendered = await invokeCli(ctx, [
       'render',
       jsonPath,
       '--format',
@@ -190,33 +220,43 @@ async function renderSideEffects(jsonPath, htmlPath, options) {
     if (rendered.status === 0 && existsSync(options.sarifFile)) {
       writtenSarifPath = options.sarifFile;
     } else {
-      process.stderr.write('crawlvet action: SARIF rendering failed\n');
+      ctx.stderr('crawlvet action: SARIF rendering failed\n');
     }
   }
 
   if (options.summary) {
-    const rendered = await invokeCli(['render', jsonPath, '--format', 'markdown', '--no-color']);
+    const mdArgs = ['render', jsonPath, '--format', 'markdown', '--no-color'];
+    if (options.title !== '') {
+      mdArgs.push('--title', options.title);
+    }
+    if (options.notes !== '') {
+      mdArgs.push('--notes', options.notes);
+    }
+    const rendered = await invokeCli(ctx, mdArgs);
     if (rendered.status === 0) {
-      appendSummary(rendered.stdout);
+      appendSummary(ctx, rendered.stdout);
     } else {
-      process.stderr.write('crawlvet action: Markdown summary rendering failed\n');
+      ctx.stderr('crawlvet action: Markdown summary rendering failed\n');
     }
   }
 
   return { writtenHtmlPath, writtenSarifPath };
 }
 
-async function runCheck() {
-  const target = actionInput('target', 'CV_TARGET');
+async function runCheck(ctx) {
+  const target = actionInput(ctx, 'target', 'CV_TARGET');
   if (target === '') {
-    return emitFailure("Input 'target' is required when mode is 'check'.");
+    return emitFailure(ctx, "Input 'target' is required when mode is 'check'.");
   }
-  const profile = actionInput('profile', 'CV_PROFILE', 'auto');
+  const profile = actionInput(ctx, 'profile', 'CV_PROFILE', 'auto');
   const profiles = ['auto', 'saas', 'publisher', 'docs', 'ci'];
   if (!profiles.includes(profile)) {
-    return emitFailure(`Invalid profile '${profile}'. Expected one of: ${profiles.join(', ')}.`);
+    return emitFailure(
+      ctx,
+      `Invalid profile '${profile}'. Expected one of: ${profiles.join(', ')}.`,
+    );
   }
-  const rawFailOn = actionInput('fail-on', 'CV_FAIL_ON', 'fail').toLowerCase();
+  const rawFailOn = actionInput(ctx, 'fail-on', 'CV_FAIL_ON', 'fail').toLowerCase();
   let failOn = 'never';
   if (rawFailOn === 'never' || rawFailOn === 'none') {
     failOn = 'never';
@@ -224,19 +264,26 @@ async function runCheck() {
     failOn = rawFailOn;
   } else {
     return emitFailure(
+      ctx,
       `Invalid fail-on '${rawFailOn}' for mode 'check'. Expected never, warn or fail.`,
     );
   }
-  const configPath = actionInput('config', 'CV_CONFIG');
-  const allowLocal = boolInput('allow-local', 'CV_ALLOW_LOCAL', 'false');
-  const annotations = boolInput('annotations', 'CV_ANNOTATIONS', 'true');
-  const summary = boolInput('summary', 'CV_SUMMARY', 'true');
-  const contact = actionInput('contact', 'CV_CONTACT');
-  const sarifFile = actionInput('sarif-file', 'CV_SARIF_FILE');
-  const jsonFileInput = actionInput('json-file', 'CV_JSON_FILE');
-  const htmlFileInput = actionInput('html-file', 'CV_HTML_FILE');
+  const configPath = actionInput(ctx, 'config', 'CV_CONFIG');
+  const allowLocal = boolInput(ctx, 'allow-local', 'CV_ALLOW_LOCAL', 'false');
+  const annotations = boolInput(ctx, 'annotations', 'CV_ANNOTATIONS', 'true');
+  const summary = boolInput(ctx, 'summary', 'CV_SUMMARY', 'true');
+  const contact = actionInput(ctx, 'contact', 'CV_CONTACT');
+  const baseUrl = actionInput(ctx, 'base-url', 'CV_BASE_URL');
+  const title = actionInput(ctx, 'title', 'CV_TITLE');
+  const notes = actionInput(ctx, 'notes', 'CV_NOTES');
+  const commentOnPr = boolInput(ctx, 'comment-on-pr', 'CV_COMMENT_ON_PR', 'false');
+  const githubToken = actionInput(ctx, 'github-token', 'CV_GITHUB_TOKEN');
+  const commentId = actionInput(ctx, 'comment-id', 'CV_COMMENT_ID', 'default');
+  const sarifFile = actionInput(ctx, 'sarif-file', 'CV_SARIF_FILE');
+  const jsonFileInput = actionInput(ctx, 'json-file', 'CV_JSON_FILE');
+  const htmlFileInput = actionInput(ctx, 'html-file', 'CV_HTML_FILE');
 
-  const workDir = envValue('RUNNER_TEMP', tmpdir());
+  const workDir = envValue(ctx, 'RUNNER_TEMP', tmpdir());
   const reportJsonPath =
     jsonFileInput !== '' ? jsonFileInput : path.join(workDir, 'crawlvet-report.json');
   const reportHtmlPath =
@@ -265,26 +312,53 @@ async function runCheck() {
   if (contact !== '') {
     checkArgs.push('--contact', contact);
   }
+  if (baseUrl !== '') {
+    checkArgs.push('--base-url', baseUrl);
+  }
+  if (title !== '') {
+    checkArgs.push('--title', title);
+  }
+  if (notes !== '') {
+    checkArgs.push('--notes', notes);
+  }
 
-  const result = await invokeCli(checkArgs);
+  const result = await invokeCli(ctx, checkArgs);
   const exitCode = result.status;
   let writtenHtmlPath = '';
   let writtenSarifPath = '';
+  let prCommentUrl = '';
   let counts = { failCount: '0', warnCount: '0', regressionCount: '0' };
 
   if ((exitCode === 0 || exitCode === 3) && existsSync(reportJsonPath)) {
-    counts = readSummaryCounts(reportJsonPath, 'check');
-    const rendered = await renderSideEffects(reportJsonPath, reportHtmlPath, {
+    const parsedReport = readJsonFileSafe(reportJsonPath);
+    counts = readSummaryCounts(parsedReport, 'check');
+    const rendered = await renderSideEffects(ctx, reportJsonPath, reportHtmlPath, {
       annotations,
       summary,
       sarifFile,
+      title,
+      notes,
     });
     writtenHtmlPath = rendered.writtenHtmlPath;
     writtenSarifPath = rendered.writtenSarifPath;
+
+    if (commentOnPr && parsedReport !== null) {
+      const commentBody = buildPrCommentMarkdown(parsedReport, 'check', {
+        commentId,
+        title,
+        notes,
+      });
+      const commentResult = await postStickyPrComment(ctx, {
+        token: githubToken,
+        commentId,
+        body: commentBody,
+      });
+      prCommentUrl = commentResult.url;
+    }
   }
 
   const finalJsonPath = existsSync(reportJsonPath) ? reportJsonPath : '';
-  writeOutputs({
+  writeOutputs(ctx, {
     status: statusFromExitCode(exitCode),
     'fail-count': counts.failCount,
     'warn-count': counts.warnCount,
@@ -294,20 +368,31 @@ async function runCheck() {
     'exit-code': String(exitCode),
     'report-path': finalJsonPath,
     'sarif-path': writtenSarifPath,
+    'pr-comment-url': prCommentUrl,
   });
   return exitCode;
 }
 
-async function runDiff() {
+async function runDiff(ctx) {
   const baselinePath =
-    actionInput('baseline-path', 'CV_BASELINE_PATH') || actionInput('before', 'CV_BEFORE');
-  const afterPath = actionInput('after', 'CV_AFTER');
+    actionInput(ctx, 'baseline-path', 'CV_BASELINE_PATH') ||
+    actionInput(ctx, 'before', 'CV_BEFORE');
+  const afterPath = actionInput(ctx, 'after', 'CV_AFTER');
   if (baselinePath === '' || afterPath === '') {
     return emitFailure(
+      ctx,
       "Inputs 'baseline-path' (or 'before') and 'after' are required when mode is 'diff'.",
     );
   }
-  const rawFailOn = actionInput('fail-on', 'CV_FAIL_ON', 'fail').toLowerCase();
+  const profile = actionInput(ctx, 'profile', 'CV_PROFILE', 'auto');
+  const profiles = ['auto', 'saas', 'publisher', 'docs', 'ci'];
+  if (!profiles.includes(profile)) {
+    return emitFailure(
+      ctx,
+      `Invalid profile '${profile}'. Expected one of: ${profiles.join(', ')}.`,
+    );
+  }
+  const rawFailOn = actionInput(ctx, 'fail-on', 'CV_FAIL_ON', 'fail').toLowerCase();
   let failOn = 'never';
   if (rawFailOn === 'regression' || rawFailOn === 'fail') {
     failOn = 'regression';
@@ -317,31 +402,55 @@ async function runDiff() {
     failOn = 'never';
   } else {
     return emitFailure(
+      ctx,
       `Invalid fail-on '${rawFailOn}' for mode 'diff'. Expected never, regression, any-change, fail or warn.`,
     );
   }
-  const label = actionInput('label', 'CV_LABEL').replace(/\r\n?/g, '\n');
-  const configPath = actionInput('config', 'CV_CONFIG');
-  const annotations = boolInput('annotations', 'CV_ANNOTATIONS', 'true');
-  const summary = boolInput('summary', 'CV_SUMMARY', 'true');
-  const jsonFileInput = actionInput('json-file', 'CV_JSON_FILE');
-  const htmlFileInput = actionInput('html-file', 'CV_HTML_FILE');
+  const label = actionInput(ctx, 'label', 'CV_LABEL').replace(/\r\n?/g, '\n');
+  const configPath = actionInput(ctx, 'config', 'CV_CONFIG');
+  const allowLocal = boolInput(ctx, 'allow-local', 'CV_ALLOW_LOCAL', 'false');
+  const allowTargetMapping = boolInput(
+    ctx,
+    'allow-target-mapping',
+    'CV_ALLOW_TARGET_MAPPING',
+    'false',
+  );
+  const contact = actionInput(ctx, 'contact', 'CV_CONTACT');
+  const baseUrl = actionInput(ctx, 'base-url', 'CV_BASE_URL');
+  const title = actionInput(ctx, 'title', 'CV_TITLE');
+  const notes = actionInput(ctx, 'notes', 'CV_NOTES');
+  const annotations = boolInput(ctx, 'annotations', 'CV_ANNOTATIONS', 'true');
+  const summary = boolInput(ctx, 'summary', 'CV_SUMMARY', 'true');
+  const commentOnPr = boolInput(ctx, 'comment-on-pr', 'CV_COMMENT_ON_PR', 'false');
+  const githubToken = actionInput(ctx, 'github-token', 'CV_GITHUB_TOKEN');
+  const commentId = actionInput(ctx, 'comment-id', 'CV_COMMENT_ID', 'default');
+  const jsonFileInput = actionInput(ctx, 'json-file', 'CV_JSON_FILE');
+  const htmlFileInput = actionInput(ctx, 'html-file', 'CV_HTML_FILE');
 
-  const workDir = envValue('RUNNER_TEMP', tmpdir());
+  const workDir = envValue(ctx, 'RUNNER_TEMP', tmpdir());
   const diffJsonPath =
     jsonFileInput !== '' ? jsonFileInput : path.join(workDir, 'crawlvet-diff.json');
   const diffHtmlPath =
     htmlFileInput !== '' ? htmlFileInput : path.join(workDir, 'crawlvet-diff.html');
+  const savedBeforePath = path.join(workDir, 'crawlvet-diff-before.json');
+  const savedAfterPath = path.join(workDir, 'crawlvet-diff-after.json');
   ensureParent(diffJsonPath);
+  ensureParent(savedBeforePath);
 
   const diffArgs = [
     'diff',
     baselinePath,
     afterPath,
+    '--profile',
+    profile,
     '--format',
     'json',
     '--out',
     diffJsonPath,
+    '--save-before',
+    savedBeforePath,
+    '--save-after',
+    savedAfterPath,
     '--fail-on',
     failOn,
     '--no-color',
@@ -352,21 +461,45 @@ async function runDiff() {
   if (label !== '') {
     diffArgs.push('--label', label);
   }
+  if (allowLocal) {
+    diffArgs.push('--allow-local');
+  }
+  if (allowTargetMapping) {
+    diffArgs.push('--allow-target-mapping');
+  }
+  if (contact !== '') {
+    diffArgs.push('--contact', contact);
+  }
+  if (baseUrl !== '') {
+    diffArgs.push('--base-url', baseUrl);
+  }
+  if (title !== '') {
+    diffArgs.push('--title', title);
+  }
+  if (notes !== '') {
+    diffArgs.push('--notes', notes);
+  }
 
-  const result = await invokeCli(diffArgs);
+  const result = await invokeCli(ctx, diffArgs);
   const exitCode = result.status;
   let writtenHtmlPath = '';
+  let prCommentUrl = '';
   let counts = { failCount: '0', warnCount: '0', regressionCount: '0' };
 
   if ((exitCode === 0 || exitCode === 3) && existsSync(diffJsonPath)) {
-    counts = readSummaryCounts(diffJsonPath, 'diff');
-    // Render diff HTML directly from before/after JSON (offline) so full evidence, coverage-lost
-    // items, bot matrix, /llms.txt and timings match direct CLI and browser /compare/ output.
+    const parsedDiff = readJsonFileSafe(diffJsonPath);
+    counts = readSummaryCounts(parsedDiff, 'diff');
+    const htmlBefore = existsSync(savedBeforePath) ? savedBeforePath : baselinePath;
+    const htmlAfter = existsSync(savedAfterPath) ? savedAfterPath : afterPath;
+
+    // Render diff HTML from the saved before/after JSON snapshots (offline, zero duplicate
+    // live requests) so full evidence, coverage-lost items, bot matrix, /llms.txt and timings
+    // match direct CLI and browser /compare/ output.
     ensureParent(diffHtmlPath);
     const htmlArgs = [
       'diff',
-      baselinePath,
-      afterPath,
+      htmlBefore,
+      htmlAfter,
       '--format',
       'html',
       '--out',
@@ -379,14 +512,23 @@ async function runDiff() {
     if (label !== '') {
       htmlArgs.push('--label', label);
     }
-    const htmlRendered = await invokeCli(htmlArgs);
+    if (allowTargetMapping) {
+      htmlArgs.push('--allow-target-mapping');
+    }
+    if (title !== '') {
+      htmlArgs.push('--title', title);
+    }
+    if (notes !== '') {
+      htmlArgs.push('--notes', notes);
+    }
+    const htmlRendered = await invokeCli(ctx, htmlArgs);
     if ((htmlRendered.status === 0 || htmlRendered.status === 3) && existsSync(diffHtmlPath)) {
       writtenHtmlPath = diffHtmlPath;
     } else {
-      process.stderr.write('crawlvet action: HTML diff rendering failed\n');
+      ctx.stderr('crawlvet action: HTML diff rendering failed\n');
     }
     if (annotations) {
-      const rendered = await invokeCli([
+      const rendered = await invokeCli(ctx, [
         'render',
         diffJsonPath,
         '--format',
@@ -394,30 +536,46 @@ async function runDiff() {
         '--no-color',
       ]);
       if (rendered.stdout !== '') {
-        process.stdout.write(rendered.stdout);
+        ctx.stdout(rendered.stdout);
       }
       if (rendered.status !== 0) {
-        process.stderr.write('crawlvet action: github annotation rendering failed\n');
+        ctx.stderr('crawlvet action: github annotation rendering failed\n');
       }
     }
     if (summary) {
-      const rendered = await invokeCli([
-        'render',
-        diffJsonPath,
-        '--format',
-        'markdown',
-        '--no-color',
-      ]);
-      if (rendered.status === 0) {
-        appendSummary(rendered.stdout);
-      } else {
-        process.stderr.write('crawlvet action: Markdown summary rendering failed\n');
+      const mdArgs = ['render', diffJsonPath, '--format', 'markdown', '--no-color'];
+      if (title !== '') {
+        mdArgs.push('--title', title);
       }
+      if (notes !== '') {
+        mdArgs.push('--notes', notes);
+      }
+      const rendered = await invokeCli(ctx, mdArgs);
+      if (rendered.status === 0) {
+        appendSummary(ctx, rendered.stdout);
+      } else {
+        ctx.stderr('crawlvet action: Markdown summary rendering failed\n');
+      }
+    }
+    if (commentOnPr && parsedDiff !== null) {
+      const commentBody = buildPrCommentMarkdown(parsedDiff, 'diff', {
+        commentId,
+        title,
+        notes,
+        beforeReport: readJsonFileSafe(savedBeforePath),
+        afterReport: readJsonFileSafe(savedAfterPath),
+      });
+      const commentResult = await postStickyPrComment(ctx, {
+        token: githubToken,
+        commentId,
+        body: commentBody,
+      });
+      prCommentUrl = commentResult.url;
     }
   }
 
   const finalJsonPath = existsSync(diffJsonPath) ? diffJsonPath : '';
-  writeOutputs({
+  writeOutputs(ctx, {
     status: statusFromExitCode(exitCode),
     'fail-count': counts.failCount,
     'warn-count': counts.warnCount,
@@ -427,26 +585,39 @@ async function runDiff() {
     'exit-code': String(exitCode),
     'report-path': finalJsonPath,
     'sarif-path': '',
+    'pr-comment-url': prCommentUrl,
   });
   return exitCode;
 }
 
-async function main() {
-  const mode = actionInput('mode', 'CV_MODE', 'check').toLowerCase();
-  if (mode === 'check') {
-    return runCheck();
+export async function runAction(options = {}) {
+  const ctx = makeContext(options);
+  try {
+    const mode = actionInput(ctx, 'mode', 'CV_MODE', 'check').toLowerCase();
+    if (mode === 'check') {
+      return await runCheck(ctx);
+    }
+    if (mode === 'diff') {
+      return await runDiff(ctx);
+    }
+    return emitFailure(ctx, `Invalid mode '${mode}'. Expected 'check' or 'diff'.`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return emitFailure(ctx, message, 1);
   }
-  if (mode === 'diff') {
-    return runDiff();
-  }
-  return emitFailure(`Invalid mode '${mode}'. Expected 'check' or 'diff'.`);
 }
 
-let exitCode = 1;
-try {
-  exitCode = await main();
-} catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  exitCode = emitFailure(message, 1);
+function isDirectExecution() {
+  if (!process.argv[1]) {
+    return false;
+  }
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+  }
 }
-process.exitCode = exitCode;
+
+if (isDirectExecution()) {
+  process.exitCode = await runAction();
+}

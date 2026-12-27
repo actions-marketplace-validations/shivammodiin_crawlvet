@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (Private Advisory)
+    url: https://github.com/shivammodiin/crawlvet/security/advisories/new
+    about: Privately report SSRF, sanitizer, or security issues instead of opening a public issue.
+  - name: Check Reference & Fix Playbooks
+    url: https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md
+    about: Read all 20 deterministic checks, status rules, and platform playbooks before filing.
+  - name: Offline Report Diff App (/compare/)
+    url: https://shivammodiin.github.io/crawlvet/compare/
+    about: Inspect before/after CheckReport v3 JSON diffs locally in your browser with zero uploads.

@@ -107,6 +107,7 @@ describe('allowLocal: true — loopback local preview end-to-end', () => {
     expect(report.domain).toBe('127.0.0.1');
     expect(report.targetPath).toBe('/blog/post');
     expect(report.effectiveProfile).toBe('ci');
+    expect(report.observationMode).toBe('local');
     expect(report.results).toHaveLength(20);
     expect(report.results.filter((r) => r.status === 'FAIL')).toEqual([]);
     expect(report.requestsUsed).toBe(6);

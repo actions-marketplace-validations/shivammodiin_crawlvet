@@ -1,4 +1,5 @@
 import { Parser } from 'htmlparser2';
+import type { HreflangSummary, RobotsDirectiveConflict } from '../report.ts';
 import { type AdNetwork, detectAdNetworks } from './ad-networks.ts';
 
 /**
@@ -20,6 +21,9 @@ export type ExtractedHtml = {
   analytics: { ga4Ids: string[]; gtmIds: string[] };
   adNetworks: AdNetwork[];
   jsonLdTypes: string[];
+  jsonLdErrors: string[];
+  hreflang?: HreflangSummary;
+  contentSignal?: string;
   mayNeedJavaScript: boolean;
   textLength: number;
   /** Homepage HTML references `/llms.txt` (href or mention). */
@@ -45,6 +49,33 @@ export type ExtractedHtml = {
 const PUB_ID_RE = /ca-pub-\d{10,20}/g;
 const GA4_RE = /G-[A-Z0-9]{6,}/g;
 const GTM_RE = /GTM-[A-Z0-9]{4,}/g;
+const HREFLANG_BCP47_RE = /^[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?$/i;
+const MAX_JSON_LD_ERRORS = 5;
+const MAX_INVALID_HREFLANG_CODES = 10;
+const MAX_DIRECTIVE_LENGTH = 200;
+
+function stripControlChars(value: string, maxLen: number): string {
+  let out = '';
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) continue;
+    out += ch;
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function getHeaderCaseInsensitive(
+  headers: Record<string, string>,
+  name: string,
+): string | undefined {
+  const direct = headers[name];
+  if (direct !== undefined) return direct;
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) return value;
+  }
+  return undefined;
+}
 
 function collectTypes(node: unknown, out: Set<string>): void {
   if (node === null || typeof node !== 'object') return;
@@ -54,13 +85,17 @@ function collectTypes(node: unknown, out: Set<string>): void {
   }
   const obj = node as Record<string, unknown>;
   const type = obj['@type'];
-  if (typeof type === 'string') out.add(type);
-  else if (Array.isArray(type)) for (const t of type) if (typeof t === 'string') out.add(t);
+  if (typeof type === 'string' && type.trim() !== '') out.add(type.trim());
+  else if (Array.isArray(type)) {
+    for (const t of type) {
+      if (typeof t === 'string' && t.trim() !== '') out.add(t.trim());
+    }
+  }
   if ('@graph' in obj) collectTypes(obj['@graph'], out);
 }
 
 function hasNoindexIn(value: string | undefined): boolean {
-  return value !== undefined && /\bnoindex\b/i.test(value);
+  return value !== undefined && /\b(?:noindex|none)\b/i.test(value);
 }
 
 /** Name only a source which actually contains the observed directive. */
@@ -73,8 +108,103 @@ export function noindexSource(
   return undefined;
 }
 
+type DirectiveSignals = {
+  hasIndex: boolean;
+  hasNoindex: boolean;
+  hasFollow: boolean;
+  hasNofollow: boolean;
+};
+
+function parseDirectiveSignals(value: string | undefined): DirectiveSignals {
+  if (!value) {
+    return { hasIndex: false, hasNoindex: false, hasFollow: false, hasNofollow: false };
+  }
+  return {
+    hasIndex: /\b(?:index|all)\b/i.test(value),
+    hasNoindex: /\b(?:noindex|none)\b/i.test(value),
+    hasFollow: /\b(?:follow|all)\b/i.test(value),
+    hasNofollow: /\b(?:nofollow|none)\b/i.test(value),
+  };
+}
+
+/**
+ * Detect indexing/following conflicts between `X-Robots-Tag`, `<meta name="robots">` /
+ * `<meta name="googlebot">`, and `robots.txt` disallows (crawling trap).
+ *
+ * @param extracted - Extracted robots directives and noindex state from a page.
+ * @param robotsBlocked - True when `robots.txt` disallows crawling this page.
+ * @returns List of observed directive conflicts (empty when directives are consistent).
+ */
+export function detectRobotsConflicts(
+  extracted: Pick<ExtractedHtml, 'xRobotsTag' | 'metaRobots' | 'metaGooglebot' | 'hasNoindex'>,
+  robotsBlocked = false,
+): RobotsDirectiveConflict[] {
+  const conflicts: RobotsDirectiveConflict[] = [];
+  const rawHeader = extracted.xRobotsTag;
+  const rawMetaParts = [extracted.metaRobots, extracted.metaGooglebot].filter(
+    (part): part is string => typeof part === 'string' && part.trim() !== '',
+  );
+  const rawMeta = rawMetaParts.length > 0 ? rawMetaParts.join(', ') : undefined;
+
+  const headerValue = rawHeader ? stripControlChars(rawHeader, MAX_DIRECTIVE_LENGTH) : undefined;
+  const metaValue = rawMeta ? stripControlChars(rawMeta, MAX_DIRECTIVE_LENGTH) : undefined;
+
+  if (headerValue && metaValue) {
+    const hdr = parseDirectiveSignals(headerValue);
+    const meta = parseDirectiveSignals(metaValue);
+
+    const noindexDisagrees =
+      (hdr.hasNoindex && meta.hasIndex && !meta.hasNoindex) ||
+      (meta.hasNoindex && hdr.hasIndex && !hdr.hasNoindex);
+    if (noindexDisagrees) {
+      conflicts.push({
+        kind: 'header_vs_meta_noindex',
+        headerValue,
+        metaValue,
+        effectiveDirective: 'noindex',
+        detail:
+          'X-Robots-Tag and meta robots disagree on indexing; the more restrictive noindex directive wins.',
+      });
+    }
+
+    const nofollowDisagrees =
+      (hdr.hasNofollow && meta.hasFollow && !meta.hasNofollow) ||
+      (meta.hasNofollow && hdr.hasFollow && !hdr.hasNofollow);
+    if (nofollowDisagrees) {
+      conflicts.push({
+        kind: 'header_vs_meta_nofollow',
+        headerValue,
+        metaValue,
+        effectiveDirective: 'nofollow',
+        detail:
+          'X-Robots-Tag and meta robots disagree on link following; the more restrictive nofollow directive wins.',
+      });
+    }
+  }
+
+  if (robotsBlocked && extracted.hasNoindex) {
+    conflicts.push({
+      kind: 'robots_txt_blocks_noindex',
+      ...(headerValue ? { headerValue } : {}),
+      ...(metaValue ? { metaValue } : {}),
+      effectiveDirective: 'robots.txt disallow prevents seeing noindex',
+      detail:
+        'Page is disallowed by robots.txt while emitting noindex; search crawlers cannot fetch the page to observe the noindex directive.',
+    });
+  }
+
+  return conflicts;
+}
+
 function isWebUrl(url: URL): boolean {
   return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
+}
+
+function isValidHreflangCode(rawCode: string): boolean {
+  const code = rawCode.trim();
+  if (code === '') return false;
+  if (code.toLowerCase() === 'x-default') return true;
+  return HREFLANG_BCP47_RE.test(code);
 }
 
 export function extractHtml(
@@ -86,11 +216,13 @@ export function extractHtml(
   const googlebotValues: string[] = [];
   let metaAdsenseAccount: string | undefined;
   const canonicalHrefs: (string | undefined)[] = [];
+  const hreflangLinks: { hreflang: string; href: string | undefined }[] = [];
   const scriptSrcs: string[] = [];
   const publisherIds = new Set<string>();
   const ga4Ids = new Set<string>();
   const gtmIds = new Set<string>();
   const jsonLdTypes = new Set<string>();
+  const jsonLdErrors: string[] = [];
   let scriptCount = 0;
   let hasAppShellDiv = false;
   let inTitle = false;
@@ -117,6 +249,12 @@ export function extractHtml(
   let jsonLdBuffer = '';
   let inScript = false;
   let scriptBuffer = '';
+
+  const pushJsonLdError = (message: string): void => {
+    if (jsonLdErrors.length < MAX_JSON_LD_ERRORS) {
+      jsonLdErrors.push(message);
+    }
+  };
 
   const parser = new Parser(
     {
@@ -145,12 +283,15 @@ export function extractHtml(
           else if (metaName === 'googlebot' && attribs.content)
             googlebotValues.push(attribs.content);
           else if (metaName === 'google-adsense-account') metaAdsenseAccount = attribs.content;
-        } else if (
-          name === 'link' &&
-          (attribs.rel ?? '').toLowerCase().split(/\s+/).includes('canonical')
-        ) {
-          canonicalHrefs.push(attribs.href);
-          signals.canonicalCount++;
+        } else if (name === 'link') {
+          const relTokens = (attribs.rel ?? '').toLowerCase().split(/\s+/);
+          if (relTokens.includes('canonical')) {
+            canonicalHrefs.push(attribs.href);
+            signals.canonicalCount++;
+          }
+          if (relTokens.includes('alternate') && attribs.hreflang !== undefined) {
+            hreflangLinks.push({ hreflang: attribs.hreflang, href: attribs.href });
+          }
         } else if (name === 'ins' && attribs['data-ad-client']) {
           for (const m of attribs['data-ad-client'].matchAll(PUB_ID_RE)) publisherIds.add(m[0]);
         } else if (name === 'script') {
@@ -181,17 +322,33 @@ export function extractHtml(
         if (name === 'script') {
           if (inJsonLd) {
             signals.jsonBlocks++;
-            try {
-              const parsed: unknown = JSON.parse(jsonLdBuffer);
-              if (
-                !parsed ||
-                typeof parsed !== 'object' ||
-                (Array.isArray(parsed) && parsed.length === 0)
-              )
-                signals.invalidJson++;
-              else collectTypes(parsed, jsonLdTypes);
-            } catch {
+            const blockNum = signals.jsonBlocks;
+            if (jsonLdBuffer.trim() === '') {
               signals.invalidJson++;
+              pushJsonLdError(`block #${blockNum}: empty JSON-LD block`);
+            } else {
+              try {
+                const parsed: unknown = JSON.parse(jsonLdBuffer);
+                if (
+                  !parsed ||
+                  typeof parsed !== 'object' ||
+                  (Array.isArray(parsed) && parsed.length === 0)
+                ) {
+                  signals.invalidJson++;
+                  pushJsonLdError(`block #${blockNum}: expected JSON object or non-empty array`);
+                } else {
+                  const blockTypes = new Set<string>();
+                  collectTypes(parsed, blockTypes);
+                  if (blockTypes.size === 0) {
+                    pushJsonLdError(`block #${blockNum}: missing @type`);
+                  } else {
+                    for (const t of blockTypes) jsonLdTypes.add(t);
+                  }
+                }
+              } catch {
+                signals.invalidJson++;
+                pushJsonLdError(`block #${blockNum}: invalid JSON syntax`);
+              }
             }
             inJsonLd = false;
           } else if (inScript) {
@@ -218,6 +375,13 @@ export function extractHtml(
       /* invalid base is ignored */
     }
   }
+  let finalParsed: URL | null = null;
+  try {
+    finalParsed = new URL(finalUrl);
+  } catch {
+    /* ignore unparseable finalUrl */
+  }
+
   let canonical: Canonical | null = null;
   let previous: string | null | undefined;
   for (const canonicalHref of canonicalHrefs) {
@@ -227,7 +391,7 @@ export function extractHtml(
     if (canonicalHref?.trim()) {
       try {
         const url = new URL(canonicalHref, base);
-        const final = new URL(finalUrl);
+        const final = finalParsed ?? new URL(finalUrl);
         if (isWebUrl(url) && !url.hash) {
           const sameHost =
             url.hostname.replace(/^www\./, '') === final.hostname.replace(/^www\./, '');
@@ -244,6 +408,54 @@ export function extractHtml(
     if (previous !== undefined && previous !== resolved) signals.conflictingCanonical = true;
     previous = resolved;
   }
+
+  let hreflang: HreflangSummary | undefined;
+  if (hreflangLinks.length > 0) {
+    let hasSelfRef = false;
+    let hasXDefault = false;
+    let invalidHrefs = 0;
+    const invalidCodesSet = new Set<string>();
+    for (const entry of hreflangLinks) {
+      const code = entry.hreflang.trim();
+      if (code.toLowerCase() === 'x-default') {
+        hasXDefault = true;
+      } else if (!isValidHreflangCode(code)) {
+        const safeCode = stripControlChars(code, 40) || '(empty)';
+        if (invalidCodesSet.size < MAX_INVALID_HREFLANG_CODES) {
+          invalidCodesSet.add(safeCode);
+        }
+      }
+
+      const rawHref = (entry.href ?? '').trim();
+      if (!/^https?:\/\//i.test(rawHref)) {
+        invalidHrefs += 1;
+      } else {
+        try {
+          const parsedHref = new URL(rawHref);
+          if (!isWebUrl(parsedHref)) {
+            invalidHrefs += 1;
+          } else if (
+            finalParsed !== null &&
+            parsedHref.origin === finalParsed.origin &&
+            parsedHref.pathname === finalParsed.pathname &&
+            parsedHref.search === finalParsed.search
+          ) {
+            hasSelfRef = true;
+          }
+        } catch {
+          invalidHrefs += 1;
+        }
+      }
+    }
+    hreflang = {
+      count: hreflangLinks.length,
+      hasSelfRef,
+      hasXDefault,
+      invalidCodes: [...invalidCodesSet],
+      invalidHrefs,
+    };
+  }
+
   for (const src of scriptSrcs) {
     try {
       const url = new URL(src, base);
@@ -276,7 +488,11 @@ export function extractHtml(
   // Multiple tags apply together; a later nofollow cannot erase an earlier noindex.
   const metaRobots = robotsValues.length ? robotsValues.join(', ') : undefined;
   const metaGooglebot = googlebotValues.length ? googlebotValues.join(', ') : undefined;
-  const xRobotsTag = headers['x-robots-tag'];
+  const xRobotsTag = getHeaderCaseInsensitive(headers, 'x-robots-tag');
+  const rawContentSignal = getHeaderCaseInsensitive(headers, 'content-signal');
+  const sanitizedContentSignal =
+    rawContentSignal !== undefined ? stripControlChars(rawContentSignal, 200) : '';
+  const contentSignal = sanitizedContentSignal !== '' ? sanitizedContentSignal : undefined;
   const hasNoindex = noindexSource({ metaRobots, metaGooglebot, xRobotsTag }) !== undefined;
 
   // "May need JavaScript": little visible text + app-shell markers.
@@ -297,6 +513,9 @@ export function extractHtml(
     analytics: { ga4Ids: [...ga4Ids], gtmIds: [...gtmIds] },
     adNetworks: detectAdNetworks(scriptSrcs, lowerHtml),
     jsonLdTypes: [...jsonLdTypes],
+    jsonLdErrors,
+    ...(hreflang !== undefined ? { hreflang } : {}),
+    ...(contentSignal !== undefined ? { contentSignal } : {}),
     mayNeedJavaScript,
     textLength,
     llmsTxtLinked: lowerHtml.includes('llms.txt'),

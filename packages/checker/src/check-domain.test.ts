@@ -48,6 +48,7 @@ describe('checkTarget — healthy publisher fixture (exact report shape)', () =>
         'effectiveProfile',
         'llmsTxt',
         'maxRequests',
+        'observationMode',
         'pages',
         'profile',
         'requestsUsed',
@@ -72,6 +73,7 @@ describe('checkTarget — healthy publisher fixture (exact report shape)', () =>
     expect(report.targetPath).toBe('/');
     expect(report.profile).toBe('auto');
     expect(report.effectiveProfile).toBe('publisher');
+    expect(report.observationMode).toBe('public');
     expect(report.userAgent).toBe('CrawlVet-check/1.0');
     expect(report.maxRequests).toBe(MAX_REQUESTS_PER_RUN);
     expect(report.requestsUsed).toBeLessThanOrEqual(10);
@@ -130,6 +132,11 @@ describe('checkTarget — healthy publisher fixture (exact report shape)', () =>
       'CCBot',
     ]);
     expect(report.robots.bots?.every((b) => b.allowedHome === true)).toBe(true);
+    expect(report.robots.traces).toHaveLength(10);
+    expect(report.robots.traces?.find((t) => t.bot === 'Googlebot')?.reason).toBe('matched_rule');
+    expect(report.robots.traces?.find((t) => t.bot === 'AdsBot-Google')?.reason).toBe(
+      'special_bot_ignores_wildcard',
+    );
 
     // ads.txt and llms.txt.
     expect(report.adsTxt).toMatchObject({

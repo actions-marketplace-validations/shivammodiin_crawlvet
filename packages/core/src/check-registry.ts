@@ -2,9 +2,13 @@
  * Stable identities, never array offsets. Append new checks and issue a new set version;
  * never reuse an ID. This leaf has no runtime dependencies or environmental inputs.
  */
+/** Active check set identifier (`v3`). */
 export const CHECK_SET_VERSION = 'v3' as const;
+/** Previous check set identifier retained for diff mismatch detection. */
 export const LEGACY_CHECK_SET_VERSION = 'v2' as const;
+/** Number of checks in the legacy check set. */
 export const LEGACY_CHECK_COUNT = 20 as const;
+/** Human-readable domain labels grouping the 20 registered checks. */
 export const CHECK_DOMAINS = Object.freeze({
   A: 'Monetization & Ad Stack',
   B: 'Crawl & Indexing',
@@ -12,8 +16,10 @@ export const CHECK_DOMAINS = Object.freeze({
   D: 'Performance & Metadata',
 } as const);
 
+/** Possible evaluation status for any registered check (`UNKNOWN` never becomes `PASS`). */
 export type CheckStatus = 'PASS' | 'WARN' | 'FAIL' | 'UNKNOWN' | 'NOT_APPLICABLE';
 
+/** Frozen canonical registry of all 20 CrawlVet v3 checks with stable IDs `1..20`. */
 export const CHECK_REGISTRY = Object.freeze([
   {
     id: 1,
@@ -82,15 +88,31 @@ export const CHECK_REGISTRY = Object.freeze([
   title: string;
 }[]);
 
+/** Single immutable entry in {@link CHECK_REGISTRY}. */
 export type CheckDefinition = (typeof CHECK_REGISTRY)[number];
+/** Union of valid registered check IDs (`1` through `20`). */
 export type CheckId = CheckDefinition['id'];
+/** Total number of registered checks (`20`). */
 export const CHECK_COUNT = CHECK_REGISTRY.length;
+/** Frozen ordered list of all registered check IDs (`1..20`). */
 export const CHECK_IDS = Object.freeze(CHECK_REGISTRY.map((check) => Object.freeze(check).id));
 
+/**
+ * Look up a registered check definition by numeric ID (`1..20`).
+ *
+ * @param id - Check ID to look up.
+ * @returns Matching {@link CheckDefinition}, or `undefined` if unrecognized.
+ */
 export function checkDefinition(id: number): CheckDefinition | undefined {
   return CHECK_REGISTRY.find((check) => check.id === id);
 }
 
+/**
+ * Return the human-readable domain label for a registered check ID.
+ *
+ * @param id - Check ID to look up.
+ * @returns Domain label (e.g. `'Crawl & Indexing'`), or `'Unrecognized'` if invalid.
+ */
 export function checkDomainLabel(id: number): string {
   const definition = checkDefinition(id);
   return definition ? CHECK_DOMAINS[definition.domain] : 'Unrecognized';

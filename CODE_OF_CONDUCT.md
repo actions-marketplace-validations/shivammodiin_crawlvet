@@ -34,11 +34,13 @@ Community leaders have the right and responsibility to remove, edit, or reject c
 
 ## Scope
 
-This Code of Conduct applies within all community spaces, and also applies when an individual is officially representing the community in public spaces. Examples include using an official project e-mail address, posting via an official social media account, or acting as an appointed representative at an online or offline event.
+This Code of Conduct applies within all community spaces, and also applies when an individual is officially representing the community in public spaces. Examples include using an official project account, posting via an official social media account, or acting as an appointed representative at an online or offline event.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the **CrawlVet maintainers** through the repository's GitHub Issues or GitHub Discussions contact channels. No personal e-mail address is used for reports; please ask a maintainer privately through GitHub if you need a confidential channel.
+Instances of abusive, harassing, or otherwise unacceptable behavior should be reported **confidentially** using GitHub's native abuse-reporting mechanism (**Report content** on any comment, issue, pull request, or discussion, or **Report abuse** on a user profile — see <https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam>). Reports go directly to repository maintainers and/or GitHub Trust & Safety without creating a public thread.
+
+No personal email address is published for reports, and reporters should never have to post harassment allegations in public Issues or Discussions.
 
 All complaints will be reviewed and investigated promptly and fairly. All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

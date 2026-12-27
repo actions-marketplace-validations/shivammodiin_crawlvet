@@ -1,16 +1,17 @@
 /**
- * The five strictly read-only CrawlVet MCP tools.
+ * The six strictly read-only CrawlVet MCP tools.
  *
  * SECURITY INVARIANT: `allowLocal` is permanently forbidden in this package.
- * `check_url` always calls `checkTarget(url, { profile, allowLocal: false })` and
- * rejects non-http(s) schemes plus loopback, private, link-local, metadata and
- * reserved hosts before any network activity.
+ * `check_url` and `diff_urls` always call `checkTarget(url, { profile, allowLocal: false })`
+ * and reject non-http(s) schemes, local filesystem paths, plus loopback, private,
+ * link-local, metadata and reserved hosts before any network activity.
  */
 import { isIP } from 'node:net';
 import {
   analyzeAdsTxt,
   analyzeRobotsTxt,
   type CheckProfile,
+  type CheckReport,
   checkTarget,
   isBlockedAddress,
 } from '@crawlvet/checker';
@@ -29,12 +30,59 @@ import {
   MAX_TOOL_TEXT_CHARS,
 } from './compact.ts';
 
+/** Maximum full CheckReport v3 objects cached in memory per MCP session. */
+export const MAX_SESSION_SNAPSHOTS = 16;
+
+/** Ephemeral in-memory ring buffer storing session CheckReport v3 snapshots (zero disk I/O). */
+export interface SnapshotStore {
+  save(report: CheckReport): string;
+  get(id: string): CheckReport | undefined;
+  has(id: string): boolean;
+  size(): number;
+  ids(): string[];
+}
+
+export function createSnapshotStore(maxSize: number = MAX_SESSION_SNAPSHOTS): SnapshotStore {
+  const limit = Math.max(1, Math.trunc(maxSize));
+  const entries = new Map<string, CheckReport>();
+  let counter = 0;
+
+  return {
+    save(report: CheckReport): string {
+      counter += 1;
+      const id = `snap_${String(counter).padStart(2, '0')}`;
+      while (entries.size >= limit) {
+        const oldest = entries.keys().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        entries.delete(oldest);
+      }
+      entries.set(id, report);
+      return id;
+    },
+    get(id: string): CheckReport | undefined {
+      return entries.get(id);
+    },
+    has(id: string): boolean {
+      return entries.has(id);
+    },
+    size(): number {
+      return entries.size;
+    },
+    ids(): string[] {
+      return [...entries.keys()];
+    },
+  };
+}
+
 export interface ToolDeps {
   checkTarget: typeof checkTarget;
   analyzeRobotsTxt: typeof analyzeRobotsTxt;
   analyzeAdsTxt: typeof analyzeAdsTxt;
   compareReports: typeof compareReports;
   getPlaybook: typeof getPlaybook;
+  snapshots?: SnapshotStore;
 }
 
 export const defaultToolDeps: ToolDeps = {
@@ -67,23 +115,22 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'check_url',
     title: 'CrawlVet URL check',
     description:
-      'Audit a public http(s) URL or domain for technical SEO, robots.txt AI bots, /llms.txt, and ads.txt. Read-only static HTTP (<=10 GETs, no JS, SSRF-blocked). Returns compact summary (CompactCheckReport; NOT accepted by diff_reports — use CLI crawlvet check --format json for full CheckReport v3 JSON). UNKNOWN is never PASS.',
+      'Audit a public http(s) URL (<=10 GETs, no JS, SSRF-safe). Returns CompactCheckReport + session snapshotId for diff_reports. UNKNOWN is never PASS.',
     inputSchema: {
       type: 'object',
       properties: {
         url: {
           type: 'string',
           maxLength: 2048,
-          description:
-            'Public http(s) URL or domain (max 2048 chars). Non-public and non-http(s) targets are rejected.',
-          examples: ['https://example.com', 'example.com'],
+          description: 'Public http(s) URL or domain (max 2048 chars).',
+          examples: ['https://example.com'],
         },
         profile: {
           type: 'string',
           enum: [...PROFILES],
           default: 'auto',
-          description: 'Site profile tailoring check applicability (default: auto).',
-          examples: ['auto', 'publisher', 'saas'],
+          description: 'Site profile preset (default: auto).',
+          examples: ['auto', 'publisher'],
         },
       },
       required: ['url'],
@@ -97,35 +144,99 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     },
   },
   {
+    name: 'diff_urls',
+    title: 'CrawlVet live URL diff',
+    description:
+      'Audit two public http(s) URLs sequentially (SSRF-safe, no local paths) and diff them. Caches both as session snapshots (beforeSnapshotId/afterSnapshotId). UNKNOWN is never PASS.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        beforeUrl: {
+          type: 'string',
+          maxLength: 2048,
+          description: 'Baseline public http(s) URL (max 2048 chars).',
+          examples: ['https://example.com'],
+        },
+        afterUrl: {
+          type: 'string',
+          maxLength: 2048,
+          description: 'Candidate public http(s) URL (max 2048 chars).',
+          examples: ['https://staging.example.com'],
+        },
+        profile: {
+          type: 'string',
+          enum: [...PROFILES],
+          default: 'auto',
+          description: 'Site profile preset (default: auto).',
+          examples: ['auto', 'saas'],
+        },
+        allowTargetMapping: {
+          type: 'boolean',
+          default: false,
+          description: 'Allow comparing different domains.',
+          examples: [true],
+        },
+        label: {
+          type: 'string',
+          maxLength: 200,
+          description: 'Optional diff label (max 200 chars).',
+          examples: ['prod-vs-staging'],
+        },
+      },
+      required: ['beforeUrl', 'afterUrl'],
+      additionalProperties: false,
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+  },
+  {
     name: 'diff_reports',
     title: 'CrawlVet report diff',
     description:
-      'Compare two full CrawlVet CheckReport v3 JSON files offline (from CLI crawlvet check --format json: schemaVersion "3", domain, 20-check results, pages, robots). Do NOT pass check_url compact outputs. Returns REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED, or NOT_COMPARABLE.',
+      'Compare two full CheckReport v3 JSON objects or session snapshotIds from check_url/diff_urls offline. Returns REGRESSION, IMPROVEMENT, COVERAGE_LOST, COVERAGE_GAINED, UNCHANGED, or NOT_COMPARABLE.',
     inputSchema: {
       type: 'object',
       properties: {
         before: {
           type: 'object',
-          description: 'Full CrawlVet CheckReport v3 JSON object (not check_url output).',
-          examples: [
-            { schemaVersion: '3', domain: 'example.com', results: [], pages: [], robots: {} },
-          ],
+          description: 'Full CheckReport v3 JSON baseline.',
+          examples: [{ schemaVersion: '3', domain: 'example.com' }],
         },
         after: {
           type: 'object',
-          description: 'Full CrawlVet CheckReport v3 JSON object (not check_url output).',
-          examples: [
-            { schemaVersion: '3', domain: 'example.com', results: [], pages: [], robots: {} },
-          ],
+          description: 'Full CheckReport v3 JSON candidate.',
+          examples: [{ schemaVersion: '3', domain: 'example.com' }],
+        },
+        beforeSnapshotId: {
+          type: 'string',
+          maxLength: 32,
+          description: 'Session snapshotId for baseline.',
+          examples: ['snap_01'],
+        },
+        afterSnapshotId: {
+          type: 'string',
+          maxLength: 32,
+          description: 'Session snapshotId for candidate.',
+          examples: ['snap_02'],
+        },
+        allowTargetMapping: {
+          type: 'boolean',
+          default: false,
+          description: 'Allow comparing different domains.',
+          examples: [true],
         },
         label: {
           type: 'string',
           maxLength: 200,
-          description: 'Optional short tag recorded on the diff (max 200 chars).',
+          description: 'Optional diff label (max 200 chars).',
           examples: ['after-deploy'],
         },
       },
-      required: ['before', 'after'],
+      required: [],
       additionalProperties: false,
     },
     annotations: {
@@ -139,21 +250,27 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'check_robots_ai',
     title: 'CrawlVet robots.txt AI-bot matrix',
     description:
-      'Use to simulate robots.txt rules offline (zero network access). Returns the 10-bot matrix (search_ad, ai_search, ai_training) with per-path allow/block decisions, parse warnings, and sitemap URLs.',
+      'Simulate robots.txt offline (zero network). Returns 10-bot matrix, per-path allow/block decisions, warnings, sitemaps, and optional explain rule traces.',
     inputSchema: {
       type: 'object',
       properties: {
         content: {
           type: 'string',
-          description: 'Raw robots.txt contents (UTF-8, max 512 KiB).',
+          description: 'Raw robots.txt text (UTF-8, max 512 KiB).',
           examples: ['User-agent: *\nAllow: /\nUser-agent: GPTBot\nDisallow: /\n'],
         },
         paths: {
           type: 'array',
           maxItems: 50,
           items: { type: 'string', maxLength: 1024 },
-          description: 'Optional same-origin paths to test (max 50 items, 1024 chars each).',
-          examples: [['/', '/blog', '/docs']],
+          description: 'Optional paths to test (max 50).',
+          examples: [['/', '/blog']],
+        },
+        explain: {
+          type: 'boolean',
+          default: false,
+          description: 'Include per-bot winning rule traces.',
+          examples: [true],
         },
       },
       required: ['content'],
@@ -170,13 +287,13 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'check_ads_txt',
     title: 'CrawlVet ads.txt lint',
     description:
-      'Use to validate ads.txt syntax offline (zero network access). Returns DIRECT, RESELLER, directive, and problem counts plus up to 30 line-numbered structural issues. Structural lint only; does not verify seller authorization.',
+      'Validate ads.txt syntax offline (zero network). Returns DIRECT, RESELLER, directive, and problem counts plus up to 30 line-numbered issues.',
     inputSchema: {
       type: 'object',
       properties: {
         content: {
           type: 'string',
-          description: 'Raw ads.txt contents (UTF-8, max 128 KiB).',
+          description: 'Raw ads.txt text (UTF-8, max 128 KiB).',
           examples: ['google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0\n'],
         },
       },
@@ -194,7 +311,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     name: 'get_fix_playbook',
     title: 'CrawlVet fix playbook',
     description:
-      'Use offline to fetch remediation guidance for a CrawlVet check ID (1-20). Returns why it matters, WordPress/Cloudflare/generic steps, expected PASS signal, verification window, and rollback instructions.',
+      'Fetch offline remediation playbook for check ID 1-20: why it matters, WordPress/Cloudflare/generic steps, expected PASS signal, and rollback.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -275,6 +392,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function resolveSnapshotStore(deps: ToolDeps): SnapshotStore {
+  return deps.snapshots ?? createSnapshotStore();
+}
+
 function parseArgsObject(
   args: unknown,
   allowed: readonly string[],
@@ -331,6 +452,20 @@ function isPublicIp(address: string): boolean {
   return !isBlockedAddress(address);
 }
 
+function looksLikeLocalFilesystemPath(value: string): boolean {
+  return (
+    value === '.' ||
+    value === '..' ||
+    value.startsWith('./') ||
+    value.startsWith('../') ||
+    value.startsWith('.\\') ||
+    value.startsWith('..\\') ||
+    value.startsWith('/') ||
+    value.startsWith('\\') ||
+    /^[A-Za-z]:[\\/]/.test(value)
+  );
+}
+
 export interface ScreenedTarget {
   ok: true;
   /** Original trimmed input passed to checkTarget (the checker normalizes it). */
@@ -338,9 +473,10 @@ export interface ScreenedTarget {
 }
 
 /**
- * First-layer MCP SSRF screen. Rejects non-http(s) schemes, embedded credentials,
- * loopback/local/metadata hostnames and every non-unicast IP literal. The checker's
- * own SSRF guard (allowLocal: false) remains the authoritative second layer.
+ * First-layer MCP SSRF screen. Rejects local filesystem paths, non-http(s) schemes,
+ * embedded credentials, loopback/local/metadata hostnames and every non-unicast IP
+ * literal. The checker's own SSRF guard (allowLocal: false) remains the authoritative
+ * second layer.
  */
 export function screenTargetUrl(raw: string): ScreenedTarget | InvalidParams {
   const trimmed = raw.trim();
@@ -352,6 +488,12 @@ export function screenTargetUrl(raw: string): ScreenedTarget | InvalidParams {
   }
   if (trimmed.startsWith('//')) {
     return { ok: false, message: 'Rejected scheme-relative URL; use http:// or https://' };
+  }
+  if (looksLikeLocalFilesystemPath(trimmed)) {
+    return {
+      ok: false,
+      message: 'Rejected local filesystem path; only public http:// and https:// URLs are allowed',
+    };
   }
   const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   let url: URL;
@@ -396,6 +538,16 @@ export function screenTargetUrl(raw: string): ScreenedTarget | InvalidParams {
   return { ok: true, url: trimmed };
 }
 
+function parseProfileValue(value: unknown): { ok: true; profile: CheckProfile } | InvalidParams {
+  if (value === undefined) {
+    return { ok: true, profile: 'auto' };
+  }
+  if (typeof value !== 'string' || !(PROFILES as readonly string[]).includes(value)) {
+    return { ok: false, message: 'profile must be one of: auto, saas, publisher, docs, ci' };
+  }
+  return { ok: true, profile: value as CheckProfile };
+}
+
 function validateCheckUrlArgs(
   args: unknown,
 ): { ok: true; url: string; profile: CheckProfile } | InvalidParams {
@@ -410,18 +562,11 @@ function validateCheckUrlArgs(
   if (urlValue.length > 2048) {
     return { ok: false, message: 'url is too long (max 2048 characters)' };
   }
-  let profile: CheckProfile = 'auto';
-  const profileValue = parsed.record['profile'];
-  if (profileValue !== undefined) {
-    if (
-      typeof profileValue !== 'string' ||
-      !(PROFILES as readonly string[]).includes(profileValue)
-    ) {
-      return { ok: false, message: 'profile must be one of: auto, saas, publisher, docs, ci' };
-    }
-    profile = profileValue as CheckProfile;
+  const profile = parseProfileValue(parsed.record['profile']);
+  if (!profile.ok) {
+    return profile;
   }
-  return { ok: true, url: urlValue, profile };
+  return { ok: true, url: urlValue, profile: profile.profile };
 }
 
 async function runCheckUrl(args: unknown, deps: ToolDeps): Promise<ToolCallOutcome> {
@@ -438,31 +583,211 @@ async function runCheckUrl(args: unknown, deps: ToolDeps): Promise<ToolCallOutco
       profile: validated.profile,
       allowLocal: false,
     });
-    return okResult(compactCheckReport(report));
+    const snapshotId = resolveSnapshotStore(deps).save(report);
+    return okResult(compactCheckReport(report, snapshotId));
   } catch (error) {
     return toolError(`Check failed: ${errorMessage(error)}`, 'CHECK_FAILED');
   }
 }
 
-function runDiffReports(args: unknown, deps: ToolDeps): ToolCallOutcome {
-  const parsed = parseArgsObject(args, ['before', 'after', 'label']);
+async function runDiffUrls(args: unknown, deps: ToolDeps): Promise<ToolCallOutcome> {
+  const parsed = parseArgsObject(args, [
+    'beforeUrl',
+    'afterUrl',
+    'profile',
+    'allowTargetMapping',
+    'label',
+  ]);
   if (!parsed.ok) {
     return invalidParams(parsed.message);
   }
-  const before = parsed.record['before'];
-  const after = parsed.record['after'];
-  if (typeof before !== 'object' || before === null || Array.isArray(before)) {
-    return invalidParams('before must be a CrawlVet CheckReport object');
+  const beforeUrl = parsed.record['beforeUrl'];
+  const afterUrl = parsed.record['afterUrl'];
+  if (typeof beforeUrl !== 'string' || beforeUrl.trim() === '') {
+    return invalidParams('beforeUrl must be a non-empty string');
   }
-  if (typeof after !== 'object' || after === null || Array.isArray(after)) {
-    return invalidParams('after must be a CrawlVet CheckReport object');
+  if (beforeUrl.length > 2048) {
+    return invalidParams('beforeUrl is too long (max 2048 characters)');
+  }
+  if (typeof afterUrl !== 'string' || afterUrl.trim() === '') {
+    return invalidParams('afterUrl must be a non-empty string');
+  }
+  if (afterUrl.length > 2048) {
+    return invalidParams('afterUrl is too long (max 2048 characters)');
+  }
+  const profile = parseProfileValue(parsed.record['profile']);
+  if (!profile.ok) {
+    return invalidParams(profile.message);
+  }
+  const allowTargetMapping = parsed.record['allowTargetMapping'];
+  if (allowTargetMapping !== undefined && typeof allowTargetMapping !== 'boolean') {
+    return invalidParams('allowTargetMapping must be a boolean');
   }
   const label = parsed.record['label'];
   if (label !== undefined && (typeof label !== 'string' || label.length > 200)) {
     return invalidParams('label must be a string of at most 200 characters');
   }
+
+  // Screen BOTH targets before making any network requests.
+  const screenedBefore = screenTargetUrl(beforeUrl);
+  if (!screenedBefore.ok) {
+    return toolError(`Blocked beforeUrl: ${screenedBefore.message}`, 'SSRF_BLOCKED');
+  }
+  const screenedAfter = screenTargetUrl(afterUrl);
+  if (!screenedAfter.ok) {
+    return toolError(`Blocked afterUrl: ${screenedAfter.message}`, 'SSRF_BLOCKED');
+  }
+
   try {
-    const diff = deps.compareReports(before, after, label !== undefined ? { label } : undefined);
+    // Run sequentially so polite per-host pacing is strictly respected.
+    const beforeReport = await deps.checkTarget(screenedBefore.url, {
+      profile: profile.profile,
+      allowLocal: false,
+    });
+    const afterReport = await deps.checkTarget(screenedAfter.url, {
+      profile: profile.profile,
+      allowLocal: false,
+    });
+    const store = resolveSnapshotStore(deps);
+    const beforeSnapshotId = store.save(beforeReport);
+    const afterSnapshotId = store.save(afterReport);
+
+    const compareOptions: { label?: string; allowTargetMapping?: boolean } = {};
+    if (label !== undefined) {
+      compareOptions.label = label;
+    }
+    if (allowTargetMapping === true) {
+      compareOptions.allowTargetMapping = true;
+    }
+    const diff = deps.compareReports(
+      beforeReport,
+      afterReport,
+      Object.keys(compareOptions).length > 0 ? compareOptions : undefined,
+    );
+    return okResult(compactReportDiff(diff, { beforeSnapshotId, afterSnapshotId }));
+  } catch (error) {
+    return toolError(`URL diff failed: ${errorMessage(error)}`, 'DIFF_URLS_FAILED');
+  }
+}
+
+function resolveDiffSide(
+  sideName: 'before' | 'after',
+  reportValue: unknown,
+  snapshotIdValue: unknown,
+  store: SnapshotStore,
+): { ok: true; report: unknown } | { ok: false; outcome: ToolCallOutcome } {
+  const idKey = sideName === 'before' ? 'beforeSnapshotId' : 'afterSnapshotId';
+  if (reportValue !== undefined) {
+    if (typeof reportValue !== 'object' || reportValue === null || Array.isArray(reportValue)) {
+      return {
+        ok: false,
+        outcome: invalidParams(`${sideName} must be a CrawlVet CheckReport object`),
+      };
+    }
+  }
+  if (snapshotIdValue !== undefined) {
+    if (
+      typeof snapshotIdValue !== 'string' ||
+      snapshotIdValue.trim() === '' ||
+      snapshotIdValue.length > 32
+    ) {
+      return {
+        ok: false,
+        outcome: invalidParams(`${idKey} must be a non-empty string of at most 32 characters`),
+      };
+    }
+  }
+  if (reportValue !== undefined && snapshotIdValue !== undefined) {
+    return {
+      ok: false,
+      outcome: toolErrorPayload({
+        ok: false,
+        code: 'INVALID_INPUT',
+        message: `Provide either '${sideName}' or '${idKey}', not both.`,
+      }),
+    };
+  }
+  if (reportValue === undefined && snapshotIdValue === undefined) {
+    return {
+      ok: false,
+      outcome: toolErrorPayload({
+        ok: false,
+        code: 'INVALID_INPUT',
+        message: `Missing '${sideName}' input: provide either '${sideName}' (full CheckReport v3 JSON) or '${idKey}'.`,
+      }),
+    };
+  }
+  if (typeof snapshotIdValue === 'string') {
+    const cached = store.get(snapshotIdValue.trim());
+    if (cached === undefined) {
+      return {
+        ok: false,
+        outcome: toolErrorPayload({
+          ok: false,
+          code: 'SNAPSHOT_NOT_FOUND',
+          message: `Snapshot '${snapshotIdValue.trim()}' was not found or has been evicted from this session (max ${MAX_SESSION_SNAPSHOTS} snapshots).`,
+        }),
+      };
+    }
+    return { ok: true, report: cached };
+  }
+  return { ok: true, report: reportValue };
+}
+
+function runDiffReports(args: unknown, deps: ToolDeps): ToolCallOutcome {
+  const parsed = parseArgsObject(args, [
+    'before',
+    'after',
+    'beforeSnapshotId',
+    'afterSnapshotId',
+    'allowTargetMapping',
+    'label',
+  ]);
+  if (!parsed.ok) {
+    return invalidParams(parsed.message);
+  }
+  const allowTargetMapping = parsed.record['allowTargetMapping'];
+  if (allowTargetMapping !== undefined && typeof allowTargetMapping !== 'boolean') {
+    return invalidParams('allowTargetMapping must be a boolean');
+  }
+  const label = parsed.record['label'];
+  if (label !== undefined && (typeof label !== 'string' || label.length > 200)) {
+    return invalidParams('label must be a string of at most 200 characters');
+  }
+
+  const store = resolveSnapshotStore(deps);
+  const resolvedBefore = resolveDiffSide(
+    'before',
+    parsed.record['before'],
+    parsed.record['beforeSnapshotId'],
+    store,
+  );
+  if (!resolvedBefore.ok) {
+    return resolvedBefore.outcome;
+  }
+  const resolvedAfter = resolveDiffSide(
+    'after',
+    parsed.record['after'],
+    parsed.record['afterSnapshotId'],
+    store,
+  );
+  if (!resolvedAfter.ok) {
+    return resolvedAfter.outcome;
+  }
+
+  try {
+    const compareOptions: { label?: string; allowTargetMapping?: boolean } = {};
+    if (label !== undefined) {
+      compareOptions.label = label;
+    }
+    if (allowTargetMapping === true) {
+      compareOptions.allowTargetMapping = true;
+    }
+    const diff = deps.compareReports(
+      resolvedBefore.report,
+      resolvedAfter.report,
+      Object.keys(compareOptions).length > 0 ? compareOptions : undefined,
+    );
     if (!diff.comparable && diff.reason === 'INVALID_REPORT') {
       return toolErrorPayload({ ok: false, comparable: false, reason: 'INVALID_REPORT' });
     }
@@ -473,7 +798,7 @@ function runDiffReports(args: unknown, deps: ToolDeps): ToolCallOutcome {
 }
 
 function runCheckRobotsAi(args: unknown, deps: ToolDeps): ToolCallOutcome {
-  const parsed = parseArgsObject(args, ['content', 'paths']);
+  const parsed = parseArgsObject(args, ['content', 'paths', 'explain']);
   if (!parsed.ok) {
     return invalidParams(parsed.message);
   }
@@ -499,12 +824,16 @@ function runCheckRobotsAi(args: unknown, deps: ToolDeps): ToolCallOutcome {
     }
     paths = collected;
   }
+  const explain = parsed.record['explain'];
+  if (explain !== undefined && typeof explain !== 'boolean') {
+    return invalidParams('explain must be a boolean');
+  }
   try {
     const analysis = deps.analyzeRobotsTxt(content, paths ?? []);
     if (!analysis.ok) {
-      return toolErrorPayload(compactRobotsAnalysis(analysis, paths));
+      return toolErrorPayload(compactRobotsAnalysis(analysis, paths, explain === true));
     }
-    return okResult(compactRobotsAnalysis(analysis, paths));
+    return okResult(compactRobotsAnalysis(analysis, paths, explain === true));
   } catch (error) {
     return toolError(`robots.txt analysis failed: ${errorMessage(error)}`, 'ROBOTS_FAILED');
   }
@@ -562,6 +891,8 @@ export async function callTool(
   switch (name) {
     case 'check_url':
       return runCheckUrl(args, deps);
+    case 'diff_urls':
+      return runDiffUrls(args, deps);
     case 'diff_reports':
       return runDiffReports(args, deps);
     case 'check_robots_ai':

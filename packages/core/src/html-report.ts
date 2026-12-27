@@ -13,6 +13,8 @@ import {
   type CheckReportInput,
   type CoverageLostItem,
   type LlmsTxtViewModel,
+  normalizeCustomTitle,
+  normalizeReportNotes,
   type PlaybookLike,
   type ReportDiffInput,
   type ReportItemViewModel,
@@ -71,6 +73,9 @@ section{margin-bottom:18px}
 .ev-list{margin:4px 0 0;padding-left:18px;font-size:.86rem}
 .ev-list li{overflow-wrap:anywhere;margin-bottom:2px}
 .cov-box{border:2px solid var(--unk-bd);background:var(--unk-bg);border-radius:10px;padding:14px}
+.notes-box{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:8px;padding:12px 14px;background:var(--surface)}
+.notes-box p{margin:6px 0 0;font-size:.9rem;overflow-wrap:anywhere}
+.notes-box p:first-of-type{margin-top:0}
 .cov-item{border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--bg);margin-top:8px}
 .cov-item p{margin:4px 0;font-size:.88rem;overflow-wrap:anywhere}
 details{border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-bottom:8px;overflow:hidden}
@@ -88,7 +93,7 @@ tr:last-child td{border-bottom:0}
 .muted{color:var(--muted)}
 .empty{border:1px dashed var(--border);border-radius:8px;padding:10px 12px;color:var(--muted);font-size:.88rem;background:var(--surface)}
 .foot{border-top:1px solid var(--border);padding-top:10px;margin-top:20px;font-size:.8rem;color:var(--muted)}
-@media print{@page{margin:12mm}:root{--bg:#FFFFFF;--ink:#17212B;--muted:#4A5A6B;--surface:#F6F8FA;--surface2:#EEF2F6;--border:#D7DEE6;--accent:#0F4C81;--pass-fg:#14532D;--pass-bg:#ECFDF3;--pass-bd:#86EFAC;--warn-fg:#7C2D12;--warn-bg:#FFF7ED;--warn-bd:#FDBA74;--fail-fg:#7F1D1D;--fail-bg:#FEF2F2;--fail-bd:#FCA5A5;--unk-fg:#3B2F63;--unk-bg:#F5F3FF;--unk-bd:#C4B5FD;--na-fg:#334155;--na-bg:#F1F5F9;--na-bd:#CBD5E1;--synth-fg:#713F12;--synth-bg:#FEF9C3;--synth-bd:#EAB308}body{padding:0;font-size:10pt}.card,.cov-box,tr,.stat,.verdict{break-inside:avoid;page-break-inside:avoid}.table-wrap{overflow:visible}table{min-width:0;font-size:8.5pt}details[data-print-open]::details-content{display:block;content-visibility:visible}details[data-print-open]>.det-body{display:block}}`;
+@media print{@page{margin:12mm}:root{--bg:#FFFFFF;--ink:#17212B;--muted:#4A5A6B;--surface:#F6F8FA;--surface2:#EEF2F6;--border:#D7DEE6;--accent:#0F4C81;--pass-fg:#14532D;--pass-bg:#ECFDF3;--pass-bd:#86EFAC;--warn-fg:#7C2D12;--warn-bg:#FFF7ED;--warn-bd:#FDBA74;--fail-fg:#7F1D1D;--fail-bg:#FEF2F2;--fail-bd:#FCA5A5;--unk-fg:#3B2F63;--unk-bg:#F5F3FF;--unk-bd:#C4B5FD;--na-fg:#334155;--na-bg:#F1F5F9;--na-bd:#CBD5E1;--synth-fg:#713F12;--synth-bg:#FEF9C3;--synth-bd:#EAB308}body{padding:0;font-size:10pt}.card,.cov-box,.notes-box,tr,.stat,.verdict{break-inside:avoid;page-break-inside:avoid}.table-wrap{overflow:visible}table{min-width:0;font-size:8.5pt}details[data-print-open]::details-content{display:block;content-visibility:visible}details[data-print-open]>.det-body{display:block}}`;
 
 function renderSafeUrlOrCode(raw: string): string {
   const safe = safeHref(raw);
@@ -246,6 +251,7 @@ function renderCollapsibleList(
   return `<details><summary>${escapeHtml(heading)} (${items.length})</summary><div class="det-body">${body}</div></details>`;
 }
 
+/** Optional policy evaluation summary rendered alongside raw findings without mutating them. */
 export interface HtmlReportPolicySummary {
   readonly ignoredFindings?: readonly IgnoredFinding[];
   readonly coverageLossWarnings?: readonly string[];
@@ -253,7 +259,9 @@ export interface HtmlReportPolicySummary {
   readonly unverifiedExpectations?: readonly string[];
 }
 
+/** Options accepted by {@link renderHtmlReport}, {@link renderCheckHtmlReport}, and {@link renderDiffHtmlReport}. */
 export interface HtmlReportOptions extends ViewModelOptions {
+  /** Optional policy evaluation findings and expectation diagnostics to display in a dedicated section. */
   readonly policy?: HtmlReportPolicySummary;
 }
 
@@ -432,6 +440,15 @@ function renderViewModelDocument(
     .filter((chunk) => chunk !== '')
     .join('');
 
+  const headingTitle = viewModel.customTitle ?? viewModel.title;
+  const subText = viewModel.customTitle
+    ? `${viewModel.title} — ${viewModel.subtitle}`
+    : viewModel.subtitle;
+  const notesSectionHtml =
+    viewModel.notes && viewModel.notes.length > 0
+      ? `<section id="sec-notes" aria-labelledby="sec-notes-heading"><div class="notes-box"><h2 id="sec-notes-heading">Report Notes</h2>${viewModel.notes.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join('')}</div></section>`
+      : '';
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -439,18 +456,19 @@ function renderViewModelDocument(
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}">
 <meta name="color-scheme" content="light dark">
-<title>${escapeHtml(viewModel.title)}</title>
+<title>${escapeHtml(headingTitle)}</title>
 <style>${STYLES}</style>
 </head>
 <body>
 <div class="wrap">
 <header class="hdr">
 <div class="hdr-top"><span class="brand">CrawlVet</span><span class="badge t-neutral">${escapeHtml(modeLabel)}</span>${syntheticBadge}${labelBadge}</div>
-<h1>${escapeHtml(viewModel.title)}</h1>
-<p class="sub">${escapeHtml(viewModel.subtitle)}</p>
+<h1>${escapeHtml(headingTitle)}</h1>
+<p class="sub">${escapeHtml(subText)}</p>
 <ul class="meta">${metaItems.join('')}</ul>
 <div class="verdict b-${escapeAttr(viewModel.coverageBadge.tone)}" role="status"><strong>${escapeHtml(viewModel.coverageBadge.label)}</strong><p>${escapeHtml(viewModel.coverageBadge.detail)}</p></div>
 </header>
+${notesSectionHtml}
 <section aria-labelledby="sec-summary"><h2 id="sec-summary">Summary</h2><div class="grid">${countersHtml}</div></section>
 <section aria-labelledby="sec-attention"><h2 id="sec-attention">${viewModel.mode === 'diff' ? 'Attention — Regressions &amp; Active Issues' : 'Attention — FAIL &amp; WARN Checks'}</h2>${attentionHtml}</section>
 ${coverageSectionHtml}
@@ -465,18 +483,43 @@ ${policySectionHtml}
 }
 
 /**
- * Renders a `CheckReportInput`, `ReportDiffInput`, or prebuilt `ReportViewModel`
- * as a complete, self-contained, zero-JS HTML5 document.
+ * Renders a prebuilt {@link ReportViewModel} as a complete, self-contained, zero-JS HTML5 document.
+ *
+ * @param viewModel - Prebuilt check or diff view model.
+ * @param options - Optional custom title/notes override and policy summary.
+ * @returns Portable HTML5 document string with strict CSP and no `<script>` tags.
  */
 export function renderHtmlReport(viewModel: ReportViewModel, options?: HtmlReportOptions): string;
+/**
+ * Builds a check view model from a {@link CheckReportInput} and renders a portable zero-JS HTML5 document.
+ *
+ * @param report - Checker v3 report object.
+ * @param options - Optional playbooks, custom title/notes, label, synthetic badge, and policy summary.
+ * @returns Portable HTML5 document string with strict CSP and no `<script>` tags.
+ */
 export function renderHtmlReport(report: CheckReportInput, options?: HtmlReportOptions): string;
+/**
+ * Builds a diff view model from a {@link ReportDiffInput} and renders a portable zero-JS HTML5 document.
+ *
+ * @param diff - Before/after `ReportDiff` v1 object.
+ * @param options - Optional baseline/after reports, playbooks, custom title/notes, label, and policy summary.
+ * @returns Portable HTML5 document string with strict CSP and no `<script>` tags.
+ */
 export function renderHtmlReport(diff: ReportDiffInput, options?: HtmlReportOptions): string;
 export function renderHtmlReport(
   input: CheckReportInput | ReportDiffInput | ReportViewModel,
   options?: HtmlReportOptions,
 ): string {
   if (isReportViewModel(input)) {
-    return renderViewModelDocument(input, options?.policy);
+    const customTitle =
+      options?.title !== undefined ? normalizeCustomTitle(options.title) : input.customTitle;
+    const notes = options?.notes !== undefined ? normalizeReportNotes(options.notes) : input.notes;
+    const merged: ReportViewModel = {
+      ...input,
+      ...(customTitle !== undefined ? { customTitle } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+    };
+    return renderViewModelDocument(merged, options?.policy);
   }
   if (isReportDiffInput(input)) {
     return renderViewModelDocument(buildDiffViewModel(input, options), options?.policy);
@@ -491,6 +534,10 @@ export function renderHtmlReport(
 
 /**
  * Convenience helper: builds a check view model and renders a portable HTML report.
+ *
+ * @param report - Checker v3 report object.
+ * @param options - Optional playbooks, custom title/notes, label, synthetic badge, and policy summary.
+ * @returns Portable HTML5 document string.
  */
 export function renderCheckHtmlReport(
   report: CheckReportInput,
@@ -501,6 +548,10 @@ export function renderCheckHtmlReport(
 
 /**
  * Convenience helper: builds a diff view model and renders a portable HTML report.
+ *
+ * @param diff - Before/after `ReportDiff` v1 object.
+ * @param options - Optional baseline/after reports, playbooks, custom title/notes, label, and policy summary.
+ * @returns Portable HTML5 document string.
  */
 export function renderDiffHtmlReport(diff: ReportDiffInput, options?: HtmlReportOptions): string {
   return renderHtmlReport(diff, options);

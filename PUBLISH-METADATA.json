@@ -3,7 +3,7 @@
   "mcpPackage": "crawlvet-mcp",
   "mcpName": "io.github.shivammodiin/crawlvet",
   "repository": "https://github.com/shivammodiin/crawlvet",
-  "description": "Open-source website regression checker CLI, GitHub Action & MCP: diff noindex, canonicals, robots.txt AI crawlers, ads.txt & portable HTML reports.",
+  "description": "SSRF-safe website regression checker CLI, GitHub Action & MCP: diff noindex, canonicals, robots.txt AI bots, /llms.txt, ads.txt & HTML reports.",
   "homepage": "https://shivammodiin.github.io/crawlvet/",
   "topics": [
     "web-quality",
@@ -23,9 +23,9 @@
     "noindex",
     "ci-cd",
     "developer-tools",
-    "website-testing",
+    "sarif",
     "website-monitoring",
-    "open-source"
+    "wordpress"
   ],
   "npmKeywords": [
     "crawlvet",
@@ -48,7 +48,7 @@
     "site-audit",
     "web-quality"
   ],
-  "publishNotes": "Repository is https://github.com/shivammodiin/crawlvet and GitHub Pages live URL is https://shivammodiin.github.io/crawlvet/. Confirm npm package names crawlvet@1.0.0 and crawlvet-mcp@1.0.0 under OIDC Trusted Publishing (Node >=22.14.0, npm >=11.5.1; npm >=11.15.0 for npm stage publish), verify server.json description (91 chars) and mcpName io.github.shivammodiin/crawlvet, and upload docs/assets/social-preview.png (exact 1280x640 raster) in GitHub Settings -> Social preview. Open Graph cards use site/public/og.png (exact 1200x630 PNG). IMPORTANT: Personally write and post any Show HN or community announcement in your own voice rather than pasting a draft verbatim.",
+  "publishNotes": "Repository is https://github.com/shivammodiin/crawlvet and GitHub Pages live URL is https://shivammodiin.github.io/crawlvet/. Confirm npm package names crawlvet@1.0.0 and crawlvet-mcp@1.0.0 (6 read-only MCP tools) under OIDC Trusted Publishing (Node >=22.14.0, npm >=11.5.1; npm >=11.15.0 for npm stage publish), verify server.json and mcpName io.github.shivammodiin/crawlvet, and upload docs/assets/social-preview.png (exact 1280x640 raster) in GitHub Settings -> Social preview. Open Graph cards use site/public/og.png (exact 1200x630 PNG). Static site hosts 7 routes + 7 clean Markdown twins including /config-builder/ and 4 /compare/ demos. IMPORTANT: Personally write and post any Show HN or community announcement in your own voice rather than pasting a draft verbatim.",
   "communityDrafts": {
     "r_techseo": {
       "title": "200-site non-JS crawl: /llms.txt hit 70.0% in SaaS vs 14.0% in publishers, and Accept headers did not move Cloudflare",
@@ -63,9 +63,12 @@
       "repoUrl": "https://github.com/shivammodiin/crawlvet",
       "studyUrl": "https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/",
       "compareUrl": "https://shivammodiin.github.io/crawlvet/compare/",
+      "configBuilderUrl": "https://shivammodiin.github.io/crawlvet/config-builder/",
       "sampleReportUrl": "https://shivammodiin.github.io/crawlvet/examples/report.html",
+      "mcpToolCount": 6,
+      "compareDemoCount": 4,
       "verifiedHighlights": [
-        "MIT open-source CLI/SDK (crawlvet@1.0.0), GitHub Action (shivammodiin/crawlvet@v1), portable zero-JS HTML report, and read-only stdio MCP server (crawlvet-mcp@1.0.0).",
+        "MIT open-source CLI/SDK (crawlvet@1.0.0), GitHub Action (shivammodiin/crawlvet@v1), portable zero-JS HTML report, offline ./dist checker, and 6-tool read-only stdio MCP server (crawlvet-mcp@1.0.0).",
         "Tranco ZZ79G Dec 26, 2026 (n=200): clean HTTP 200 69.0% (138/200; 75.41% of 183 reachable); WAF-class 21.0% (42/200).",
         "/llms.txt valid Markdown: 32.0% (64/200) overall — SaaS 70.0% (35/50) vs publishers 14.0% (7/50); 6/138 (4.35%) linked from homepage.",
         "HTTP 402 homepage-layer baseline: 0/200 (does not rule out closed pilots).",
@@ -81,7 +84,7 @@
       "Valid Markdown at /llms.txt: SaaS 35/50 (70.0%), e-commerce 14/50 (28.0%), long-tail 8/50 (16.0%), publishers 7/50 (14.0%) - 64/200 (32.0%) overall. Only 6/138 (4.35%) linked from homepage.",
       "Static HTML limits: ad wrapper UNKNOWN 93.0% (186/200), consent/CMP UNKNOWN 95.5% (191/200). DNS+TCP+TLS handshake share median 38.4% of total TTFB (p50 587 ms total vs 393 ms post-TLS).",
       "HTTP 402 at homepage layer: 0/200 (0.0%) - does not rule out closed pilots. Cloudflare Accept + Accept-Language A/B: 57/85 (67.06%) -> 56/85 (65.88%), -1.18 pts.",
-      "Full study, CSVs, and offline /compare/: https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/ Repo: https://github.com/shivammodiin/crawlvet"
+      "Full study, CSVs, offline /compare/ (4 demos), and /config-builder/: https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/ Repo: https://github.com/shivammodiin/crawlvet"
     ]
   }
 }

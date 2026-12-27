@@ -1,14 +1,16 @@
 # `robots.txt` and AI Crawlers
 
-CrawlVet evaluates a deterministic 10-bot `robots.txt` matrix grouped by crawler purpose. Rule evaluation uses parsed text only: exact user-agent group takes precedence over `*`, longest matching path pattern wins, and `Allow` wins ties.
+CrawlVet evaluates a deterministic 10-bot `robots.txt` matrix grouped by crawler purpose. Rule evaluation uses parsed text only: exact user-agent group takes precedence over `*` (with special-case wildcard ignore for `AdsBot-Google` and `Mediapartners-Google`), longest matching path pattern wins, and `Allow` wins ties.
+
+Debug rules visually with clickable winning-line jumps in the offline [**robots.txt 10-Bot Policy Debugger**](https://shivammodiin.github.io/crawlvet/robots-txt-checker/), which bundles the exact `analyzeRobotsTxt` module from `@crawlvet/checker`.
 
 ## The 10 canonical bot tokens
 
 | Group | Token | Role and CrawlVet distinction |
 | --- | --- | --- |
 | Search / Ad (`search_ad`) | `Googlebot` | Primary Google Search crawler. Drives check `#3` (`robots-access`). |
-| Search / Ad (`search_ad`) | `AdsBot-Google` | Special-case Google Ads landing-page quality crawler; governed separately from `Googlebot` and not matched by `*` in Google's rules when evaluating ad-quality policy. Check `#3` tracks it explicitly. |
-| Search / Ad (`search_ad`) | `Mediapartners-Google` | Special-case Google AdSense crawler for ad-serving relevance; separate from `Googlebot` search indexing. Check `#3` tracks it explicitly. |
+| Search / Ad (`search_ad`) | `AdsBot-Google` | Special-case Google Ads landing-page quality crawler; **ignores `User-agent: *` unless named explicitly**. Check `#3` tracks it explicitly. |
+| Search / Ad (`search_ad`) | `Mediapartners-Google` | Special-case Google AdSense crawler for ad-serving relevance; **ignores `User-agent: *` unless named explicitly**. Check `#3` tracks it explicitly. |
 | AI Search (`ai_search`) | `OAI-SearchBot` | Search indexing crawler for OpenAI search features. Context only in check `#3`. |
 | AI Search (`ai_search`) | `ChatGPT-User` | User-initiated fetch token triggered when a user asks ChatGPT to visit a page or link, rather than an autonomous bulk training crawl. Context only in check `#3`. |
 | AI Search (`ai_search`) | `PerplexityBot` | Search/citation crawler for Perplexity. Context only in check `#3`. |
@@ -19,20 +21,22 @@ CrawlVet evaluates a deterministic 10-bot `robots.txt` matrix grouped by crawler
 
 Only the `search_ad` group drives PASS/WARN in check `#3` (`robots-access`). Blocking AI training tokens is a policy choice, not a technical failure.
 
-## Commands
+## Commands & `--explain` rule traces
+
+Pass `--explain` to print the exact winning directive (`Allow`/`Disallow`), line number, matched `User-agent:` group, `AdsBot-Google`/`Mediapartners-Google` special-case wildcard ignore, and wildcard-override warnings (also available in MCP `check_robots_ai` via `explain: true`):
 
 ```bash
-# Local file
-npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/docs
+# Local file with winning-rule line traces
+npx crawlvet@1.0.0 robots ./public/robots.txt --paths /,/blog,/docs,/api --explain
 
-# Stdin
-cat ./public/robots.txt | npx crawlvet@1.0.0 robots - --paths /,/docs
+# Stdin (BOM-safe on Windows PowerShell & POSIX)
+cat ./public/robots.txt | npx crawlvet@1.0.0 robots - --paths /,/docs --explain --format markdown
 
 # Multiple files
 npx crawlvet@1.0.0 robots ./a/robots.txt ./b/robots.txt --format markdown
 
 # Live URL (SSRF-guarded; loopback requires --allow-local)
-npx crawlvet@1.0.0 robots https://example.com/robots.txt --paths /,/pricing
+npx crawlvet@1.0.0 robots https://example.com/robots.txt --paths /,/pricing --explain
 ```
 
 ## Example split policy
@@ -60,7 +64,7 @@ User-agent: CCBot
 Disallow: /
 ```
 
-Enforce your expected policy in CI with `expect.robots` in [crawlvet.config.json](configuration.md) using `allow`, `disallow`, or `observe`.
+Enforce your expected policy in CI with `expect.robots` in [crawlvet.config.json](configuration.md) using `allow`, `disallow`, or `observe`, or generate the full config + workflow in [`/config-builder/`](https://shivammodiin.github.io/crawlvet/config-builder/).
 
 ## `/llms.txt` classification
 
@@ -68,4 +72,4 @@ When request budget remains after core checks, CrawlVet checks `<origin>/llms.tx
 
 Google Search ignores `/llms.txt` for ranking; it serves as a concise agent/docs index. Presence and Markdown validity never prove that any model consumes the file.
 
-Next: [Checks](checks.md) · [Methodology](methodology.md)
+Next: [Checks](checks.md) · [Methodology](methodology.md) · [Architecture](../ARCHITECTURE.md)

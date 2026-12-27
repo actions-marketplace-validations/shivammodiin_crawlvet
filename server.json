@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.shivammodiin/crawlvet",
-  "description": "Read-only technical SEO, robots.txt AI-bot, ads.txt and report-diff MCP server (SSRF-safe).",
+  "description": "6 read-only SSRF-safe MCP tools: URL audit, live/snapshot diffs, robots.txt, ads.txt, playbooks.",
   "repository": {
     "url": "https://github.com/shivammodiin/crawlvet",
     "source": "github"

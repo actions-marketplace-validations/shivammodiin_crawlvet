@@ -33,8 +33,10 @@ function sellerDomain(s) {
   );
 }
 
-function analyzeAdsTxt(text) {
+function analyzeAdsTxt(rawText) {
+  const text = rawText.replace(/^\uFEFF/, '');
   const issues = [];
+  const validSellerLines = [];
   let problems = 0;
   let direct = 0;
   let reseller = 0;
@@ -125,6 +127,11 @@ function analyzeAdsTxt(text) {
       continue;
     }
     seen.set(key, { line, relation, certificate });
+    const canonicalLine =
+      parts.length === 4
+        ? `${domain}, ${account}, ${relation}, ${certificate}`
+        : `${domain}, ${account}, ${relation}`;
+    validSellerLines.push(canonicalLine);
     if (relation === 'DIRECT') direct += 1;
     else reseller += 1;
   }
@@ -134,7 +141,7 @@ function analyzeAdsTxt(text) {
       'No usable DIRECT or RESELLER entries. Check whether this site is intended to sell ad space.',
     );
   }
-  return { ok: true, issues, problems, direct, reseller, directives };
+  return { ok: true, issues, problems, direct, reseller, directives, validSellerLines };
 }
 
 function make(tag, className, text) {
@@ -142,6 +149,23 @@ function make(tag, className, text) {
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function selectTextareaLine(textarea, lineNumber) {
+  const lines = textarea.value.split(/\r\n?|\n/);
+  const clamped = Math.max(1, Math.min(lineNumber, lines.length));
+  let start = 0;
+  for (let i = 0; i < clamped - 1; i += 1) {
+    start += (lines[i]?.length ?? 0) + 1;
+  }
+  const lineText = lines[clamped - 1] ?? '';
+  const end = start + lineText.length;
+  textarea.focus();
+  textarea.setSelectionRange(start, end);
+  const style = window.getComputedStyle(textarea);
+  const lineHeight = Number.parseFloat(style.lineHeight) || 20;
+  textarea.scrollTop = Math.max(0, (clamped - 4) * lineHeight);
+  return lineText;
 }
 
 function buildReport(result) {
@@ -165,23 +189,50 @@ function buildReport(result) {
   return lines.join('\n');
 }
 
-function render(result) {
+function buildConfigSnippet(validSellerLines) {
+  return JSON.stringify(
+    {
+      expect: {
+        adsTxt: {
+          requiredLines: validSellerLines,
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+function render(result, input, activeLineStrip) {
   const container = document.getElementById('ads-results');
   if (!container) return;
+  const configBuilderHref = container.dataset.configBuilderHref ?? '../config-builder/';
   container.replaceChildren();
 
   const head = make('div', 'result-head');
   head.setAttribute('data-copy-wrap', '');
   head.append(make('strong', '', 'Lint results'));
 
-  const actions = make('div');
+  const actions = make('div', 'tool-actions');
+  actions.style.margin = '0';
+
   const copyButton = make('button', 'btn btn-small', 'Copy Markdown report');
   copyButton.type = 'button';
   copyButton.setAttribute('data-copy-target', '#ads-report-out');
+
+  const copyConfigButton = make(
+    'button',
+    'btn btn-small',
+    'Copy as crawlvet.config.json expect.adsTxt.requiredLines',
+  );
+  copyConfigButton.type = 'button';
+  copyConfigButton.setAttribute('data-copy-target', '#ads-config-out');
+  copyConfigButton.disabled = result.validSellerLines.length === 0;
+
   const status = make('span', 'copy-status');
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
-  actions.append(copyButton, document.createTextNode(' '), status);
+  actions.append(copyButton, copyConfigButton, status);
   head.append(actions);
   container.append(head);
 
@@ -213,8 +264,25 @@ function render(result) {
     const list = make('ul', 'result-list');
     for (const issue of result.issues) {
       const item = make('li', 'issue-item');
-      const where = issue.line === 0 ? 'Note' : `Line ${issue.line}`;
-      item.append(make('span', 'line-no', where), make('span', '', issue.message));
+      if (issue.line > 0) {
+        const lineBtn = make('button', 'line-no line-no-btn', `Line ${issue.line}`);
+        lineBtn.type = 'button';
+        lineBtn.setAttribute('aria-label', `Jump to line ${issue.line} in ads.txt input`);
+        lineBtn.addEventListener('click', () => {
+          const lineText = selectTextareaLine(input, issue.line);
+          if (activeLineStrip) {
+            activeLineStrip.hidden = false;
+            activeLineStrip.replaceChildren(
+              make('span', 'line-no', `Line ${issue.line}`),
+              make('code', 'active-line-code', lineText || '(empty line)'),
+              make('span', 'small muted', ` — ${issue.message}`),
+            );
+          }
+        });
+        item.append(lineBtn, make('span', '', issue.message));
+      } else {
+        item.append(make('span', 'line-no', 'Note'), make('span', '', issue.message));
+      }
       list.append(item);
     }
     container.append(list);
@@ -228,19 +296,48 @@ function render(result) {
     }
   }
 
+  const configSnippet = buildConfigSnippet(result.validSellerLines);
+  const configOut = document.getElementById('ads-config-out');
+  if (configOut && 'value' in configOut) {
+    configOut.value = result.validSellerLines.length > 0 ? configSnippet : '';
+  }
+
+  const details = make('details', 'config-snippet-details');
+  const summary = make(
+    'summary',
+    '',
+    `Preview crawlvet.config.json expect.adsTxt.requiredLines (${result.validSellerLines.length} line${result.validSellerLines.length === 1 ? '' : 's'})`,
+  );
+  const pre = make('pre');
+  pre.append(make('code', '', configSnippet));
+  const builderNote = make('p', 'small muted');
+  builderNote.style.marginTop = '0.5rem';
+  builderNote.append(document.createTextNode('Combine with full CI workflow YAML in '));
+  const builderLink = make('a', '', 'Config & CI Builder →');
+  builderLink.href = configBuilderHref;
+  builderNote.append(builderLink);
+  details.append(summary, pre, builderNote);
+  container.append(details);
+
   const reportOut = document.getElementById('ads-report-out');
   if (reportOut && 'value' in reportOut) reportOut.value = buildReport(result);
 }
 
-function showError(message) {
+function showError(message, activeLineStrip) {
   const container = document.getElementById('ads-results');
   if (!container) return;
   container.replaceChildren();
-  const panel = make('div', 'callout');
+  const panel = make('div', 'callout compare-callout-warn');
   panel.append(make('strong', '', 'Could not analyze ads.txt. '), document.createTextNode(message));
   container.append(panel);
+  if (activeLineStrip) {
+    activeLineStrip.hidden = true;
+    activeLineStrip.replaceChildren();
+  }
   const reportOut = document.getElementById('ads-report-out');
   if (reportOut && 'value' in reportOut) reportOut.value = '';
+  const configOut = document.getElementById('ads-config-out');
+  if (configOut && 'value' in configOut) configOut.value = '';
 }
 
 function initAdsTool() {
@@ -248,37 +345,52 @@ function initAdsTool() {
   const runButton = document.getElementById('ads-run');
   const cleanButton = document.getElementById('ads-load-clean');
   const issuesButton = document.getElementById('ads-load-issues');
-  const resetButton = document.getElementById('ads-reset');
+  const clearButton = document.getElementById('ads-clear');
+  const activeLineStrip = document.getElementById('ads-active-line');
   if (!input || !runButton) return;
+
+  const clearActiveLine = () => {
+    if (activeLineStrip) {
+      activeLineStrip.hidden = true;
+      activeLineStrip.replaceChildren();
+    }
+  };
 
   const run = () => {
     const result = analyzeAdsTxt(input.value);
     if (!result.ok) {
-      showError(result.reason);
+      showError(result.reason, activeLineStrip);
       return;
     }
-    render(result);
+    render(result, input, activeLineStrip);
   };
 
   input.value = SAMPLE_CLEAN;
   runButton.addEventListener('click', run);
-  input.addEventListener('input', run);
+  input.addEventListener('input', () => {
+    clearActiveLine();
+    run();
+  });
   if (cleanButton) {
     cleanButton.addEventListener('click', () => {
       input.value = SAMPLE_CLEAN;
+      clearActiveLine();
       run();
     });
   }
   if (issuesButton) {
     issuesButton.addEventListener('click', () => {
       input.value = SAMPLE_BROKEN;
+      clearActiveLine();
       run();
     });
   }
-  if (resetButton) {
-    resetButton.addEventListener('click', () => {
-      input.value = SAMPLE_CLEAN;
+  if (clearButton) {
+    clearButton.addEventListener('click', () => {
+      input.value = '';
+      clearActiveLine();
       run();
+      input.focus();
     });
   }
   run();
