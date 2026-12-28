@@ -1,16 +1,5 @@
 /* CrawlVet static site interactions — theme toggle, copy buttons, tabs, filters. Zero network calls. */
 
-const THEME_KEY = 'crawlvet-theme';
-
-function storedTheme() {
-  try {
-    const value = localStorage.getItem(THEME_KEY);
-    return value === 'light' || value === 'dark' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
 function effectiveTheme() {
   const attr = document.documentElement.getAttribute('data-theme');
   if (attr === 'light' || attr === 'dark') return attr;
@@ -38,18 +27,13 @@ function initTheme() {
     button.addEventListener('click', () => {
       const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch {
-        /* storage unavailable: session-only toggle */
-      }
       updateThemeButton();
     });
   }
   if (window.matchMedia) {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => {
-      if (!storedTheme()) updateThemeButton();
+      updateThemeButton();
     };
     if (typeof media.addEventListener === 'function') media.addEventListener('change', onChange);
     else if (typeof media.addListener === 'function') media.addListener(onChange);

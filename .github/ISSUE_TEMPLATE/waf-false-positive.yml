@@ -3,7 +3,7 @@ description: Report a misclassified WAF challenge, paywall, or bot-interstitial 
 title: 'waf: '
 labels:
   - bug
-  - waf-detection
+  - "area: checker"
 body:
   - type: markdown
     attributes:

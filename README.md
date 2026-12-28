@@ -225,7 +225,9 @@ For coding agents that support local stdio MCP (`crawlvet-mcp@1.0.0`, `io.github
 }
 ```
 
-It exposes **6** strictly read-only tools — `check_url` (returns ephemeral in-memory `snapshotId`), `diff_reports` (accepts full v3 JSON or `beforeSnapshotId`/`afterSnapshotId`), `diff_urls` (single-call SSRF-locked live regression diff), `check_robots_ai` (with optional `explain: true`), `check_ads_txt`, and `get_fix_playbook` — all capped under `6,400` chars (`< 2,000` tokens) with `allowLocal` permanently rejected (`-32602`). Full client configs for Claude Code, Claude Desktop, Cursor, Windsurf, Codex CLI, and OpenCode: [docs/mcp.md](docs/mcp.md). Browse the listing at [CrawlVet MCP on Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet).
+It exposes **6** strictly read-only tools — `check_url` (returns ephemeral in-memory `snapshotId`), `diff_reports` (accepts full v3 JSON or `beforeSnapshotId`/`afterSnapshotId`), `diff_urls` (single-call SSRF-locked live regression diff), `check_robots_ai` (with optional `explain: true`), `check_ads_txt`, and `get_fix_playbook` — all capped under `6,400` chars (`< 2,000` tokens) with `allowLocal` permanently rejected (`-32602`). Full client configs for Claude Code, Claude Desktop, Cursor, Windsurf, Codex CLI, and OpenCode: [docs/mcp.md](docs/mcp.md).
+
+[CLI and SDK on npm](https://www.npmjs.com/package/crawlvet) · [MCP server on npm](https://www.npmjs.com/package/crawlvet-mcp) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest) · [Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet) · [MCP Servers](https://mcpservers.org/servers/shivammodiin/crawlvet) · [GitHub Marketplace](https://github.com/marketplace/actions/crawlvet) · [LibHunt](https://www.libhunt.com/r/crawlvet)
 
 ---
 
