@@ -3,6 +3,9 @@ contact_links:
   - name: Report a security vulnerability (Private Advisory)
     url: https://github.com/shivammodiin/crawlvet/security/advisories/new
     about: Privately report SSRF, sanitizer, or security issues instead of opening a public issue.
+  - name: Find a first contribution
+    url: https://github.com/shivammodiin/crawlvet/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22
+    about: Browse small tasks with starting files and offline checks.
   - name: Check Reference & Fix Playbooks
     url: https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md
     about: Read all 20 deterministic checks, status rules, and platform playbooks before filing.

@@ -1,6 +1,14 @@
 ## Summary
 
-<!-- Describe what changed and why. Link any related issues (for example: Fixes #123). -->
+<!-- Describe the problem, what changed and how to reproduce it offline. -->
+<!-- Closes #123 for a finished task. Use Refs #123 for a larger tracker. -->
+
+## Evidence for this change
+
+<!-- Give a minimal synthetic example and the observed before/after result. -->
+<!-- For browser behavior include viewport widths, keys, focus and relevant export checks. -->
+<!-- For new demos include the deep link, schema checks and expected coverage transitions. -->
+<!-- Remove private paths, customer data, credentials and raw logs. -->
 
 ## Verification output
 
@@ -13,6 +21,8 @@ corepack pnpm test        # PASS / FAIL (N files / M tests)
 corepack pnpm build       # PASS / FAIL
 corepack pnpm build:action # PASS / FAIL
 corepack pnpm site:build  # PASS / FAIL
+node --test packages/cli/action/run.test.mjs
+git diff --check
 ```
 
 ## Non-negotiable invariant checklist

@@ -2,24 +2,32 @@
 
 Thanks for contributing. Changes should stay small, deterministic, evidence-backed, and aligned with [README.md#deliberate-non-goals](README.md#deliberate-non-goals).
 
-Read [AGENTS.md](AGENTS.md) for workspace invariants, [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries and the 10-minute guide to adding checks/playbooks, and [docs/roadmap.md](docs/roadmap.md) for curated Good First Issues.
+## Choose a task
+
+1. Browse [good first issues](https://github.com/shivammodiin/crawlvet/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) for small changes or [help wanted](https://github.com/shivammodiin/crawlvet/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) for work across several files. A [tracker](https://github.com/shivammodiin/crawlvet/issues?q=is%3Aissue+is%3Aopen+label%3Atracking) groups several tasks. Choose one sub-issue, framework or check.
+2. Check the comments and [open PRs](https://github.com/shivammodiin/crawlvet/pulls) for overlapping work. Leave a short note with what you plan to change and how you will test it. For a new idea, [open an issue](https://github.com/shivammodiin/crawlvet/issues/new/choose) with a small, synthetic example.
+3. Fork the repo, create a branch from current `main` and keep the diff focused. Open a draft if you need feedback on the approach. Use `Closes #123` for a task you finish and `Refs #123` for partial progress on a tracker.
+
+See [AGENTS.md](AGENTS.md) for invariants, [ARCHITECTURE.md](ARCHITECTURE.md) for package boundaries and [the roadmap](docs/roadmap.md) for examples of accepted contributions.
 
 ## Requirements
 
-- Node.js `>=22.14.0` (npm `>=11.5.1` for OIDC Trusted Publishing in release automation)
+- Use Node.js 24 to match CI. The package minimum is `22.14.0`.
 - Corepack (workspace pins `pnpm@12.6.0` in `package.json`)
 
 ## Local setup and verification
 
 ```bash
 corepack enable
-corepack pnpm install
+corepack pnpm install --frozen-lockfile
 corepack pnpm lint         # Biome check (format, lint, import order)
 corepack pnpm typecheck    # TypeScript across all workspace packages
 corepack pnpm test         # Vitest suite (includes @crawlvet/core purity test)
 corepack pnpm build        # Build CLI (bin.js, sdk.js) and MCP (bin.js, index.js) bundles
 corepack pnpm build:action # Rebuild committed self-contained node24 Action bundle
 corepack pnpm site:build   # Rebuild site/dist with node site/build.mjs
+node --test packages/cli/action/run.test.mjs
+git diff --check
 ```
 
 All **six** checks (`lint`, `typecheck`, `test`, `build`, `build:action`, `site:build`) must pass before a pull request is ready for review. Paste the observed command results into the PR description.
@@ -27,6 +35,21 @@ All **six** checks (`lint`, `typecheck`, `test`, `build`, `build:action`, `site:
 - Run `corepack pnpm format` to apply Biome formatting automatically.
 - Keep `site/build.mjs` zero-dependency and offline (no extra installs, no network calls).
 - Do not hand-edit `site/dist/`; edit `site/build.mjs`, `site/src/`, `site/assets/`, `site/public/`, `site/data/`, or the root discovery files instead.
+
+## Test one change first
+
+Run `corepack pnpm exec vitest run <test-file>` from the root while iterating. Then run the full checks above.
+
+| Change | Test file | What to show reviewers |
+| --- | --- | --- |
+| Offline CI preset | `packages/checker/src/check-directory.test.ts` | Directory, base URL, zero requests and failure behavior |
+| Playbook | `packages/playbooks/src/playbooks.test.ts` | Expected signal, rollback and affected renderer output |
+| MCP tool | `packages/mcp/src/server.test.ts` | In-process request and response assertions without credentials |
+| Comparison demo | `site/src/demo-fixtures.test.ts` | Schema validation, status transitions and the demo link |
+
+For a comparison demo, use `example.test` and register the pair in `site/src/demo-fixtures.ts`. Keep `rulesVersion: '3'` and `checkSetVersion: 'v3'` distinct. Match every claim to checker behavior, including any `UNKNOWN` reason. Update the Markdown twin in `site/build.mjs` and the discovery docs. Test the deep link, reset and script-free HTML download on a narrow and wide screen.
+
+For keyboard changes, include the keys you pressed and where focus ended up. Keep logs short and redact private paths, URLs, tokens and account details. If GitHub shows a workflow awaiting approval on a fork PR, a maintainer can review the diff and start CI.
 
 ## Non-negotiable invariants
 

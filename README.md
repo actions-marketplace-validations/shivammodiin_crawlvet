@@ -8,6 +8,8 @@ CrawlVet is `git diff` for your website's search, ad, and AI visibility. Before 
 npx crawlvet@1.0.0 diff before.json https://example.com --fail-on regression --format html --out diff.html
 ```
 
+**Want to contribute?** [Find a first issue](https://github.com/shivammodiin/crawlvet/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [Browse help wanted](https://github.com/shivammodiin/crawlvet/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22) · [Run the checks locally](CONTRIBUTING.md)
+
 ![CrawlVet walkthrough: 1-command CLI diff, offline /compare/ JSON upload, 4 inline SVG graphs, and rollback playbook with client email export](docs/assets/demo.gif)
 
 <details>
@@ -366,7 +368,7 @@ No. CrawlVet sends read-only HTTP GET requests without JavaScript execution, coo
 | --- | --- |
 | [docs/scenarios.md](docs/scenarios.md) | **Start here:** 6 end-to-end plain-English recipes (PR gates, WordPress client email, `ads.txt`, AI bots, WAF cutovers, agency portfolio & MCP) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Package graph, pure-core split, 4-stage SSRF pipeline, 5×5 diff matrix, 10-min guide to adding checks |
-| [docs/roadmap.md](docs/roadmap.md) | 7 curated Good First Issues / community tracks and permanent Won't-Build scope boundaries |
+| [docs/roadmap.md](docs/roadmap.md) | Contribution tracks, examples of merged PRs and project boundaries |
 | [docs/quickstart.md](docs/quickstart.md) | First 60 seconds, commands (`check ./dist`, live `diff`, `batch --format html`, `--fail-on issue`), flags, exit codes |
 | [docs/compare-deployments.md](docs/compare-deployments.md) | Before/after diffing (JSON, URLs, mixed, build dirs), 4 inline SVG charts, dual-mode offline `/compare/` |
 | [docs/configuration.md](docs/configuration.md) | `crawlvet.config.json` v1 fields, expectations, ignores, hardcoded safety rules, `/config-builder/` |
