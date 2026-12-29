@@ -1,0 +1,40 @@
+name: Comparison demo proposal
+description: Suggest an offline before-and-after example for the comparison workbench.
+title: 'Demo proposal - '
+labels:
+  - enhancement
+  - 'area: site'
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [existing demos](https://shivammodiin.github.io/crawlvet/compare/) first.
+        Use synthetic example.test hosts. Leave out real reports, client names, credentials and private URLs.
+        Report security issues [privately](https://github.com/shivammodiin/crawlvet/security/advisories/new).
+  - type: textarea
+    id: incident
+    attributes:
+      label: What changed between deployments?
+      description: Describe the mistake and what a reviewer would learn from this example.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Before and after evidence
+      description: Give a small example of the HTML, header, redirect or crawler rule on each side.
+    validations:
+      required: true
+  - type: textarea
+    id: transitions
+    attributes:
+      label: Expected check results
+      description: Include check IDs if known. Mention anything static HTTP cannot verify.
+      placeholder: Check 11 moves from PASS to UNKNOWN when the tag loads only after JavaScript runs. The diff shows lost coverage.
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: How could a contributor verify this offline?
+      description: Suggest a test or a browser interaction. No code is required to propose a scenario.
