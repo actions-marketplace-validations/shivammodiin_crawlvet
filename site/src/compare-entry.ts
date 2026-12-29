@@ -839,7 +839,7 @@ function initCompareTool(): void {
     if (els.scenarioStatus) {
       els.scenarioStatus.textContent = state.activeScenario
         ? `Loaded synthetic scenario: ${state.activeScenario.label}. ${state.activeScenario.description}`
-        : 'Drop 1 report.json to inspect a single snapshot, drop 2 JSON files to auto-sort and diff them, or try one of the 4 synthetic scenarios.';
+        : `Drop 1 report.json to inspect a single snapshot, drop 2 JSON files to auto-sort and diff them, or try one of the ${DEMO_SCENARIOS.length} synthetic scenarios.`;
     }
   };
 

@@ -105,7 +105,7 @@
       "Valid Markdown at /llms.txt: SaaS 35/50 (70.0%), e-commerce 14/50 (28.0%), long-tail 8/50 (16.0%), publishers 7/50 (14.0%) - 64/200 (32.0%) overall. Only 6/138 (4.35%) linked from homepage.",
       "Static HTML limits: ad wrapper UNKNOWN 93.0% (186/200), consent/CMP UNKNOWN 95.5% (191/200). DNS+TCP+TLS handshake share median 38.4% of total TTFB (p50 587 ms total vs 393 ms post-TLS).",
       "HTTP 402 at homepage layer: 0/200 (0.0%) - does not rule out closed pilots. Cloudflare Accept + Accept-Language A/B: 57/85 (67.06%) -> 56/85 (65.88%), -1.18 pts.",
-      "Full study, CSVs, offline /compare/ (4 demos), and /config-builder/: https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/ Repo: https://github.com/shivammodiin/crawlvet"
+      "Full study, CSVs, offline /compare/ (5 demos), and /config-builder/: https://shivammodiin.github.io/crawlvet/study/200-site-crawler-report/ Repo: https://github.com/shivammodiin/crawlvet"
     ]
   }
 }

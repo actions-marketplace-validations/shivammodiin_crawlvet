@@ -9,6 +9,7 @@
  *   6. Improvement / restored evidence (Checks 4 & 13 WARN -> PASS; Check 11 UNKNOWN -> PASS)
  */
 
+import { analyzeRobotsTxt } from '../../packages/checker/src/parsers/robots-txt-analysis.ts';
 import { CHECK_REGISTRY, type CheckId, type CheckStatus } from '../../packages/core/src/index.ts';
 import type {
   CheckReportLike,
@@ -181,7 +182,7 @@ export const BEFORE_REPORT: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-20T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -388,7 +389,7 @@ export const AFTER_REPORT: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-27T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -619,7 +620,7 @@ export const COVERAGE_LOST_BEFORE: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-20T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -792,7 +793,7 @@ export const COVERAGE_LOST_AFTER: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-27T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -984,7 +985,7 @@ function buildCleanReleaseReport(checkedAt: string, serverTtfbMs: number): Check
     schemaVersion: '3',
     checkSetVersion: 'v3',
     checkerVersion: '1.0.0',
-    rulesVersion: 'v3',
+    rulesVersion: '3',
     checkedAt,
     target: 'https://example.test/',
     domain: 'example.test',
@@ -1174,7 +1175,7 @@ export const WORDPRESS_UPDATE_BEFORE: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-20T14:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -1354,7 +1355,7 @@ export const WORDPRESS_UPDATE_AFTER: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-27T14:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -1551,11 +1552,25 @@ export const WORDPRESS_UPDATE_AFTER: CheckReportLike = {
   },
 };
 
+// The migration blocks wildcard crawlers, but the checker has its own explicit allow group.
+function migrationPolicy(directive: 'Allow' | 'Disallow') {
+  const policy = `User-agent: *
+${directive}: /
+
+User-agent: CrawlVet-check
+Allow: /
+
+Sitemap: https://example.test/sitemap.xml`;
+  const analysis = analyzeRobotsTxt(policy, ['/', '/docs/guide', '/pricing']);
+  if (!analysis.ok) throw new Error(analysis.reason);
+  return { bots: analysis.bots, traces: analysis.traces };
+}
+
 export const MIGRATION_TRAP_BEFORE: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-20T11:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -1605,7 +1620,7 @@ export const MIGRATION_TRAP_BEFORE: CheckReportLike = {
       status: 'PASS',
       evidence: ['No meta robots noindex or X-Robots-Tag noindex found on sampled pages.'],
     },
-    7: { status: 'PASS', evidence: ['Sampled canonicals point to https://example.test/.'] },
+    7: { status: 'PASS', evidence: ['All three canonical URLs use the example.test host.'] },
     8: {
       status: 'PASS',
       evidence: ['https://example.test/ads.txt returned HTTP 200 (text/plain).'],
@@ -1708,8 +1723,7 @@ export const MIGRATION_TRAP_BEFORE: CheckReportLike = {
     ourFetchAllowedHome: true,
     googlebotAllowedHome: true,
     sitemaps: ['https://example.test/sitemap.xml'],
-    bots: buildBots(true),
-    traces: buildTraces(true),
+    ...migrationPolicy('Allow'),
   },
   adsTxt: {
     fetched: true,
@@ -1731,8 +1745,8 @@ export const MIGRATION_TRAP_BEFORE: CheckReportLike = {
   canonicalization: {
     inputHost: 'example.test',
     canonicalHost: 'example.test',
-    http: 'redirects-to-https',
-    alternate: 'redirects-to-canonical',
+    http: 'redirect-to-canonical',
+    alternate: 'redirect-to-canonical',
   },
 };
 
@@ -1740,7 +1754,7 @@ export const MIGRATION_TRAP_AFTER: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-27T11:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -1749,7 +1763,7 @@ export const MIGRATION_TRAP_AFTER: CheckReportLike = {
   effectiveProfile: 'publisher',
   observationMode: 'public',
   userAgent: 'CrawlVet/1.0 (synthetic-example)',
-  requestsUsed: 10,
+  requestsUsed: 8,
   maxRequests: 10,
   coverage: 'partial',
   timing: {
@@ -1763,8 +1777,8 @@ export const MIGRATION_TRAP_AFTER: CheckReportLike = {
     total: 20,
     observed: 17,
     pass: 12,
-    warn: 3,
-    fail: 2,
+    warn: 5,
+    fail: 0,
     unknown: 3,
     notApplicable: 0,
     attention: 5,
@@ -1772,15 +1786,15 @@ export const MIGRATION_TRAP_AFTER: CheckReportLike = {
   results: buildResults({
     1: { status: 'PASS', evidence: ['HTTP 200 on https://example.test/ after 0 redirects.'] },
     2: {
-      status: 'FAIL',
+      status: 'WARN',
       evidence: [
-        'http://example.test/ entered an HTTP to HTTPS redirect loop with https://example.test/ (exceeded redirect cap).',
+        'http://example.test/ redirects to https://staging.example.test/ on the first hop.',
       ],
     },
     3: {
       status: 'WARN',
       evidence: [
-        'robots.txt wildcard rule blocks Googlebot on /; AdsBot-Google and Mediapartners-Google ignore User-agent: * (special_bot_ignores_wildcard).',
+        'The wildcard blocks Googlebot on all sampled paths. AdsBot-Google and Mediapartners-Google ignore the wildcard. CrawlVet-check has an explicit Allow rule.',
       ],
     },
     4: {
@@ -1826,9 +1840,9 @@ export const MIGRATION_TRAP_AFTER: CheckReportLike = {
       evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
     },
     14: {
-      status: 'FAIL',
+      status: 'WARN',
       evidence: [
-        'Redirect chain on http://example.test/ looped between HTTP and HTTPS (> 2 hops).',
+        'HTTPS pages returned 200 directly. The HTTP probe redirected to staging on its first hop.',
       ],
     },
     15: {
@@ -1909,8 +1923,7 @@ export const MIGRATION_TRAP_AFTER: CheckReportLike = {
     ourFetchAllowedHome: true,
     googlebotAllowedHome: false,
     sitemaps: ['https://example.test/sitemap.xml'],
-    bots: buildBots(false),
-    traces: buildTraces(false),
+    ...migrationPolicy('Disallow'),
   },
   adsTxt: {
     fetched: true,
@@ -1932,8 +1945,8 @@ export const MIGRATION_TRAP_AFTER: CheckReportLike = {
   canonicalization: {
     inputHost: 'example.test',
     canonicalHost: 'example.test',
-    http: 'does-not-redirect',
-    alternate: 'redirects-to-canonical',
+    http: 'redirect-elsewhere',
+    alternate: 'redirect-to-canonical',
   },
 };
 
@@ -1976,9 +1989,9 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
   },
   {
     id: 'migration-trap',
-    label: 'Site migration traps (redirect loop, slash drift, wildcard robots)',
+    label: 'Site migration traps',
     description:
-      'Synthetic migration diff covering an HTTP to HTTPS redirect loop, trailing-slash canonical drift to staging.example.test, wildcard robots.txt blocking Googlebot while AdsBot-Google ignores User-agent: *, and deferred analytics coverage loss.',
+      'After migration, HTTP redirects to staging and the guide points to a staging canonical with a trailing slash. A wildcard blocks Googlebot. Deferred analytics leave a gap in coverage.',
     diffLabel: 'Synthetic demo: site migration traps (example.test)',
     before: MIGRATION_TRAP_BEFORE,
     after: MIGRATION_TRAP_AFTER,

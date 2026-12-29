@@ -29,7 +29,7 @@ CrawlVet runs at most `10` read-only GET requests per live run (or `0` requests 
 ## Clean plain-Markdown twins (no HTML chrome)
 
 - [Home (Markdown)](https://shivammodiin.github.io/crawlvet/index.md): Plain-English overview, 1-click disaster simulator scenarios, 6 workflows, trust strip, 10-tool comparison, and 12 FAQs.
-- [Compare reports (Markdown)](https://shivammodiin.github.io/crawlvet/compare/index.md): Dual-mode 1-file/2-file workbench, 4 inline SVG charts, cross-host toggle, 4 client-side exports (incl. Plain-English Client Email), and 4 synthetic scenarios.
+- [Compare reports (Markdown)](https://shivammodiin.github.io/crawlvet/compare/index.md): Dual-mode 1-file/2-file workbench, 4 inline SVG charts, cross-host toggle, 4 client-side exports (incl. Plain-English Client Email), and 5 synthetic scenarios.
 - [robots.txt 10-bot debugger (Markdown)](https://shivammodiin.github.io/crawlvet/robots-txt-checker/index.md): Bot groups, winning-rule traces, `AdsBot-Google` special case, and CLI equivalents.
 - [ads.txt validator (Markdown)](https://shivammodiin.github.io/crawlvet/ads-txt-checker/index.md): IAB 1.1 syntax rules, clickable line jumps, config export, and scope caveats.
 - [Config & CI Builder (Markdown)](https://shivammodiin.github.io/crawlvet/config-builder/index.md): 4 starter presets, live `validateConfig()` guarantees, and Actions YAML generation.
@@ -66,7 +66,7 @@ CrawlVet runs at most `10` read-only GET requests per live run (or `0` requests 
 ## Static site and offline browser tools
 
 - [Live site](https://shivammodiin.github.io/crawlvet/): Zero-dependency static site (`og.png` `1200×630` Open Graph card) with interactive 1-click disaster simulator and 4-chart sample HTML report ([examples/report.html](https://shivammodiin.github.io/crawlvet/examples/report.html)).
-- [Offline /compare/](https://shivammodiin.github.io/crawlvet/compare/): Dual-mode browser workbench (1-file inspect or 2-file auto-sort diff) with 4 inline SVG charts, cross-host toggle, 4 exports (incl. Plain-English Client Email), 4 synthetic demos, and BOM-safe JSON reading.
+- [Offline /compare/](https://shivammodiin.github.io/crawlvet/compare/): Dual-mode browser workbench (1-file inspect or 2-file auto-sort diff) with 4 inline SVG charts, cross-host toggle, 4 exports (incl. Plain-English Client Email), 5 synthetic demos, and BOM-safe JSON reading.
 - [robots.txt 10-bot debugger](https://shivammodiin.github.io/crawlvet/robots-txt-checker/): Local browser debugger bundled directly from `@crawlvet/checker` with winning-line inspector and 4 presets.
 - [ads.txt validator](https://shivammodiin.github.io/crawlvet/ads-txt-checker/): Local structural linter with clickable line jumps and config export.
 - [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/): Local browser generator for `crawlvet.config.json` v1 and GitHub Actions YAML with live `@crawlvet/core` validation.

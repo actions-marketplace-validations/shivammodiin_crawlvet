@@ -20,6 +20,8 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
     "@types/node": "catalog:",
+    "ajv": "8.21.0",
+    "ajv-formats": "3.0.1",
     "esbuild": "^0.25.12",
     "fast-check": "catalog:",
     "typescript": "catalog:",
