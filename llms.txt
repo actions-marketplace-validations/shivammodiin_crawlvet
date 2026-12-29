@@ -40,6 +40,11 @@ CrawlVet runs at most `10` read-only GET requests per live run (or `0` requests 
 
 - [crawlvet on npm](https://www.npmjs.com/package/crawlvet): CLI and typed TypeScript SDK (`crawlvet@1.0.0`, MIT, Node.js `>=22.14.0`).
 - [crawlvet-mcp on npm](https://www.npmjs.com/package/crawlvet-mcp): 6-tool strictly read-only stdio MCP server (`crawlvet-mcp@1.0.0`, `io.github.shivammodiin/crawlvet`).
+- [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest)
+- [Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet)
+- [MCP Servers](https://mcpservers.org/servers/shivammodiin/crawlvet)
+- [GitHub Marketplace](https://github.com/marketplace/actions/crawlvet)
+- [LibHunt](https://www.libhunt.com/r/crawlvet)
 - [CheckReport v3 JSON Schema](https://github.com/shivammodiin/crawlvet/blob/main/schemas/report.v3.schema.json): Full v3 report contract.
 - [ReportDiff v1 JSON Schema](https://github.com/shivammodiin/crawlvet/blob/main/schemas/diff.v1.schema.json): Before/after diff contract.
 - [Config v1 JSON Schema](https://github.com/shivammodiin/crawlvet/blob/main/schemas/config.v1.schema.json): Declarative expected-state policy contract.

@@ -89,10 +89,11 @@ Every tool declares strict MCP annotations (`readOnlyHint: true`, `destructiveHi
 2. **Before/after release diff in one session:** Call `check_url` before deploy to get `snapshotId` (for example `snap_01`), call `check_url` after deploy (`snap_02`), then call `diff_reports` with `{ "beforeSnapshotId": "snap_01", "afterSnapshotId": "snap_02", "label": "release-check" }`.
 3. **Explain AI-crawler `robots.txt` rules offline:** Call `check_robots_ai` with `{ "content": "...", "paths": ["/", "/docs"], "explain": true }` to inspect exact winning directives, line numbers, and matched bot groups.
 
-## Registry and directory readiness
+## Packages and directories
 
-- **Official MCP Registry ID:** `io.github.shivammodiin/crawlvet` — [`server.json`](https://github.com/shivammodiin/crawlvet/blob/main/server.json) (schema `2025-12-11`, npm package `crawlvet-mcp@1.0.0`, `stdio` transport, matching `"mcpName": "io.github.shivammodiin/crawlvet"` in `package.json`).
-- **Glama metadata readiness:** [`glama.json`](https://github.com/shivammodiin/crawlvet/blob/main/glama.json) (maintainer `shivammodiin`, zero personal emails; ready for Glama indexing at [glama.ai/mcp/servers](https://glama.ai/mcp/servers)).
+Run `npx -y crawlvet-mcp@1.0.0` in a local stdio client. Verify the package and transport in the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest).
+
+[CLI and SDK on npm](https://www.npmjs.com/package/crawlvet) · [MCP server on npm](https://www.npmjs.com/package/crawlvet-mcp) · [Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet) · [MCP Servers](https://mcpservers.org/servers/shivammodiin/crawlvet) · [GitHub Marketplace](https://github.com/marketplace/actions/crawlvet) · [LibHunt](https://www.libhunt.com/r/crawlvet)
 
 ## Protocol
 

@@ -3,7 +3,7 @@ description: Propose a deterministic, polite, static-HTTP check with honest `UNK
 title: 'check: '
 labels:
   - enhancement
-  - checks
+  - "area: checker"
 body:
   - type: markdown
     attributes:

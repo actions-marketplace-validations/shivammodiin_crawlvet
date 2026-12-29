@@ -6,6 +6,10 @@ Requires Node.js `>=22.14.0`.
 
 > **Compatibility note:** `crawlvet-mcp` is a **local stdio** MCP server. It does **not** provide one-click installation in hosted ChatGPT (which requires a remote HTTPS MCP endpoint). Use it in local MCP-capable clients listed below.
 
+Run `npx -y crawlvet-mcp@1.0.0` in a local stdio client. Verify the package and transport in the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest).
+
+[CLI and SDK on npm](https://www.npmjs.com/package/crawlvet) · [MCP server on npm](https://www.npmjs.com/package/crawlvet-mcp) · [Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet) · [MCP Servers](https://mcpservers.org/servers/shivammodiin/crawlvet) · [GitHub Marketplace](https://github.com/marketplace/actions/crawlvet) · [LibHunt](https://www.libhunt.com/r/crawlvet)
+
 ## Client configurations
 
 ### Claude Desktop, Cursor, Windsurf, and Claude Code

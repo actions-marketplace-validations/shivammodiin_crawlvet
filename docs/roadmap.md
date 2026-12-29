@@ -2,7 +2,11 @@
 
 CrawlVet stays intentionally small, polite, SSRF-safe, and deterministic. Contributions below extend usefulness across frameworks, platforms, and offline diagnostics while preserving every invariant in [AGENTS.md](../AGENTS.md) and [ARCHITECTURE.md](../ARCHITECTURE.md).
 
-## 7 Good First Issues & Community Tracks
+## Packages and directories
+
+[CLI and SDK on npm](https://www.npmjs.com/package/crawlvet) · [MCP server on npm](https://www.npmjs.com/package/crawlvet-mcp) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest) · [Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet) · [MCP Servers](https://mcpservers.org/servers/shivammodiin/crawlvet) · [GitHub Marketplace](https://github.com/marketplace/actions/crawlvet) · [LibHunt](https://www.libhunt.com/r/crawlvet)
+
+## Community tracks
 
 ### 1. Framework static-build presets & CI recipes
 - **Scope:** Add copy-paste workflow examples and presets for Eleventy, Hugo, Docusaurus, VitePress, and SvelteKit static outputs using `crawlvet check ./dist --base-url <url>` (`observationMode: 'local-files'`, `requestsUsed: 0`).
@@ -12,9 +16,9 @@ CrawlVet stays intentionally small, polite, SSRF-safe, and deterministic. Contri
 - **Scope:** Expand optional stack-specific guidance (Nginx, Caddy, Apache `.htaccess`, Vercel `vercel.json`, Netlify `_headers` / `_redirects`) alongside existing Generic, WordPress, and Cloudflare steps without breaking existing playbook contracts.
 - **Key paths:** `packages/playbooks/src/playbooks.ts`, `packages/playbooks/src/playbooks.test.ts`, `site/build.mjs`.
 
-### 3. Extended IAB `ads.txt` 1.1 edge-case test fixtures
-- **Scope:** Add offline Vitest regression fixtures covering edge cases such as uppercase directives, `MANAGERDOMAIN` country-code qualifiers, BOM + CRLF mixes, and multi-certificate duplicates, keeping CLI and browser validator parity.
-- **Key paths:** `packages/checker/src/parsers/ads-txt-analysis.test.ts`, `site/assets/ads-tool.js`.
+### 3. Completed in [#5](https://github.com/shivammodiin/crawlvet/pull/5) — ads.txt parity
+
+The 15 offline cases in [ads-browser-parity.test.ts](../packages/cli/src/ads-browser-parity.test.ts) compare CLI and browser results for directives, encoding, duplicates and input limits. Add new cases there when a reproducible discrepancy appears.
 
 ### 4. Additional synthetic `/compare/` incident scenarios
 - **Scope:** Author crisp, offline `example.test` JSON fixture pairs illustrating real migration traps (for example: HTTP→HTTPS redirect loops, trailing-slash canonical drift, or AI-bot `robots.txt` wildcard overrides).

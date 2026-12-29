@@ -31,6 +31,18 @@ const PUBLIC_DIR = join(SITE_DIR, 'public');
 
 const LAST_MOD = '2026-12-27';
 const REPO_URL = 'https://github.com/shivammodiin/crawlvet';
+const DISTRIBUTION = [
+  ['CLI and SDK on npm', 'https://www.npmjs.com/package/crawlvet'],
+  ['MCP server on npm', 'https://www.npmjs.com/package/crawlvet-mcp'],
+  [
+    'Official MCP Registry',
+    'https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest',
+  ],
+  ['Glama', 'https://glama.ai/mcp/servers/shivammodiin/crawlvet'],
+  ['MCP Servers', 'https://mcpservers.org/servers/shivammodiin/crawlvet'],
+  ['GitHub Marketplace', 'https://github.com/marketplace/actions/crawlvet'],
+  ['LibHunt', 'https://www.libhunt.com/r/crawlvet'],
+];
 const DEFAULT_BASE_URL = 'https://shivammodiin.github.io/crawlvet';
 const rawBaseUrl = (process.env.SITE_BASE_URL ?? DEFAULT_BASE_URL).trim();
 let parsedBase;
@@ -1203,6 +1215,8 @@ function homeBody() {
     </div>
   </section>
 
+  <p class="small muted">${DISTRIBUTION.map(([label, url]) => `<a href="${esc(url)}">${esc(label)}</a>`).join(' · ')}</p>
+
   <section aria-labelledby="faq-title" class="faq">
     <span class="eyebrow">FAQ</span>
     <h2 id="faq-title">Questions engineers and SEOs ask</h2>
@@ -2152,6 +2166,10 @@ npx crawlvet@1.0.0 diff before.json after.json --fail-on regression --format htm
 npx crawlvet@1.0.0 diff https://staging.example.com https://example.com --allow-target-mapping
 \`\`\`
 
+## Packages and directories
+
+${DISTRIBUTION.map(([label, url]) => `[${label}](${url})`).join(' · ')}
+
 ## Key facts
 
 - 20 deterministic checks (\`v3\`, SARIF \`CV001\`–\`CV020\`)
@@ -2505,11 +2523,7 @@ const ROUTES = [
             '@id': `${canonical('/')}#organization`,
             name: 'CrawlVet',
             url: canonical('/'),
-            sameAs: [
-              REPO_URL,
-              'https://www.npmjs.com/package/crawlvet',
-              'https://www.npmjs.com/package/crawlvet-mcp',
-            ],
+            sameAs: [REPO_URL],
           },
           {
             '@type': 'WebSite',
@@ -2528,6 +2542,7 @@ const ROUTES = [
             description: HOME_DIRECT_ANSWER,
             url: canonical('/'),
             image: canonical('/og.png'),
+            sameAs: DISTRIBUTION.map(([, url]) => url),
             downloadUrl: 'https://www.npmjs.com/package/crawlvet',
             softwareHelp: {
               '@type': 'CreativeWork',
@@ -2844,16 +2859,6 @@ function renderPage({ path, title, description, active, body, jsonLd, ogType = '
   <meta name="twitter:image:alt" content="${esc(ogImageAlt)}">
   <link rel="icon" href="${esc(link('/favicon.svg'))}" type="image/svg+xml">
   <link rel="stylesheet" href="${esc(link('/assets/style.css'))}">
-  <script>
-    (function () {
-      try {
-        var stored = localStorage.getItem('crawlvet-theme');
-        if (stored === 'light' || stored === 'dark') {
-          document.documentElement.setAttribute('data-theme', stored);
-        }
-      } catch (error) {}
-    })();
-  </script>
   <script type="application/ld+json">${jsonForScript(jsonLd)}</script>
   <script defer src="${esc(link('/assets/app.js'))}"></script>
 </head>

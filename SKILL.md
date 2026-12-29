@@ -13,6 +13,10 @@ CrawlVet (`crawlvet@1.0.0`, `crawlvet-mcp@1.0.0`) is a polite, read-only, SSRF-s
 - **MCP (`crawlvet-mcp`)**: local stdio MCP server (`io.github.shivammodiin/crawlvet`, `glama.json`) exposing **6** read-only tools — `check_url` (with ephemeral `snapshotId`), `diff_reports` (v3 JSON or `beforeSnapshotId`/`afterSnapshotId`), `diff_urls` (single-call SSRF-locked live diff), `check_robots_ai` (with `explain: true`), `check_ads_txt`, and `get_fix_playbook`. Compact JSON `<6,400` chars. Not one-click installable in hosted ChatGPT.
 - **Offline browser workbench & clean `.md` twins** (`https://shivammodiin.github.io/crawlvet/`): dual-mode `/compare/` (1-file inspect or 2-file auto-sort diff, 4 inline SVG charts, cross-host toggle, 4 exports incl. Plain-English Client Email, 4 synthetic demos), `/robots-txt-checker/` (winning-line inspector), `/ads-txt-checker/`, `/config-builder/` (live `validateConfig()` + Actions YAML), `/playbooks/`, `/study/200-site-crawler-report/`, plus `.../index.md` twins linked from `llms.txt`. Step-by-step recipes: `docs/scenarios.md`.
 
+Run `npx -y crawlvet-mcp@1.0.0` in a local stdio client. Verify the package and transport in the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest).
+
+[CLI and SDK on npm](https://www.npmjs.com/package/crawlvet) · [MCP server on npm](https://www.npmjs.com/package/crawlvet-mcp) · [Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet) · [MCP Servers](https://mcpservers.org/servers/shivammodiin/crawlvet) · [GitHub Marketplace](https://github.com/marketplace/actions/crawlvet) · [LibHunt](https://www.libhunt.com/r/crawlvet)
+
 ## Common commands
 
 ```bash

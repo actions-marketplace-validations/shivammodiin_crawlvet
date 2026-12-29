@@ -99,6 +99,10 @@ Key v3 rules: WAF/paywall/budget/robots/JS-only → `UNKNOWN` with `unknownReaso
 
 ## MCP server (`crawlvet-mcp@1.0.0`, `server.json`: `io.github.shivammodiin/crawlvet`, `glama.json`)
 
+Run `npx -y crawlvet-mcp@1.0.0` in a local stdio client. Verify the package and transport in the [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.shivammodiin%2Fcrawlvet/versions/latest).
+
+[CLI and SDK on npm](https://www.npmjs.com/package/crawlvet) · [MCP server on npm](https://www.npmjs.com/package/crawlvet-mcp) · [Glama](https://glama.ai/mcp/servers/shivammodiin/crawlvet) · [MCP Servers](https://mcpservers.org/servers/shivammodiin/crawlvet) · [GitHub Marketplace](https://github.com/marketplace/actions/crawlvet) · [LibHunt](https://www.libhunt.com/r/crawlvet)
+
 Zero-dependency stdio JSON-RPC 2.0 server (`packages/mcp/dist/bin.js`). Local stdio only (does NOT one-click install in hosted ChatGPT). All **6** tools set `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `additionalProperties: false`, action-oriented descriptions, and parameter examples; responses compact JSON `<6,400` chars (`<2,000` tokens).
 
 | tool | parameters | network |
