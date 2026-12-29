@@ -87,7 +87,9 @@ For visual inspection without installing Node or uploading data anywhere, open t
 - **Dual Mode:** drop **1 `report.json`** to inspect a single site snapshot with all 4 inline SVG charts, OR drop **2 JSON files** together to auto-sort older → Before / newer → After (`Swap Before ↔ After` included; UTF-8, UTF-8 BOM, UTF-16 LE/BE BOM supported).
 - **4 Zero-JS Executive SVG Charts** (also embedded directly inside `--format html` portable reports): Verdict Shift Bar, Honest Evidence Coverage Meter (never a fake `0–100` score), Staged Latency Breakdown (`DNS`/`TCP`/`TLS` vs Post-TLS Wait, or `"Local build — network timing N/A"`), and Grouped 10-Bot Access Shift Matrix with winning `robots.txt` line traces.
 - **1-Click Cross-Host Toggle:** when domains differ, click **"Compare different hosts anyway (e.g. prod vs staging)"** directly in the notice banner.
-- **4 Pure Client-Side Exports (0 uploads):** Download Portable HTML, Download Diff/Report JSON, Copy PR/Slack Markdown, and **Copy Plain-English Client Email**, plus 4 instant synthetic demos (`#example=accidental-noindex`, `#example=wordpress-plugin-update`, `#example=coverage-lost`, `#example=clean-release`).
+- **4 Pure Client-Side Exports (0 uploads):** Download Portable HTML, Download Diff/Report JSON, Copy PR/Slack Markdown, and **Copy Plain-English Client Email**, plus 5 instant synthetic demos (`#example=accidental-noindex`, `#example=wordpress-plugin-update`, `#example=coverage-lost`, `#example=clean-release`, `#example=migration-trap`).
+
+Try the [site migration demo](https://shivammodiin.github.io/crawlvet/compare/#example=migration-trap). A redirect to staging, a wildcard robots rule and a staging canonical produce five warnings. Deferred analytics move check 11 from `PASS` to `UNKNOWN`, so the diff records one loss of coverage.
 
 When `--config` is passed (or `./crawlvet.config.json` is auto-detected), `crawlvet diff` honors `ignore[]` (preserving raw evidence and ignore reasons), `policy.failOn`, and `policy.coverageLoss`. Markdown tables escape pipes, line breaks, and markup safely.
 

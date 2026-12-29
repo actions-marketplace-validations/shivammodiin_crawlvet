@@ -63,7 +63,7 @@ npx crawlvet@1.0.0 check http://127.0.0.1:3000 --allow-local --profile saas --fa
 
 ![CrawlVet portable zero-JS HTML diff report with 4 inline SVG charts: Verdict Shift, Honest Coverage Meter, Staged Latency, and 10-Bot Access Shift Matrix](https://raw.githubusercontent.com/shivammodiin/crawlvet/main/docs/assets/report-preview-light.png)
 
-Non-CLI users can drop 1 JSON snapshot or diff 2 JSON reports offline in any browser at [Compare Workbench](https://shivammodiin.github.io/crawlvet/compare/) (4 inline SVG charts, 4 instant demos, cross-host toggle, Plain-English Client Email export, zero uploads) or generate configs visually at [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/). End-to-end recipes: [docs/scenarios.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/scenarios.md).
+Non-CLI users can drop 1 JSON snapshot or diff 2 JSON reports offline in any browser at [Compare Workbench](https://shivammodiin.github.io/crawlvet/compare/) (4 inline SVG charts, 5 instant demos, cross-host toggle, Plain-English Client Email export, zero uploads) or generate configs visually at [Config & CI Builder](https://shivammodiin.github.io/crawlvet/config-builder/). End-to-end recipes: [docs/scenarios.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/scenarios.md).
 
 ## Configuration (`crawlvet.config.json`)
 
@@ -350,7 +350,7 @@ On the CLI only, `--allow-local` allows loopback targets (`localhost`, `127.0.0.
 ## GitHub Action, examples, and MCP
 
 - Repository: [github.com/shivammodiin/crawlvet](https://github.com/shivammodiin/crawlvet) · [Architecture](https://github.com/shivammodiin/crawlvet/blob/main/ARCHITECTURE.md) · [All 20 Checks](https://github.com/shivammodiin/crawlvet/blob/main/docs/checks.md) · [Roadmap](https://github.com/shivammodiin/crawlvet/blob/main/docs/roadmap.md)
-- Offline Compare Workbench (4 synthetic scenarios + Diff Explorer): [shivammodiin.github.io/crawlvet/compare/](https://shivammodiin.github.io/crawlvet/compare/)
+- Offline Compare Workbench (5 synthetic scenarios + Diff Explorer): [shivammodiin.github.io/crawlvet/compare/](https://shivammodiin.github.io/crawlvet/compare/)
 - Config & CI Builder: [shivammodiin.github.io/crawlvet/config-builder/](https://shivammodiin.github.io/crawlvet/config-builder/)
 - Offline browser tools: [`/robots-txt-checker/`](https://shivammodiin.github.io/crawlvet/robots-txt-checker/) · [`/ads-txt-checker/`](https://shivammodiin.github.io/crawlvet/ads-txt-checker/)
 - GitHub Action docs: [docs/github-actions.md](https://github.com/shivammodiin/crawlvet/blob/main/docs/github-actions.md) (self-contained `node24` action: `shivammodiin/crawlvet@v1` with optional `comment-on-pr`)

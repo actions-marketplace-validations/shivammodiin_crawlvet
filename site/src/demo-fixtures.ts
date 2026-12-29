@@ -9,6 +9,7 @@
  *   6. Improvement / restored evidence (Checks 4 & 13 WARN -> PASS; Check 11 UNKNOWN -> PASS)
  */
 
+import { analyzeRobotsTxt } from '../../packages/checker/src/parsers/robots-txt-analysis.ts';
 import { CHECK_REGISTRY, type CheckId, type CheckStatus } from '../../packages/core/src/index.ts';
 import type {
   CheckReportLike,
@@ -21,7 +22,12 @@ export const EXAMPLE_ID = 'accidental-noindex';
 export const DEFAULT_SCENARIO_ID = EXAMPLE_ID;
 
 export interface DemoScenario {
-  readonly id: 'accidental-noindex' | 'coverage-lost' | 'clean-release' | 'wordpress-plugin-update';
+  readonly id:
+    | 'accidental-noindex'
+    | 'coverage-lost'
+    | 'clean-release'
+    | 'wordpress-plugin-update'
+    | 'migration-trap';
   readonly label: string;
   readonly description: string;
   readonly diffLabel: string;
@@ -176,7 +182,7 @@ export const BEFORE_REPORT: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-20T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -383,7 +389,7 @@ export const AFTER_REPORT: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-27T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -614,7 +620,7 @@ export const COVERAGE_LOST_BEFORE: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-20T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -787,7 +793,7 @@ export const COVERAGE_LOST_AFTER: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-27T09:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -979,7 +985,7 @@ function buildCleanReleaseReport(checkedAt: string, serverTtfbMs: number): Check
     schemaVersion: '3',
     checkSetVersion: 'v3',
     checkerVersion: '1.0.0',
-    rulesVersion: 'v3',
+    rulesVersion: '3',
     checkedAt,
     target: 'https://example.test/',
     domain: 'example.test',
@@ -1169,7 +1175,7 @@ export const WORDPRESS_UPDATE_BEFORE: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-20T14:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -1349,7 +1355,7 @@ export const WORDPRESS_UPDATE_AFTER: CheckReportLike = {
   schemaVersion: '3',
   checkSetVersion: 'v3',
   checkerVersion: '1.0.0',
-  rulesVersion: 'v3',
+  rulesVersion: '3',
   checkedAt: '2026-12-27T14:00:00.000Z',
   target: 'https://example.test/',
   domain: 'example.test',
@@ -1546,6 +1552,404 @@ export const WORDPRESS_UPDATE_AFTER: CheckReportLike = {
   },
 };
 
+// The migration blocks wildcard crawlers, but the checker has its own explicit allow group.
+function migrationPolicy(directive: 'Allow' | 'Disallow') {
+  const policy = `User-agent: *
+${directive}: /
+
+User-agent: CrawlVet-check
+Allow: /
+
+Sitemap: https://example.test/sitemap.xml`;
+  const analysis = analyzeRobotsTxt(policy, ['/', '/docs/guide', '/pricing']);
+  if (!analysis.ok) throw new Error(analysis.reason);
+  return { bots: analysis.bots, traces: analysis.traces };
+}
+
+export const MIGRATION_TRAP_BEFORE: CheckReportLike = {
+  schemaVersion: '3',
+  checkSetVersion: 'v3',
+  checkerVersion: '1.0.0',
+  rulesVersion: '3',
+  checkedAt: '2026-12-20T11:00:00.000Z',
+  target: 'https://example.test/',
+  domain: 'example.test',
+  targetPath: '/',
+  profile: 'publisher',
+  effectiveProfile: 'publisher',
+  observationMode: 'public',
+  userAgent: 'CrawlVet/1.0 (synthetic-example)',
+  requestsUsed: 8,
+  maxRequests: 10,
+  coverage: 'partial',
+  timing: {
+    dnsMs: 22,
+    tcpMs: 36,
+    tlsMs: 79,
+    serverTtfbMs: 195,
+    totalTtfbMs: 332,
+  },
+  summary: {
+    total: 20,
+    observed: 18,
+    pass: 18,
+    warn: 0,
+    fail: 0,
+    unknown: 2,
+    notApplicable: 0,
+    attention: 0,
+  },
+  results: buildResults({
+    1: { status: 'PASS', evidence: ['HTTP 200 on https://example.test/ after 0 redirects.'] },
+    2: {
+      status: 'PASS',
+      evidence: ['http://example.test/ and www redirect cleanly to https://example.test/.'],
+    },
+    3: {
+      status: 'PASS',
+      evidence: [
+        'robots.txt returned HTTP 200; Googlebot, AdsBot-Google, and Mediapartners-Google allowed on /.',
+      ],
+    },
+    4: {
+      status: 'PASS',
+      evidence: ['Declared sitemap https://example.test/sitemap.xml returned HTTP 200 valid XML.'],
+    },
+    5: { status: 'PASS', evidence: ['All 3 sampled pages returned HTTP 200.'] },
+    6: {
+      status: 'PASS',
+      evidence: ['No meta robots noindex or X-Robots-Tag noindex found on sampled pages.'],
+    },
+    7: { status: 'PASS', evidence: ['All three canonical URLs use the example.test host.'] },
+    8: {
+      status: 'PASS',
+      evidence: ['https://example.test/ads.txt returned HTTP 200 (text/plain).'],
+    },
+    9: {
+      status: 'PASS',
+      evidence: ['Google DIRECT seller line matched the publisher profile example record.'],
+    },
+    10: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Raw HTML contains app-shell markup (mayNeedJavaScript: true); static HTTP cannot observe JS-injected ad slots.',
+      ],
+    },
+    11: {
+      status: 'PASS',
+      evidence: ['Server-rendered analytics tag marker observed in raw HTML on /.'],
+    },
+    12: { status: 'PASS', evidence: ['JSON-LD types observed: Organization, WebSite, Article.'] },
+    13: {
+      status: 'PASS',
+      evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
+    },
+    14: { status: 'PASS', evidence: ['Homepage redirect chain length: 0 (<= 2).'] },
+    15: {
+      status: 'PASS',
+      evidence: ['All sampled HTML pages carried self-referencing canonical tags.'],
+    },
+    16: {
+      status: 'PASS',
+      evidence: ['ads.txt parsed cleanly: 2 valid records, 0 structural issues.'],
+    },
+    17: {
+      status: 'PASS',
+      evidence: ['Sitemap XML parsed cleanly with all sampled URLs returning HTTP 200.'],
+    },
+    18: {
+      status: 'PASS',
+      evidence: ['Post-TLS TTFB 195 ms; total TTFB 332 ms; HTML payload 41 KiB.'],
+    },
+    19: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Consent manager and ad-tag signals are client-rendered; static HTML cannot verify CMP state.',
+      ],
+    },
+    20: {
+      status: 'PASS',
+      evidence: ['Open Graph title, description, URL, and image tags present on /.'],
+    },
+  }),
+  pages: [
+    {
+      requested: 'https://example.test/',
+      finalUrl: 'https://example.test/',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      ga4Ids: ['G-MIG00101'],
+      canonical: { href: 'https://example.test/', sameHost: true, selfReferencing: true },
+      mayNeedJavaScript: true,
+      bytes: 41984,
+    },
+    {
+      requested: 'https://example.test/docs/guide',
+      finalUrl: 'https://example.test/docs/guide',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: {
+        href: 'https://example.test/docs/guide',
+        sameHost: true,
+        selfReferencing: true,
+      },
+      bytes: 36400,
+    },
+    {
+      requested: 'https://example.test/pricing',
+      finalUrl: 'https://example.test/pricing',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: {
+        href: 'https://example.test/pricing',
+        sameHost: true,
+        selfReferencing: true,
+      },
+      bytes: 28900,
+    },
+  ],
+  robots: {
+    fetched: true,
+    status: 200,
+    state: 'parsed',
+    ourFetchAllowedHome: true,
+    googlebotAllowedHome: true,
+    sitemaps: ['https://example.test/sitemap.xml'],
+    ...migrationPolicy('Allow'),
+  },
+  adsTxt: {
+    fetched: true,
+    present: true,
+    status: 200,
+    recordCount: 2,
+    issueCount: 0,
+  },
+  llmsTxt: {
+    checked: true,
+    status: 'valid_markdown',
+    httpStatus: 200,
+    url: 'https://example.test/llms.txt',
+    bytes: 842,
+    title: 'Example Test Docs',
+    linkCount: 6,
+    linkedFromHome: false,
+  },
+  canonicalization: {
+    inputHost: 'example.test',
+    canonicalHost: 'example.test',
+    http: 'redirect-to-canonical',
+    alternate: 'redirect-to-canonical',
+  },
+};
+
+export const MIGRATION_TRAP_AFTER: CheckReportLike = {
+  schemaVersion: '3',
+  checkSetVersion: 'v3',
+  checkerVersion: '1.0.0',
+  rulesVersion: '3',
+  checkedAt: '2026-12-27T11:00:00.000Z',
+  target: 'https://example.test/',
+  domain: 'example.test',
+  targetPath: '/',
+  profile: 'publisher',
+  effectiveProfile: 'publisher',
+  observationMode: 'public',
+  userAgent: 'CrawlVet/1.0 (synthetic-example)',
+  requestsUsed: 8,
+  maxRequests: 10,
+  coverage: 'partial',
+  timing: {
+    dnsMs: 24,
+    tcpMs: 41,
+    tlsMs: 84,
+    serverTtfbMs: 248,
+    totalTtfbMs: 397,
+  },
+  summary: {
+    total: 20,
+    observed: 17,
+    pass: 12,
+    warn: 5,
+    fail: 0,
+    unknown: 3,
+    notApplicable: 0,
+    attention: 5,
+  },
+  results: buildResults({
+    1: { status: 'PASS', evidence: ['HTTP 200 on https://example.test/ after 0 redirects.'] },
+    2: {
+      status: 'WARN',
+      evidence: [
+        'http://example.test/ redirects to https://staging.example.test/ on the first hop.',
+      ],
+    },
+    3: {
+      status: 'WARN',
+      evidence: [
+        'The wildcard blocks Googlebot on all sampled paths. AdsBot-Google and Mediapartners-Google ignore the wildcard. CrawlVet-check has an explicit Allow rule.',
+      ],
+    },
+    4: {
+      status: 'PASS',
+      evidence: ['Declared sitemap https://example.test/sitemap.xml returned HTTP 200 valid XML.'],
+    },
+    5: { status: 'PASS', evidence: ['All 3 sampled pages returned HTTP 200.'] },
+    6: {
+      status: 'PASS',
+      evidence: ['No meta robots noindex or X-Robots-Tag noindex found on sampled pages.'],
+    },
+    7: {
+      status: 'WARN',
+      evidence: [
+        'Canonical on /docs/guide drifted with trailing slash to https://staging.example.test/docs/guide/.',
+      ],
+    },
+    8: {
+      status: 'PASS',
+      evidence: ['https://example.test/ads.txt returned HTTP 200 (text/plain).'],
+    },
+    9: {
+      status: 'PASS',
+      evidence: ['Google DIRECT seller line matched the publisher profile example record.'],
+    },
+    10: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Raw HTML contains app-shell markup (mayNeedJavaScript: true); static HTTP cannot observe JS-injected ad slots.',
+      ],
+    },
+    11: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Migration moved analytics loader to deferred client-side script; static HTTP lost tag visibility.',
+      ],
+    },
+    12: { status: 'PASS', evidence: ['JSON-LD types observed: Organization, WebSite, Article.'] },
+    13: {
+      status: 'PASS',
+      evidence: ['Strict-Transport-Security: max-age=31536000; includeSubDomains observed on /.'],
+    },
+    14: {
+      status: 'WARN',
+      evidence: [
+        'HTTPS pages returned 200 directly. The HTTP probe redirected to staging on its first hop.',
+      ],
+    },
+    15: {
+      status: 'WARN',
+      evidence: [
+        'Trailing-slash canonical mismatch on /docs/guide: href targets https://staging.example.test/docs/guide/ instead of self URL.',
+      ],
+    },
+    16: {
+      status: 'PASS',
+      evidence: ['ads.txt parsed cleanly: 2 valid records, 0 structural issues.'],
+    },
+    17: {
+      status: 'PASS',
+      evidence: ['Sitemap XML parsed cleanly with all sampled URLs returning HTTP 200.'],
+    },
+    18: {
+      status: 'PASS',
+      evidence: ['Post-TLS TTFB 248 ms; total TTFB 397 ms; HTML payload 43 KiB.'],
+    },
+    19: {
+      status: 'UNKNOWN',
+      unknownReason: 'js',
+      evidence: [
+        'Consent manager and ad-tag signals are client-rendered; static HTML cannot verify CMP state.',
+      ],
+    },
+    20: {
+      status: 'PASS',
+      evidence: ['Open Graph title, description, URL, and image tags present on /.'],
+    },
+  }),
+  pages: [
+    {
+      requested: 'https://example.test/',
+      finalUrl: 'https://example.test/',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: { href: 'https://example.test/', sameHost: true, selfReferencing: true },
+      mayNeedJavaScript: true,
+      bytes: 44032,
+    },
+    {
+      requested: 'https://example.test/docs/guide',
+      finalUrl: 'https://example.test/docs/guide',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: {
+        href: 'https://staging.example.test/docs/guide/',
+        sameHost: false,
+        selfReferencing: false,
+      },
+      bytes: 36900,
+    },
+    {
+      requested: 'https://example.test/pricing',
+      finalUrl: 'https://example.test/pricing',
+      status: 200,
+      fetched: true,
+      challenge: false,
+      hasNoindex: false,
+      canonical: {
+        href: 'https://example.test/pricing',
+        sameHost: true,
+        selfReferencing: true,
+      },
+      bytes: 29200,
+    },
+  ],
+  robots: {
+    fetched: true,
+    status: 200,
+    state: 'parsed',
+    ourFetchAllowedHome: true,
+    googlebotAllowedHome: false,
+    sitemaps: ['https://example.test/sitemap.xml'],
+    ...migrationPolicy('Disallow'),
+  },
+  adsTxt: {
+    fetched: true,
+    present: true,
+    status: 200,
+    recordCount: 2,
+    issueCount: 0,
+  },
+  llmsTxt: {
+    checked: true,
+    status: 'valid_markdown',
+    httpStatus: 200,
+    url: 'https://example.test/llms.txt',
+    bytes: 842,
+    title: 'Example Test Docs',
+    linkCount: 6,
+    linkedFromHome: false,
+  },
+  canonicalization: {
+    inputHost: 'example.test',
+    canonicalHost: 'example.test',
+    http: 'redirect-elsewhere',
+    alternate: 'redirect-to-canonical',
+  },
+};
+
 export const DEMO_SCENARIOS: readonly DemoScenario[] = [
   {
     id: 'accidental-noindex',
@@ -1582,5 +1986,14 @@ export const DEMO_SCENARIOS: readonly DemoScenario[] = [
     diffLabel: 'Synthetic demo: clean deployment — zero regressions (example.test)',
     before: CLEAN_RELEASE_BEFORE,
     after: CLEAN_RELEASE_AFTER,
+  },
+  {
+    id: 'migration-trap',
+    label: 'Site migration traps',
+    description:
+      'After migration, HTTP redirects to staging and the guide points to a staging canonical with a trailing slash. A wildcard blocks Googlebot. Deferred analytics leave a gap in coverage.',
+    diffLabel: 'Synthetic demo: site migration traps (example.test)',
+    before: MIGRATION_TRAP_BEFORE,
+    after: MIGRATION_TRAP_AFTER,
   },
 ];
